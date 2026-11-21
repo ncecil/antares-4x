@@ -25,14 +25,14 @@ We are **not** building a byte-exact DOS emulator or matching x86 register/stack
 
 Linear (`Corvyd` team, project `Antares`) is the source of truth for roadmap status, milestones, and active work. Git (`docs/`) is the source of truth for architecture and technical specs.
 
-- **One ticket per fresh agent session.** Pick a single assigned or explicitly requested ticket (e.g. `COR-1545`), read `AGENTS.md`, `docs/architecture.md`, and the exact spec section linked in the ticket, implement it cleanly, verify it, commit, update Linear, and **stop**.
-- **Ticket lifecycle:**
+- **Explicit bounded run — up to one milestone per session.** Work through the explicitly requested ticket or ordered list of tickets within the current milestone (e.g., `COR-1546`, then `COR-1547`), reading `AGENTS.md`, `docs/architecture.md`, and the exact spec sections linked in each ticket. Make **one clean commit per ticket**, update Linear after each ticket, and **stop** when the requested list is complete (always stopping at the milestone playtest gate) or immediately if you hit a blocker.
+- **Ticket lifecycle (for each ticket in the run):**
   1. Move the ticket to **In Progress** when starting.
   2. Reference the ticket ID in your commit message (e.g., `COR-1545: implement M1 headless simulation and TOML content loader`).
-  3. When every acceptance criterion passes, move the ticket to **Done** and post a short summary comment (what changed, commands run, any follow-up notes).
-  4. If blocked on a missing spec decision or an architectural contradiction, leave the ticket **In Progress** (or note the blocker in a Linear comment) and report back cleanly — do not invent ad-hoc workarounds or spin silently.
+  3. When every acceptance criterion passes, commit, move the ticket to **Done**, and post a short summary comment (what changed, commands run, any follow-up notes) before moving to the next ticket in the list.
+  4. If blocked on a missing spec decision, failing check you cannot resolve cleanly, or architectural contradiction, leave the ticket **In Progress**, post the blocker in a Linear comment, and **stop immediately** — do not continue to downstream tickets or invent ad-hoc workarounds.
 - **No self-spawning ticket factories.** Implementation agents must **not** create sub-tickets, spin up autonomous 24/7 loops, or start the next milestone on their own. Scope changes, new tickets, and milestone transitions happen deliberately at milestone boundaries with Nick.
-- **Right-sized tickets:** Tickets are sized for 1–2 agent hours (2–4 substantial vertical tickets per milestone), bundling schema, logic, tests, and wiring together so each commit leaves the workspace compiling and tested.
+- **Right-sized commits, milestone-sized check-ins:** Keep each ticket sized for a focused, reviewable commit (~2–4 vertical tickets per milestone), bundling schema, logic, tests, and wiring together so every commit leaves the workspace compiling and tested. Human review and playtesting happen at the milestone boundary rather than between every individual ticket.
 
 ---
 
