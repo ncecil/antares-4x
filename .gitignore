@@ -1,0 +1,8 @@
+/target
+/.local
+/saves
+/out
+*.log
+*.swp
+*~
+.DS_Store

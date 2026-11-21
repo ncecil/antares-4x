@@ -1,0 +1,69 @@
+# Antares — Agent Operating Guide
+
+Antares is an open-source, data-driven, widescreen remaster engine for **Master of Orion II** written in Rust.
+
+**Mission:** Reach **1.0 spiritual and functional parity** with Master of Orion II — using the player's own Steam/GOG install read-only for original LBX art and audio — on a clean architecture that removes 1996 DOS limits (640x480, 8 empires, 72 stars, hardcoded tables) so widescreen, huge galaxies, stronger AI, revamped tactical visuals, and fan mods work naturally.
+
+We are **not** building a byte-exact DOS emulator or matching x86 register/stack state or 1996 `.GAM` binary layouts.
+
+---
+
+## 1. Architecture & Code Invariants
+
+- **Lean Rust workspace — no Bevy, no Godot.** Keep incremental compiles and tests fast (~1–3s).
+  - `crates/antares-sim`: Pure headless simulation + data schema. Zero graphics, windowing, or OS-install dependencies. Must run deterministically from a seed and serialize cleanly to versioned JSON.
+  - `crates/antares-assets`: Read-only MOO2 install discovery and LBX archive/sprite/palette/audio decoding, plus clean procedural fallbacks so `cargo test` and headless/asset-free runs always succeed.
+  - `crates/antares-app`: Widescreen native desktop client (`eframe`/`egui` + custom 2D/GPU canvas). Thin over `antares-sim`: translates UI actions into explicit `PlayerCommand` calls and renders `GameState` + `AssetAtlas`.
+- **Typed ID handles, never pointer graphs.** Use small copyable IDs (`EmpireId`, `StarId`, `PlanetId`, `ColonyId`, `FleetId`, `ShipId`, `DesignId`, `LeaderId`) indexing into `Vec` or `BTreeMap` inside `GameState`. Use `BTreeMap` (not `HashMap`) anywhere iteration order can affect simulation outcomes, RNG draws, or serialization.
+- **Data-driven from day one.** Races, traits, techs, buildings, hulls, weapons, specials, galaxy sizes, and events live in `data/vanilla/*.toml` (Pack 0) loaded via `serde`, designed to be overridden or extended by mods. Never hardcode vanilla item lists or 1996 array caps (`MAX_STARS = 72`, `MAX_PLAYERS = 8`) in simulation structs.
+- **Explicit command boundary.** All player and AI mutations pass through `GameState::apply_command(...) -> Result<Vec<TurnEvent>, CommandError>`. No silent failures, no UI-side state mutation, no hidden globals.
+- **No deny-by-default crash guards.** Handle invalid player inputs cleanly with typed `CommandError`s and surface them in the UI. Do not panic or abort on unimplemented edge cases; log or return structured errors.
+
+---
+
+## 2. How We Use Linear
+
+Linear (`Corvyd` team, project `Antares`) is the source of truth for roadmap status, milestones, and active work. Git (`docs/`) is the source of truth for architecture and technical specs.
+
+- **One ticket per fresh agent session.** Pick a single assigned or explicitly requested ticket (e.g. `COR-1545`), read `AGENTS.md`, `docs/architecture.md`, and the exact spec section linked in the ticket, implement it cleanly, verify it, commit, update Linear, and **stop**.
+- **Ticket lifecycle:**
+  1. Move the ticket to **In Progress** when starting.
+  2. Reference the ticket ID in your commit message (e.g., `COR-1545: implement M1 headless simulation and TOML content loader`).
+  3. When every acceptance criterion passes, move the ticket to **Done** and post a short summary comment (what changed, commands run, any follow-up notes).
+  4. If blocked on a missing spec decision or an architectural contradiction, leave the ticket **In Progress** (or note the blocker in a Linear comment) and report back cleanly — do not invent ad-hoc workarounds or spin silently.
+- **No self-spawning ticket factories.** Implementation agents must **not** create sub-tickets, spin up autonomous 24/7 loops, or start the next milestone on their own. Scope changes, new tickets, and milestone transitions happen deliberately at milestone boundaries with Nick.
+- **Right-sized tickets:** Tickets are sized for 1–2 agent hours (2–4 substantial vertical tickets per milestone), bundling schema, logic, tests, and wiring together so each commit leaves the workspace compiling and tested.
+
+---
+
+## 3. Specs & Using the `open-moo-2` Reference
+
+- Implement against `docs/architecture.md` and the current milestone spec in `docs/specs/`.
+- `/home/mauss/Projects/open-moo-2` is a **read-only reference library** (original LBX formats, audio formats, and MOO2 gameplay formulas).
+- **Never** modify anything in `/home/mauss/Projects/open-moo-2`, and **never** do open-ended reverse engineering of `Orion2.exe` during an implementation ticket. If a gameplay rule or LBX entry index is missing from the spec, check whether it is a small concrete lookup or flag it as a spec gap instead of disappearing into decompiled C.
+- Specs are written **just-in-time** before each milestone begins, keeping `docs/` small (~10–15 living docs for all of 1.0). Do not create per-ticket receipt markdown files or sprawling session logs in Git.
+
+---
+
+## 4. Verification Philosophy
+
+Verify **gameplay correctness, determinism, and playable UX** — not DOS memory parity.
+
+- **Required checks before marking any ticket Done:**
+  1. `cargo fmt --check`
+  2. `cargo clippy --workspace --all-targets -- -D warnings`
+  3. `cargo test --workspace`
+- **Simulation testing (`antares-sim`):** Write focused unit tests for rules/edge cases **plus** multi-turn headless integration tests that exercise real player workflows (colonize, build, research, move, combat, save, reload, continue) and verify seed determinism (saving and reloading mid-run must produce identical state to an uninterrupted run).
+- **Asset testing (`antares-assets`):** Unit tests must construct synthetic in-memory LBX fixtures so CI and asset-free machines run the full test suite. Local Steam-install tests must skip gracefully when no MOO2 installation is found.
+- **Client testing (`antares-app`):** Verify both LBX-backed launch and `--procedural-only` launch cleanly without panics or broken layouts.
+- **What we do NOT build:** No DOSBox automation, no x86 register comparators, no shadow C/Rust lockstep harnesses, no memory-byte parity tests.
+- **Human playtest gate:** Every milestone ends with Nick playtesting the running binary for ~10 minutes using `PLAYTEST.md`. Always update `PLAYTEST.md` on the final UI/integration ticket of a milestone with exact launch commands and what to try.
+
+---
+
+## 5. Copyright, Assets & Repository Hygiene
+
+- **Read-only installation access:** Never write to, patch, or copy files into the user's Steam/GOG Master of Orion II directory.
+- **Zero proprietary content in Git:** Never commit original executables, `.LBX` archives, extracted sprites/palettes/audio, decompiled C/assembly, or copied MicroProse narrative text/lore/descriptions.
+- **Data packs (`data/vanilla/*.toml`):** Contain only clean structural IDs, numeric stats, rule tags, and brief functional fallback labels. Vanilla display strings/artwork/audio come from the player's own installation at runtime; user mods provide their own assets and text.
+- **Keep dependencies minimal:** Prefer small, mature crates (`serde`, `toml`, `serde_json`, `eframe`/`egui`, `thiserror`, `clap`, `rodio` later). Avoid heavy frameworks or speculative abstractions before a milestone needs them.

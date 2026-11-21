@@ -1,0 +1,48 @@
+# Antares — 1.0 Roadmap
+
+Antares targets **1.0 spiritual and functional parity** with Master of Orion II (single-player, widescreen, original Steam/GOG LBX art/audio, moddable TOML data packs, no 1996 DOS limits).
+
+Detailed subsystem specs are written **just-in-time** before each milestone begins, keeping design grounded in the actual codebase.
+
+---
+
+## M1 — Playable Widescreen Core Loop
+**Spec:** [`docs/specs/m1-core-loop.md`](specs/m1-core-loop.md)  
+**Tickets:** `COR-1545`, `COR-1546`, `COR-1547`  
+**What you can play:** Launch a native widescreen client backed by Steam MOO2 LBX star/planet sprites (or procedural fallbacks), generate Small–Huge galaxies, pan/zoom the star map, scout unexplored stars, colonize new planets, manage colony jobs and build queues, research starter techs, advance turns, and Save/Load to versioned JSON.
+
+## M2 — Full Colony Economy & Population
+**Spec:** `docs/specs/m2-colony-economy.md` *(upcoming)*  
+**What you can play:** Full MOO2 planet & colony mechanics — all climates, gravity penalties, mineral richness, multi-species colonists, drag/assign Farmers/Workers/Scientists, freighter fleets & colony food sharing, starvation, morale, pollution, housing, trade goods, empire tax rate & buyouts, full vanilla building catalog, and an illustrated Colony Screen using LBX planet backdrops and building art.
+
+## M3 — Tech Tree, Ship Designer & Refit
+**Spec:** `docs/specs/m3-tech-and-ships.md` *(upcoming)*  
+**What you can play:** Complete 8-field vanilla tech tree (with Creative/Uncreative branch selection and hyper-advanced tiers), full hull/drive/armor/shield/computer/weapon/specials TOML catalogs, interactive Ship Designer with space/cost/power math, custom ship loadouts, orbital refitting, scrapping, and command points.
+
+## M4 — Tactical Space Combat & Invasion
+**Spec:** `docs/specs/m4-tactical-combat.md` *(upcoming)*  
+**What you can play:** Widescreen turn-based tactical combat grid with initiative, ship facing/movement, beams, missiles, torpedoes, fighters, ship specials, directional shields/armor/internal damage, star bases & missile bases, orbital bombardment, ground troop invasion & assimilation, tactical combat AI, and instant Auto-resolve.
+
+## M5 — AI Opponents & Empire Management
+**Spec:** `docs/specs/m5-ai-and-empire.md` *(upcoming)*  
+**What you can play:** Real multi-empire campaigns against strategic AI opponents (scouting, expansion, colony management, ship design, offensive/defensive fleet staging, difficulty levels) plus empire overview screens: Colonies list, Planets filter/colonize view, Fleets manager, Info/Graphs, and Turn Summary.
+
+## M6 — Diplomacy, Espionage & Leaders
+**Spec:** `docs/specs/m6-diplomacy-espionage-leaders.md` *(upcoming)*  
+**What you can play:** First contact, Audience screen, diplomatic relations & treaties (Trade, Research, NAP, Alliance, Peace, War), trading techs/systems/tribute, spying (Hide/Espionage/Sabotage/Framing), and hiring/assigning/leveling Ship and Colony Leaders.
+
+## M7 — Events, Antarans, Council & Audio
+**Spec:** `docs/specs/m7-events-endgame-audio.md` *(upcoming)*  
+**What you can play:** Random galactic events (plague, comet, supernova, pirates, space monsters, wormholes), Orion Guardian battle & rewards, Antaran raids and Antares portal victory, Galactic Council elections, conquest/defeat/score/Hall of Fame screens, and original LBX sound effects + music playback.
+
+## M8 — 1.0 Polish, Modding SDK & Playthrough
+**Spec:** `docs/specs/m8-modding-and-polish.md` *(upcoming)*  
+**What you can play:** Full New Game & Custom Race wizard, mod pack loader (`mods/`) with schema validation CLI and a playable example expansion mod (new race, tech branch, and oversized galaxy preset), widescreen UX polish/hotkeys/tooltips, and a complete start-to-finish human campaign playthrough from Turn 1 to Victory.
+
+---
+
+## Post-1.0 Horizon (Explicitly Deferred Until After M8)
+- Revamped high-res / shader-powered tactical combat visuals (`wgpu` custom render pass)
+- Modern tactical/strategic AI upgrades and optional quality-of-life automation
+- Steam Workshop / community mod packaging and richer scripting hooks
+- Optional multiplayer / hotseat / PBEM

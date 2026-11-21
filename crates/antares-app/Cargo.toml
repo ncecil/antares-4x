@@ -1,0 +1,11 @@
+[package]
+name = "antares-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+antares-assets = { path = "../antares-assets" }
+antares-sim = { path = "../antares-sim" }
+clap.workspace = true
+eframe.workspace = true
