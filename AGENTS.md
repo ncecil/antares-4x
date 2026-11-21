@@ -12,7 +12,7 @@ We are **not** building a byte-exact DOS emulator or matching x86 register/stack
 
 - **Lean Rust workspace — no Bevy, no Godot.** Keep incremental compiles and tests fast (~1–3s).
   - `crates/antares-sim`: Pure headless simulation + data schema. Zero graphics, windowing, or OS-install dependencies. Must run deterministically from a seed and serialize cleanly to versioned JSON.
-  - `crates/antares-assets`: Read-only MOO2 install discovery and LBX archive/sprite/palette/audio decoding, plus clean procedural fallbacks so `cargo test` and headless/asset-free runs always succeed.
+  - `crates/antares-assets`: Read-only MOO2 install discovery and LBX archive/sprite/palette/audio decoding. The desktop client requires original LBX assets. Headless simulation and synthetic decoder tests run without an installation.
   - `crates/antares-app`: Widescreen native desktop client (`eframe`/`egui` + custom 2D/GPU canvas). Thin over `antares-sim`: translates UI actions into explicit `PlayerCommand` calls and renders `GameState` + `AssetAtlas`.
 - **Typed ID handles, never pointer graphs.** Use small copyable IDs (`EmpireId`, `StarId`, `PlanetId`, `ColonyId`, `FleetId`, `ShipId`, `DesignId`, `LeaderId`) indexing into `Vec` or `BTreeMap` inside `GameState`. Use `BTreeMap` (not `HashMap`) anywhere iteration order can affect simulation outcomes, RNG draws, or serialization.
 - **Data-driven from day one.** Races, traits, techs, buildings, hulls, weapons, specials, galaxy sizes, and events live in `data/vanilla/*.toml` (Pack 0) loaded via `serde`, designed to be overridden or extended by mods. Never hardcode vanilla item lists or 1996 array caps (`MAX_STARS = 72`, `MAX_PLAYERS = 8`) in simulation structs.
@@ -55,7 +55,7 @@ Verify **gameplay correctness, determinism, and playable UX** — not DOS memory
   3. `cargo test --workspace`
 - **Simulation testing (`antares-sim`):** Write focused unit tests for rules/edge cases **plus** multi-turn headless integration tests that exercise real player workflows (colonize, build, research, move, combat, save, reload, continue) and verify seed determinism (saving and reloading mid-run must produce identical state to an uninterrupted run).
 - **Asset testing (`antares-assets`):** Unit tests must construct synthetic in-memory LBX fixtures so CI and asset-free machines run the full test suite. Local Steam-install tests must skip gracefully when no MOO2 installation is found.
-- **Client testing (`antares-app`):** Verify both LBX-backed launch and `--procedural-only` launch cleanly without panics or broken layouts.
+- **Client testing (`antares-app`):** Verify startup with installed LBX assets and an actionable error when required assets are missing or invalid.
 - **What we do NOT build:** No DOSBox automation, no x86 register comparators, no shadow C/Rust lockstep harnesses, no memory-byte parity tests.
 - **Human playtest gate:** Every milestone ends with Nick playtesting the running binary for ~10 minutes using `PLAYTEST.md`. Always update `PLAYTEST.md` on the final UI/integration ticket of a milestone with exact launch commands and what to try.
 

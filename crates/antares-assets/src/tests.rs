@@ -90,33 +90,35 @@ fn valid(image: &RgbaImage) {
 }
 
 #[test]
-fn all_procedural_lookups_produce_images() {
-    let a = AssetAtlas::load(None, true);
-    assert_eq!(a.source(), &AssetSource::ProceduralFallback);
-    for i in 0..6 {
-        valid(a.galaxy_star(i));
-        valid(a.system_sun(i));
-    }
-    for i in 0..30 {
-        valid(a.planet_thumb(i / 3, i % 3));
-    }
-    for kind in ShipIconKind::ALL {
-        valid(a.ship_icon(kind));
-    }
-    valid(a.starfield_backdrop().unwrap());
-    for i in 0..3 {
-        valid(a.starfield_layer(i).unwrap());
-    }
-    for i in 0..48 {
-        valid(a.nebula(i / 4, i % 4));
-    }
+fn selected_install_must_supply_valid_archives_and_palette() {
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path().join("data");
+    fs::create_dir(&data).unwrap();
+    let load = || AssetAtlas::load(Some(root.path())).err().unwrap();
+    assert!(matches!(load(), AssetError::Read { path, .. } if path == data.join("FONTS.LBX")));
+    fs::write(data.join("fonts.lbx"), [0; 8]).unwrap();
+    assert!(matches!(load(), AssetError::Archive { path, .. } if path == data.join("fonts.lbx")));
+    fs::write(
+        data.join("fonts.lbx"),
+        [0, 0, 0xad, 0xfe, 0, 0, 0, 0, 12, 0, 0, 0],
+    )
+    .unwrap();
+    assert!(matches!(load(), AssetError::Entry { index: 1, .. }));
 }
 
 #[test]
 fn installed_archives_decode_when_available() {
-    let Some(install) = Installation::discover(None) else {
-        return;
+    let install = match Installation::discover(None) {
+        Ok(install) => install,
+        Err(AssetError::InstallNotFound) => return,
+        Err(e) => panic!("{e}"),
     };
+    let atlas = AssetAtlas::load(Some(&install.dir)).unwrap();
+    let palette = install
+        .archive("FONTS.LBX")
+        .unwrap()
+        .decode(1, read_palette)
+        .unwrap();
     for (name, range) in [
         ("BUFFER0.LBX", 0..1),
         ("BUFFER0.LBX", 92..142),
@@ -130,25 +132,16 @@ fn installed_archives_decode_when_available() {
     ] {
         let archive = install.archive(name).unwrap();
         for i in range {
-            let img = decode_sprite(archive.entry(i).unwrap(), &install.palette)
-                .unwrap_or_else(|e| panic!("{name} entry {i}: {e}"));
+            let img = archive.decode(i, |e| decode_sprite(e, &palette)).unwrap();
             valid(&img);
         }
     }
-}
-
-#[test]
-fn strategy_atlas_uses_main_map_and_orbital_art_when_installed() {
-    let Some(i) = Installation::discover(None) else {
-        return;
-    };
-    let buffer = i.archive("BUFFER0.LBX").unwrap();
-    let picture = |n| decode_sprite(buffer.entry(n).unwrap(), &i.palette).unwrap();
-    let a = AssetAtlas::from_install(Some(Installation::open(&i.dir).unwrap()));
+    let buffer = install.archive("BUFFER0.LBX").unwrap();
+    let picture = |n| buffer.decode(n, |e| decode_sprite(e, &palette)).unwrap();
     for class in 0..6 {
-        assert_eq!(*a.galaxy_star(class), picture(148 + 6 * class));
+        assert_eq!(*atlas.galaxy_star(class), picture(148 + 6 * class));
     }
-    assert_eq!(*a.orbital_planet(8, 3), picture(135));
-    assert_eq!(*a.fleet_marker(4).unwrap(), picture(224));
-    assert_eq!(*a.galaxy_console().unwrap(), picture(0));
+    assert_eq!(*atlas.orbital_planet(8, 3), picture(135));
+    assert_eq!(atlas.fleet_markers()[4], picture(224));
+    assert_eq!(*atlas.galaxy_console(), picture(0));
 }

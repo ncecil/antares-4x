@@ -2,7 +2,7 @@
 
 **Tickets:** `COR-1545` (M1.1 `antares-sim`), `COR-1546` (M1.2 `antares-assets`), `COR-1547` (M1.3 `antares-app`).
 
-**Goal:** Deliver the first end-to-end playable widescreen Antares build: generate a galaxy, pan/zoom the star map with real Steam MOO2 LBX star/planet art (or procedural fallbacks), scout unexplored stars, colonize a second planet, allocate colony workers, build buildings and ships, research starter techs, advance turns, and Save/Load cleanly to JSON.
+**Goal:** Deliver the first end-to-end playable widescreen Antares build: generate a galaxy, pan/zoom the star map with real Steam MOO2 LBX star/planet art, scout unexplored stars, colonize a second planet, allocate colony workers, build buildings and ships, research starter techs, advance turns, and Save/Load cleanly to JSON.
 
 ---
 
@@ -168,7 +168,7 @@ Provide `save_to_json(&self) -> Result<String, SaveError>`, `load_from_json(json
 
 ---
 
-## Section 3 — LBX Asset Loader & Procedural Fallbacks (`crates/antares-assets`, Ticket `COR-1546`)
+## Section 3 — LBX Asset Loader (`crates/antares-assets`, Ticket `COR-1546`)
 
 ### 3.1 Binary Formats (Verified Reference)
 
@@ -221,29 +221,12 @@ When a valid MOO2 data directory is found (resolve filenames case-insensitively)
 - **System Sun Sprites (6 spectral classes `Blue..Brown`):** `BUFFER0.LBX`, entries `83..=88` (frame 0).
 - **Starfield and console:** Composite the three parallax layers from `STARBG.LBX` entries 0–2. Adapt the map bezel, resource icons and Turn control from `BUFFER0.LBX` entry 0 to the widescreen layout.
 - **System planet discs:** `BUFFER0.LBX` entry `92 + 5 * climate_index + size_index` supplies the orbital inspector image.
-- **Planet surface art:** `PLANETS.LBX`, entry `climate_index * 3 + (variant % 3)` (frame 0, where `climate_index` is `0..=9`; fall back cleanly if an entry index is out of range).
-- **Fleet markers:** `BUFFER0.LBX` entry `205 + 4 * empire_color + zoom_tier`. Use hull icons from `SHIPS.LBX` or procedural silhouettes as fallbacks.
+- **Planet surface art:** `PLANETS.LBX`, entry `climate_index * 3 + (variant % 3)` (frame 0, where `climate_index` is `0..=9`).
+- **Fleet markers:** `BUFFER0.LBX` entry `205 + 4 * empire_color + zoom_tier`. Hull icons come from `SHIPS.LBX`.
 
-### 3.3 Discovery & Fallback Contract
-```rust
-pub enum AssetSource {
-    Lbx(PathBuf),
-    ProceduralFallback,
-}
+### 3.3 Required installation
 
-pub struct AssetAtlas { /* ... */ }
-impl AssetAtlas {
-    pub fn load(explicit_dir: Option<&Path>, procedural_only: bool) -> Self;
-    pub fn source(&self) -> &AssetSource;
-    pub fn galaxy_star(&self, class_idx: usize) -> &RgbaImage;    // 0..6
-    pub fn system_sun(&self, class_idx: usize) -> &RgbaImage;     // 0..6
-    pub fn planet_thumb(&self, climate_idx: usize, variant: usize) -> &RgbaImage; // 0..10, 0..3
-    pub fn ship_icon(&self, hull_kind: ShipIconKind) -> &RgbaImage;
-    pub fn starfield_backdrop(&self) -> Option<&RgbaImage>;
-}
-```
-- If `load` fails to find an install OR fails to decode any individual LBX entry, it falls back cleanly to the procedural image for that sprite without panicking!
-- **Procedural fallback aesthetics:** Generate clean, crisp RGBA sprites (e.g., 32x32 soft radial-glow stars tinted by spectral class, 48x48 shaded spheres with atmospheric rim lighting per climate, 32x20 sleek ship silhouettes per hull class) so `--procedural-only` looks sharp and readable.
+`AssetAtlas::load(explicit_dir: Option<&Path>) -> Result<AssetAtlas, AssetError>` reads the required palette and sprites before the desktop window opens. Use the explicit path, then `ANTARES_DATA_DIR`, then Steam autodetection. A configured path may point at the installation or its data directory. Missing archives and invalid entries produce a startup error with the affected path and install selection instructions.
 
 ---
 
@@ -254,7 +237,6 @@ impl AssetAtlas {
 - CLI args via `clap` (or simple arg parser):
   - `--data-dir <PATH>`
   - `--save <PATH>` (load directly into game on startup)
-  - `--procedural-only`
 - Window title: `"Antares"`, default inner size `1600x900`, freely resizable.
 
 ### 4.2 Screens & Layout
@@ -262,7 +244,7 @@ impl AssetAtlas {
 1. **Title / New Game Screen** (shown on cold launch unless `--save` passed):
    - Centered dark sci-fi card over subtle starfield.
    - Controls: Galaxy Size dropdown (`Small`, `Medium`, `Large`, `Huge`), Empire Count slider (bounded by preset max), Race dropdown, optional Seed input (random if blank).
-   - Buttons: **New Game**, **Load Save** (loads default `saves/quicksave.json` or path field), and a small status indicator showing whether Steam LBX assets or Procedural Fallback are active.
+   - Buttons: **New Game**, **Load Save** (loads default `saves/quicksave.json` or path field).
 
 2. **Main Galaxy View (Widescreen Full-Viewport Canvas + Floating/Docked HUD):**
    - **Top Bar:**
@@ -270,7 +252,7 @@ impl AssetAtlas {
      - Treasury (`50 BC (+8/turn)`)
      - Empire Food Surplus (`+4 Food`)
      - Research button showing active tech + progress (`Automated Factories: 12/80 RP (4t)` or `"Select Research!"` highlighted in amber when none selected)
-     - Right side: **Save** (`saves/quicksave.json` + status toast), **Load**, **New Game**, asset badge (`LBX` / `Procedural`), and prominent **End Turn** button (`Space` / `Enter` shortcut when not typing in a text field).
+     - Right side: **Save** (`saves/quicksave.json` + status toast), **Load**, **New Game**, and prominent **End Turn** button (`Space` / `Enter` shortcut when not typing in a text field).
    - **Center Viewport (Interactive 2D Star Map):**
      - Pan: middle-drag, right-drag (when no fleet move targeted), or `WASD` / arrow keys.
      - Zoom: mouse wheel centered on cursor (`0.35x .. 3.0x`), plus `+` / `-` and `Home` (fit galaxy / center homeworld).
@@ -288,7 +270,7 @@ impl AssetAtlas {
      - **When a Star is selected:**
        - Star header (name, spectral class, LBX system sun sprite, explored/unexplored status).
        - Orbiting fleets list (click to select fleet; shows ships inside).
-       - Planets list (for explored stars): LBX/procedural planet thumbnail, climate, size, richness, max pop.
+       - Planets list (for explored stars): LBX planet thumbnail, climate, size, richness, max pop.
          - If uncolonized and a friendly fleet with a Colony Ship is orbiting -> **Colonize** button!
          - If owned colony -> inline **Colony Controls**:
            - Population readout (`8 / 8 Pop`) + growth progress bar.
@@ -304,5 +286,5 @@ impl AssetAtlas {
 
 ### 4.3 Verification & `PLAYTEST.md`
 - Verify `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`.
-- Smoke-test launching the binary in both LBX mode and `--procedural-only` mode.
+- Smoke-test launch with installed LBX assets and verify the startup error with an invalid data directory.
 - Update `PLAYTEST.md` to mark Milestone 1 Ready for Playtest with exact launch instructions and keybindings.

@@ -1,4 +1,4 @@
-use super::{art::*, inspector, map::StarMap, primary, research};
+use super::{art::*, inspector, map::StarMap, research};
 use antares_sim::*;
 use eframe::egui::*;
 use std::collections::VecDeque;
@@ -101,18 +101,16 @@ impl Campaign {
                         vec2(ui.available_size_before_wrap().x.max(340.), 26.),
                         Layout::right_to_left(Align::Center),
                         |ui| {
-                            let end_turn =
-                                match a.console_picture([539., 435., 616., 471.], vec2(81., 37.)) {
-                                    Some(image) => ui.add(image.sense(Sense::click())),
-                                    None => ui.add(primary("End Turn")),
-                                };
+                            let end_turn = ui.add(
+                                a.console_picture([539., 435., 616., 471.], vec2(81., 37.))
+                                    .sense(Sense::click()),
+                            );
                             end_turn.widget_info(|| {
                                 WidgetInfo::labeled(WidgetType::Button, true, "End Turn")
                             });
                             if end_turn.on_hover_text("End Turn (Space / Enter)").clicked() {
                                 command = Some(PlayerCommand::EndTurn);
                             }
-                            ui.colored_label(MUTED, a.source_label);
                             if ui.button("New Game").clicked() {
                                 action = Some(MenuAction::Setup);
                             }

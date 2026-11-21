@@ -255,8 +255,8 @@ impl StarMap {
             }
             let marker = Rect::from_center_size(at, vec2(22., 19.));
             p.rect_filled(marker, 4., Color32::from_rgb(26, 41, 57));
-            let (icon, uv) = a.fleet_icon(g, c, f);
-            p.image(icon, marker.shrink(2.), uv, Color32::WHITE);
+            let icon = a.fleet_icon(g.empires()[&f.owner].color_rgb);
+            p.image(icon, marker.shrink(2.), UV, Color32::WHITE);
             p.line_segment(
                 [marker.left_bottom(), marker.right_bottom()],
                 Stroke::new(2_f32, color),

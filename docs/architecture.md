@@ -11,7 +11,7 @@ antares/
 ├── docs/                       # Architecture, roadmap, and per-milestone specs
 └── crates/
     ├── antares-sim/            # Pure headless simulation + data schema + save/load
-    ├── antares-assets/         # Read-only LBX archive/sprite/palette/audio loader + fallbacks
+    ├── antares-assets/         # Read-only LBX archive/sprite/palette/audio loader
     └── antares-app/            # Widescreen native desktop client (eframe/egui)
 ```
 
@@ -23,7 +23,7 @@ antares-app ──▶ antares-sim
 ```
 
 - `antares-sim` has **zero** dependency on `antares-assets`, windowing, SDL, OpenGL, or OS paths. Every game rule can be tested in milliseconds in headless Rust.
-- `antares-assets` has **zero** dependency on `antares-sim` or `eframe`. It decodes LBX files into plain RGBA/PCM buffers and produces procedural fallback buffers when no MOO2 installation is configured.
+- `antares-assets` has **zero** dependency on `antares-sim` or `eframe`. It decodes LBX files into plain RGBA/PCM buffers.
 - `antares-app` owns windowing, input, camera transforms, GPU texture upload, and UI panels. It never mutates `GameState` fields directly — all game actions go through `GameState::apply_command`.
 
 ## 2. Typed IDs & Deterministic State (`antares-sim`)
@@ -76,7 +76,8 @@ pub fn apply_command(
   1. Explicit `--data-dir <path>` CLI argument
   2. `ANTARES_DATA_DIR` environment variable
   3. Standard read-only Steam Linux locations (e.g., `$HOME/.local/share/Steam/steamapps/common/Master of Orion 2/data`, `$HOME/.steam/steam/steamapps/common/Master of Orion 2/data`)
-  4. None -> `AssetMode::ProceduralFallback`
+
+An explicit path takes precedence over the environment and autodetection. Startup requires the M1 archives and reports the path and failing entry when decoding fails.
 - **Read-only guarantee:** Files are opened read-only only; nothing is ever written into the user's installation directory.
 - **Format independence:** `antares-assets` exposes decoded `RgbaImage { width: u32, height: u32, pixels: Vec<u8> }` textures keyed by semantic domain enums (`StarVisual`, `PlanetVisual`, `ShipIcon`, `Backdrop`). Future mod packs can supply PNGs through the exact same `AssetAtlas` interface without changing UI code.
 

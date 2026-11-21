@@ -17,14 +17,13 @@ This file tracks what is currently playable in Antares and how to launch and tes
 
 ## Launch
 
-From the repository root, run either mode:
+Install Master of Orion II, then launch Antares from the repository root.
 
 ```bash
 cargo run -p antares-app
-cargo run -p antares-app -- --procedural-only
 ```
 
-The title card and in-game HUD show **LBX** when the installed palette is active. Missing individual images use generated art. To choose an install or open a saved campaign directly, run:
+Antares checks the original LBX archives before opening a window. Use `--data-dir` or `ANTARES_DATA_DIR` for a custom Steam or GOG location. Examples follow.
 
 ```bash
 cargo run -p antares-app -- --data-dir "$HOME/.local/share/Steam/steamapps/common/Master of Orion 2/data"
@@ -55,4 +54,4 @@ cargo run -p antares-app -- --save saves/quicksave.json
 - [ ] Advance until the scout launches and the tech completes. Add the newly available **Automated Factory** at Sable Reach. Advance until it appears under Buildings and production increases.
 - [ ] **Save** and note the turn, treasury, and colonies. Advance twice, **Load**, compare those values, then advance again.
 - [ ] At a newly settled Terran world with a single farmer, queue Marine Barracks. Check the growth estimate, then press **Workers +** to trade local food for industry, or wait for growth to supply a worker.
-- [ ] Relaunch with **--procedural-only** and start a Medium or Large galaxy. Check the stars, planet thumbnails, and fleet markers, then resize the window and try the map controls.
+- [ ] Start a Medium or Large galaxy. Check the stars, planet thumbnails, and fleet markers, then resize the window and try the map controls.

@@ -9,7 +9,7 @@ Detailed subsystem specs are written **just-in-time** before each milestone begi
 ## M1 — Playable Widescreen Core Loop
 **Spec:** [`docs/specs/m1-core-loop.md`](specs/m1-core-loop.md)  
 **Tickets:** `COR-1545`, `COR-1546`, `COR-1547`  
-**What you can play:** Launch a native widescreen client backed by Steam MOO2 LBX star/planet sprites (or procedural fallbacks), generate Small–Huge galaxies, pan/zoom the star map, scout unexplored stars, colonize new planets, manage colony jobs and build queues, research starter techs, advance turns, and Save/Load to versioned JSON.
+**What you can play:** Launch a native widescreen client backed by Steam MOO2 LBX star/planet sprites, generate Small–Huge galaxies, pan/zoom the star map, scout unexplored stars, colonize new planets, manage colony jobs and build queues, research starter techs, advance turns, and Save/Load to versioned JSON.
 
 ## M2 — Full Colony Economy & Population
 **Spec:** `docs/specs/m2-colony-economy.md` *(upcoming)*  

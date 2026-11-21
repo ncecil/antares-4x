@@ -29,16 +29,24 @@ struct Cli {
     /// Load a JSON save file directly on startup.
     #[arg(long)]
     save: Option<PathBuf>,
-
-    /// Ignore any installed MOO2 LBX assets and use procedural fallback sprites.
-    #[arg(long)]
-    procedural_only: bool,
 }
 
 const QUICK_SAVE: &str = "saves/quicksave.json";
 
-fn main() -> eframe::Result {
+fn main() -> std::process::ExitCode {
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("Antares: {e}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
+    let atlas = AssetAtlas::load(cli.data_dir.as_deref()).map_err(|e| format!("{e}. Point --data-dir or ANTARES_DATA_DIR at your Master of Orion II installation or its data directory."))?;
+    eprintln!("Antares assets: {}", atlas.data_dir().display());
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Glow,
         viewport: ViewportBuilder::default()
@@ -53,8 +61,6 @@ fn main() -> eframe::Result {
             let content = ContentRegistry::load(
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"),
             )?;
-            let atlas = AssetAtlas::load(cli.data_dir.as_deref(), cli.procedural_only);
-            eprintln!("Antares assets: {:?}", atlas.source());
             Ok(Box::new(Client::new(
                 &cc.egui_ctx,
                 content,
@@ -62,7 +68,8 @@ fn main() -> eframe::Result {
                 cli.save.as_deref(),
             )))
         }),
-    )
+    )?;
+    Ok(())
 }
 
 struct Client {
@@ -296,8 +303,6 @@ impl Setup {
                         action = Some(SetupAction::Load);
                     }
                 });
-                ui.separator();
-                ui.colored_label(ACCENT, art.source_label);
             });
         action
     }
