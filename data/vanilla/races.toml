@@ -1,0 +1,39 @@
+[[races]]
+id = "human"
+name = "Human"
+color_rgb = [69, 150, 235]
+food_bonus = 0
+production_bonus = 0
+research_bonus = 0
+growth_bonus_pct = 0
+starting_treasury = 50
+
+[[races]]
+id = "psilon"
+name = "Psilon"
+color_rgb = [171, 106, 219]
+food_bonus = 0
+production_bonus = 0
+research_bonus = 1
+growth_bonus_pct = 0
+starting_treasury = 50
+
+[[races]]
+id = "klackon"
+name = "Klackon"
+color_rgb = [230, 140, 54]
+food_bonus = 0
+production_bonus = 1
+research_bonus = 0
+growth_bonus_pct = 0
+starting_treasury = 50
+
+[[races]]
+id = "sakkra"
+name = "Sakkra"
+color_rgb = [85, 184, 112]
+food_bonus = 1
+production_bonus = 0
+research_bonus = 0
+growth_bonus_pct = 50
+starting_treasury = 50

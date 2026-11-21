@@ -1,0 +1,35 @@
+[[hulls]]
+id = "scout"
+name = "Scout"
+cost = 40
+speed = 3.0
+fuel_range = 8.0
+can_colonize = false
+hull_class = "Frigate"
+
+[[hulls]]
+id = "colony_ship"
+name = "Colony Ship"
+cost = 250
+speed = 2.0
+fuel_range = 6.0
+can_colonize = true
+hull_class = "Colony"
+
+[[hulls]]
+id = "frigate"
+name = "Frigate"
+cost = 75
+speed = 2.0
+fuel_range = 6.0
+can_colonize = false
+hull_class = "Frigate"
+
+[[hulls]]
+id = "destroyer"
+name = "Destroyer"
+cost = 140
+speed = 2.0
+fuel_range = 6.0
+can_colonize = false
+hull_class = "Destroyer"

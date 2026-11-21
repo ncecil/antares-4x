@@ -1,0 +1,45 @@
+[[buildings]]
+id = "marine_barracks"
+name = "Marine Barracks"
+cost = 60
+maintenance = 1
+effects = { morale_bonus = 0 }
+
+[[buildings]]
+id = "automated_factory"
+name = "Automated Factory"
+cost = 60
+maintenance = 1
+requires_tech = "automated_factories"
+effects = { flat_production = 5, per_worker_production = 1 }
+
+[[buildings]]
+id = "research_lab"
+name = "Research Lab"
+cost = 60
+maintenance = 1
+requires_tech = "research_laboratory"
+effects = { flat_research = 5, per_scientist_research = 1 }
+
+[[buildings]]
+id = "hydroponic_farm"
+name = "Hydroponic Farm"
+cost = 60
+maintenance = 2
+requires_tech = "hydroponic_farms"
+effects = { flat_food = 2 }
+
+[[buildings]]
+id = "biospheres"
+name = "Biospheres"
+cost = 60
+maintenance = 1
+requires_tech = "biospheres"
+effects = { max_population_bonus = 2 }
+
+[[buildings]]
+id = "star_base"
+name = "Star Base"
+cost = 400
+maintenance = 2
+effects = { command_points = 5 }

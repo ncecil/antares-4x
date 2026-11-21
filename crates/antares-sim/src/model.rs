@@ -1,0 +1,251 @@
+use super::TurnEvent;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+macro_rules! ids {
+    ($($id:ident),+) => { $(
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        pub struct $id(pub u32);
+    )+ };
+}
+ids!(
+    EmpireId, StarId, PlanetId, ColonyId, FleetId, ShipId, DesignId, LeaderId
+);
+
+/// SplitMix64, including the complete continuation state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SimRng {
+    state: u64,
+}
+
+impl SimRng {
+    pub fn new(seed: u64) -> Self {
+        Self { state: seed }
+    }
+    pub fn next_u64(&mut self) -> u64 {
+        self.state = self.state.wrapping_add(0x9e3779b97f4a7c15);
+        let mut z = self.state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+        z ^ (z >> 31)
+    }
+    /// Sample an index below a nonzero bound.
+    pub(crate) fn index(&mut self, len: usize) -> usize {
+        ((u128::from(self.next_u64()) * len as u128) >> 64) as usize
+    }
+    pub fn gen_f32(&mut self) -> f32 {
+        (self.next_u64() >> 40) as f32 / 16_777_216.0
+    }
+}
+
+macro_rules! categories {
+    ($name:ident { $($v:ident),+ }) => {
+        #[repr(u8)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        pub enum $name { $($v),+ }
+        impl $name {
+            pub const ALL: &'static [Self] = &[$(Self::$v),+];
+            pub(crate) fn random(rng: &mut SimRng) -> Self { Self::ALL[rng.index(Self::ALL.len())] }
+        }
+    }
+}
+categories!(StarClass {
+    Blue,
+    White,
+    Yellow,
+    Orange,
+    Red,
+    Brown
+});
+categories!(PlanetClimate {
+    Toxic,
+    Radiated,
+    Barren,
+    Desert,
+    Tundra,
+    Ocean,
+    Swamp,
+    Arid,
+    Terran,
+    Gaia
+});
+categories!(PlanetSize {
+    Tiny,
+    Small,
+    Medium,
+    Large,
+    Huge
+});
+categories!(MineralRichness {
+    UltraPoor,
+    Poor,
+    Abundant,
+    Rich,
+    UltraRich
+});
+
+impl PlanetClimate {
+    pub fn food_per_farmer(self) -> i32 {
+        use PlanetClimate::*;
+        match self {
+            Toxic | Radiated | Barren => 0,
+            Desert | Tundra => 1,
+            Ocean | Swamp | Arid | Terran => 2,
+            Gaia => 3,
+        }
+    }
+}
+impl MineralRichness {
+    pub fn production_per_worker(self) -> i32 {
+        match self {
+            Self::UltraPoor => 1,
+            Self::Poor => 2,
+            Self::Abundant => 3,
+            Self::Rich => 5,
+            Self::UltraRich => 8,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Star {
+    pub id: StarId,
+    pub name: String,
+    pub class: StarClass,
+    pub position: [f32; 2],
+    pub planets: Vec<PlanetId>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Planet {
+    pub id: PlanetId,
+    pub star_id: StarId,
+    pub orbit: u8,
+    pub climate: PlanetClimate,
+    pub size: PlanetSize,
+    pub richness: MineralRichness,
+    pub variant: u8,
+    pub colony_id: Option<ColonyId>,
+}
+impl Planet {
+    pub fn base_max_population(&self) -> u32 {
+        let capacity = match self.size {
+            PlanetSize::Tiny => 3,
+            PlanetSize::Small => 5,
+            PlanetSize::Medium => 8,
+            PlanetSize::Large => 12,
+            PlanetSize::Huge => 16,
+        };
+        use PlanetClimate::*;
+        let percent = match self.climate {
+            Toxic | Radiated | Barren => 40,
+            Desert | Tundra | Swamp | Arid => 75,
+            Ocean | Terran => 100,
+            Gaia => 125,
+        };
+        (capacity * percent / 100).max(1)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BuildItem {
+    Building(String),
+    Ship(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Colony {
+    pub id: ColonyId,
+    pub planet_id: PlanetId,
+    pub star_id: StarId,
+    pub owner: EmpireId,
+    pub name: String,
+    pub population: u32,
+    pub growth_progress: i32,
+    pub farmers: u32,
+    pub workers: u32,
+    pub scientists: u32,
+    pub buildings: BTreeSet<String>,
+    pub build_queue: Vec<BuildItem>,
+    pub production_stored: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ship {
+    pub id: ShipId,
+    pub owner: EmpireId,
+    pub hull_id: String,
+    pub name: String,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FleetLocation {
+    Orbiting(StarId),
+    InTransit { origin: StarId, destination: StarId },
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Fleet {
+    pub id: FleetId,
+    pub owner: EmpireId,
+    pub ships: Vec<ShipId>,
+    pub position: [f32; 2],
+    pub location: FleetLocation,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Empire {
+    pub id: EmpireId,
+    pub name: String,
+    pub race_id: String,
+    pub color_rgb: [u8; 3],
+    pub is_human: bool,
+    pub treasury: i32,
+    pub known_techs: BTreeSet<String>,
+    pub active_research: Option<String>,
+    pub research_progress: i32,
+    pub explored_stars: BTreeSet<StarId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GameState {
+    pub(crate) turn: u32,
+    pub(crate) galaxy_width: f32,
+    pub(crate) galaxy_height: f32,
+    pub(crate) rng: SimRng,
+    pub(crate) player_empire: EmpireId,
+    pub(crate) empires: BTreeMap<EmpireId, Empire>,
+    pub(crate) stars: BTreeMap<StarId, Star>,
+    pub(crate) planets: BTreeMap<PlanetId, Planet>,
+    pub(crate) colonies: BTreeMap<ColonyId, Colony>,
+    pub(crate) fleets: BTreeMap<FleetId, Fleet>,
+    pub(crate) ships: BTreeMap<ShipId, Ship>,
+    pub(crate) next_empire_id: u32,
+    pub(crate) next_star_id: u32,
+    pub(crate) next_planet_id: u32,
+    pub(crate) next_colony_id: u32,
+    pub(crate) next_fleet_id: u32,
+    pub(crate) next_ship_id: u32,
+    pub(crate) event_log: Vec<TurnEvent>,
+}
+impl GameState {
+    table_accessors!(empires: EmpireId => Empire, stars: StarId => Star, planets: PlanetId => Planet,
+        colonies: ColonyId => Colony, fleets: FleetId => Fleet, ships: ShipId => Ship);
+    pub fn turn(&self) -> u32 {
+        self.turn
+    }
+    pub fn stardate(&self) -> f32 {
+        3500.0 + (self.turn - 1) as f32 * 0.1
+    }
+    pub fn galaxy_dimensions(&self) -> [f32; 2] {
+        [self.galaxy_width, self.galaxy_height]
+    }
+    pub fn player_empire(&self) -> EmpireId {
+        self.player_empire
+    }
+    pub fn event_log(&self) -> &[TurnEvent] {
+        &self.event_log
+    }
+}
+
+pub(crate) fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
+    let dx = a[0] - b[0];
+    let dy = a[1] - b[1];
+    (dx * dx + dy * dy).sqrt()
+}

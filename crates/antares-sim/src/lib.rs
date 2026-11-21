@@ -1,17 +1,27 @@
-//! Headless deterministic simulation core and data-driven content schema for Antares.
+//! Headless strategic simulation. Commands are the only mutable gameplay interface.
 
-pub const SAVE_VERSION: u32 = 1;
+// Expose read-only entity and catalog tables to the client.
+macro_rules! table_accessors {
+    ($($name:ident: $key:ty => $value:ty),+ $(,)?) => {
+        $(pub fn $name(&self) -> &BTreeMap<$key, $value> { &self.$name })+
+    };
+}
+
+mod commands;
+mod content;
+mod economy;
+mod galaxy;
+mod model;
+mod save;
+
+pub use commands::*;
+pub use content::*;
+pub use economy::{ColonyYields, EmpireSummary};
+pub use galaxy::{GalaxyConfig, GalaxyError};
+pub use model::*;
+pub use save::{SAVE_VERSION, SaveError, SaveFile};
+
 pub const PARSECS_TO_WORLD: f32 = 60.0;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn constants_are_valid() {
-        const {
-            assert!(SAVE_VERSION == 1);
-            assert!(PARSECS_TO_WORLD > 0.0);
-        }
-    }
-}
+mod tests;

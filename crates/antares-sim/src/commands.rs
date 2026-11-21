@@ -1,0 +1,426 @@
+use crate::*;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use thiserror::Error;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlayerCommand {
+    MoveFleet {
+        fleet_id: FleetId,
+        destination: StarId,
+    },
+    ColonizePlanet {
+        fleet_id: FleetId,
+        planet_id: PlanetId,
+    },
+    SetPopulationJobs {
+        colony_id: ColonyId,
+        farmers: u32,
+        workers: u32,
+        scientists: u32,
+    },
+    SetBuildQueue {
+        colony_id: ColonyId,
+        queue: Vec<BuildItem>,
+    },
+    SelectResearch {
+        tech_id: String,
+    },
+    EndTurn,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TurnEvent {
+    StarExplored {
+        empire: EmpireId,
+        star_id: StarId,
+    },
+    FleetArrived {
+        fleet_id: FleetId,
+        star_id: StarId,
+    },
+    ColonyFounded {
+        colony_id: ColonyId,
+        planet_id: PlanetId,
+        star_id: StarId,
+    },
+    BuildingCompleted {
+        colony_id: ColonyId,
+        star_id: StarId,
+        building_id: String,
+    },
+    ShipBuilt {
+        ship_id: ShipId,
+        fleet_id: FleetId,
+        star_id: StarId,
+        hull_id: String,
+    },
+    TechResearched {
+        empire: EmpireId,
+        tech_id: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum CommandError {
+    #[error("unknown empire {0:?}")]
+    UnknownEmpire(EmpireId),
+    #[error("unknown fleet {0:?}")]
+    UnknownFleet(FleetId),
+    #[error("unknown star {0:?}")]
+    UnknownStar(StarId),
+    #[error("unknown planet {0:?}")]
+    UnknownPlanet(PlanetId),
+    #[error("unknown colony {0:?}")]
+    UnknownColony(ColonyId),
+    #[error("the selected fleet or colony belongs to another empire")]
+    NotOwner,
+    #[error("the fleet is in transit")]
+    InTransit,
+    #[error("the fleet is empty")]
+    EmptyFleet,
+    #[error("the fleet already orbits the destination")]
+    AlreadyThere,
+    #[error("destination is beyond fuel range from every owned colony")]
+    OutOfRange,
+    #[error("fleet must orbit the planet's star")]
+    WrongSystem,
+    #[error("planet already has a colony")]
+    AlreadyColonized,
+    #[error("fleet has no colony ship")]
+    NoColonyShip,
+    #[error("jobs must add up to the colony's population of {0}")]
+    InvalidJobs(u32),
+    #[error("unknown {kind} ID {id} in content pack")]
+    UnknownContent { kind: &'static str, id: String },
+    #[error("requires research into {0}")]
+    MissingTech(String),
+    #[error("tech {0} already researched")]
+    AlreadyKnown(String),
+    #[error("{0} already built or queued")]
+    DuplicateBuilding(String),
+    #[error("simulation value exceeds representable range")]
+    LimitReached,
+}
+
+pub(crate) fn missing(kind: &'static str, id: &str) -> CommandError {
+    CommandError::UnknownContent {
+        kind,
+        id: id.into(),
+    }
+}
+
+impl BuildItem {
+    pub(crate) fn definition<'a>(
+        &self,
+        content: &'a ContentRegistry,
+    ) -> Result<(i32, Option<&'a str>), CommandError> {
+        match self {
+            BuildItem::Building(id) => content
+                .buildings
+                .get(id)
+                .map(|b| (b.cost, b.requires_tech.as_deref()))
+                .ok_or_else(|| missing("building", id)),
+            BuildItem::Ship(id) => content
+                .hulls
+                .get(id)
+                .map(|h| (h.cost, h.requires_tech.as_deref()))
+                .ok_or_else(|| missing("hull", id)),
+        }
+    }
+}
+
+impl GameState {
+    pub fn apply_command(
+        &mut self,
+        content: &ContentRegistry,
+        empire: EmpireId,
+        cmd: PlayerCommand,
+    ) -> Result<Vec<TurnEvent>, CommandError> {
+        let actor = self
+            .empires
+            .get(&empire)
+            .ok_or(CommandError::UnknownEmpire(empire))?;
+        let mut events = vec![];
+        match cmd {
+            PlayerCommand::MoveFleet {
+                fleet_id,
+                destination,
+            } => {
+                let fleet = self.owned_fleet(empire, fleet_id)?;
+                if !self.stars.contains_key(&destination) {
+                    return Err(CommandError::UnknownStar(destination));
+                }
+                let FleetLocation::Orbiting(origin) = fleet.location else {
+                    return Err(CommandError::InTransit);
+                };
+                if origin == destination {
+                    return Err(CommandError::AlreadyThere);
+                }
+                let (_, range) = self.fleet_stats(content, fleet)?;
+                if !self.in_range(empire, destination, range) {
+                    return Err(CommandError::OutOfRange);
+                }
+                self.fleets.get_mut(&fleet_id).unwrap().location = FleetLocation::InTransit {
+                    origin,
+                    destination,
+                };
+            }
+            PlayerCommand::ColonizePlanet {
+                fleet_id,
+                planet_id,
+            } => {
+                let fleet = self.owned_fleet(empire, fleet_id)?;
+                let planet = self
+                    .planets
+                    .get(&planet_id)
+                    .ok_or(CommandError::UnknownPlanet(planet_id))?;
+                let star_id = planet.star_id;
+                if fleet.location != FleetLocation::Orbiting(star_id) {
+                    return Err(CommandError::WrongSystem);
+                }
+                if planet.colony_id.is_some() {
+                    return Err(CommandError::AlreadyColonized);
+                }
+                let mut colony_ship = None;
+                for id in &fleet.ships {
+                    let hull_id = &self.ships[id].hull_id;
+                    if content
+                        .hulls
+                        .get(hull_id)
+                        .ok_or_else(|| missing("hull", hull_id))?
+                        .can_colonize
+                    {
+                        colony_ship = Some(*id);
+                        break;
+                    }
+                }
+                let ship = colony_ship.ok_or(CommandError::NoColonyShip)?;
+                let colony_id = self.found_colony(empire, planet_id)?;
+                self.ships.remove(&ship);
+                let fleet = self.fleets.get_mut(&fleet_id).unwrap();
+                fleet.ships.retain(|id| *id != ship);
+                if fleet.ships.is_empty() {
+                    self.fleets.remove(&fleet_id);
+                }
+                self.empires
+                    .get_mut(&empire)
+                    .unwrap()
+                    .explored_stars
+                    .insert(star_id);
+                events.push(TurnEvent::ColonyFounded {
+                    colony_id,
+                    planet_id,
+                    star_id,
+                });
+            }
+            PlayerCommand::SetPopulationJobs {
+                colony_id,
+                farmers,
+                workers,
+                scientists,
+            } => {
+                let colony = self.owned_colony(empire, colony_id)?;
+                if farmers
+                    .checked_add(workers)
+                    .and_then(|n| n.checked_add(scientists))
+                    != Some(colony.population)
+                {
+                    return Err(CommandError::InvalidJobs(colony.population));
+                }
+                let colony = self.colonies.get_mut(&colony_id).unwrap();
+                colony.farmers = farmers;
+                colony.workers = workers;
+                colony.scientists = scientists;
+            }
+            PlayerCommand::SetBuildQueue { colony_id, queue } => {
+                let colony = self.owned_colony(empire, colony_id)?;
+                let mut buildings: BTreeSet<_> = colony.buildings.iter().collect();
+                for item in &queue {
+                    let (_, requires) = item.definition(content)?;
+                    if let Some(tech) = requires
+                        && !actor.known_techs.contains(tech)
+                    {
+                        return Err(CommandError::MissingTech(tech.into()));
+                    }
+                    if let BuildItem::Building(id) = item
+                        && !buildings.insert(id)
+                    {
+                        return Err(CommandError::DuplicateBuilding(id.clone()));
+                    }
+                }
+                self.colonies.get_mut(&colony_id).unwrap().build_queue = queue;
+            }
+            PlayerCommand::SelectResearch { tech_id } => {
+                let tech = content
+                    .techs
+                    .get(&tech_id)
+                    .ok_or_else(|| missing("tech", &tech_id))?;
+                if actor.known_techs.contains(&tech_id) {
+                    return Err(CommandError::AlreadyKnown(tech_id));
+                }
+                if let Some(id) = tech
+                    .requires
+                    .iter()
+                    .find(|id| !actor.known_techs.contains(*id))
+                {
+                    return Err(CommandError::MissingTech(id.clone()));
+                }
+                self.empires.get_mut(&empire).unwrap().active_research = Some(tech_id);
+            }
+            PlayerCommand::EndTurn => {
+                // A missing pack definition or exhausted ID late in resolution must roll back
+                // fleet arrivals and production completed earlier in this same turn.
+                let mut next = self.clone();
+                next.advance_fleets(content, &mut events)?;
+                next.resolve_economy(content, &mut events)?;
+                next.turn = self.turn.checked_add(1).ok_or(CommandError::LimitReached)?;
+                next.event_log.clone_from(&events);
+                *self = next;
+                return Ok(events);
+            }
+        }
+        self.event_log.extend_from_slice(&events);
+        Ok(events)
+    }
+
+    fn owned_fleet(&self, empire: EmpireId, id: FleetId) -> Result<&Fleet, CommandError> {
+        let fleet = self.fleets.get(&id).ok_or(CommandError::UnknownFleet(id))?;
+        if fleet.owner != empire {
+            return Err(CommandError::NotOwner);
+        }
+        if fleet.ships.is_empty() {
+            return Err(CommandError::EmptyFleet);
+        }
+        Ok(fleet)
+    }
+    fn owned_colony(&self, empire: EmpireId, id: ColonyId) -> Result<&Colony, CommandError> {
+        let colony = self
+            .colonies
+            .get(&id)
+            .ok_or(CommandError::UnknownColony(id))?;
+        if colony.owner != empire {
+            return Err(CommandError::NotOwner);
+        }
+        Ok(colony)
+    }
+
+    pub(crate) fn movement_bonuses(
+        &self,
+        content: &ContentRegistry,
+        empire: EmpireId,
+    ) -> Result<(f32, f32), CommandError> {
+        let mut speed = 0.0;
+        let mut range = 0.0;
+        for id in &self.empires[&empire].known_techs {
+            let effects = &content
+                .techs
+                .get(id)
+                .ok_or_else(|| missing("tech", id))?
+                .effects;
+            speed += effects.fleet_speed_bonus;
+            range += effects.fuel_range_bonus;
+        }
+        Ok((speed, range))
+    }
+
+    pub(crate) fn fleet_stats(
+        &self,
+        content: &ContentRegistry,
+        fleet: &Fleet,
+    ) -> Result<(f32, f32), CommandError> {
+        if fleet.ships.is_empty() {
+            return Err(CommandError::EmptyFleet);
+        }
+        let (mut speed, mut range) = (f32::INFINITY, f32::INFINITY);
+        for ship in &fleet.ships {
+            let id = &self.ships[ship].hull_id;
+            let hull = content.hulls.get(id).ok_or_else(|| missing("hull", id))?;
+            speed = speed.min(hull.speed);
+            range = range.min(hull.fuel_range);
+        }
+        let (speed_bonus, range_bonus) = self.movement_bonuses(content, fleet.owner)?;
+        Ok((speed + speed_bonus, range + range_bonus))
+    }
+
+    fn in_range(&self, empire: EmpireId, destination: StarId, range: f32) -> bool {
+        let dest = self.stars[&destination].position;
+        self.colonies
+            .values()
+            .filter(|c| c.owner == empire)
+            .any(|c| distance(self.stars[&c.star_id].position, dest) <= range * PARSECS_TO_WORLD)
+    }
+    pub fn is_star_in_fuel_range(
+        &self,
+        content: &ContentRegistry,
+        empire: EmpireId,
+        fleet_id: FleetId,
+        destination: StarId,
+    ) -> bool {
+        self.stars.contains_key(&destination)
+            && self
+                .owned_fleet(empire, fleet_id)
+                .and_then(|f| self.fleet_stats(content, f))
+                .is_ok_and(|(_, range)| self.in_range(empire, destination, range))
+    }
+
+    /// Remaining travel time from the current position, irrespective of refuelling rights.
+    pub fn fleet_eta_turns(
+        &self,
+        content: &ContentRegistry,
+        fleet_id: FleetId,
+        destination: StarId,
+    ) -> Option<u32> {
+        let fleet = self.fleets.get(&fleet_id)?;
+        let (speed, _) = self.fleet_stats(content, fleet).ok()?;
+        let d = distance(fleet.position, self.stars.get(&destination)?.position);
+        Some((d / (speed * PARSECS_TO_WORLD)).ceil() as u32)
+    }
+
+    fn advance_fleets(
+        &mut self,
+        content: &ContentRegistry,
+        events: &mut Vec<TurnEvent>,
+    ) -> Result<(), CommandError> {
+        let moving: Vec<_> = self
+            .fleets
+            .values()
+            .filter_map(|fleet| match fleet.location {
+                FleetLocation::InTransit { destination, .. } => Some((fleet.id, destination)),
+                FleetLocation::Orbiting(_) => None,
+            })
+            .collect();
+        for (id, destination) in moving {
+            let (speed, _) = self.fleet_stats(content, &self.fleets[&id])?;
+            let step = speed * PARSECS_TO_WORLD;
+            let dest = self.stars[&destination].position;
+            let fleet = self.fleets.get_mut(&id).unwrap();
+            let remaining = distance(fleet.position, dest);
+            if remaining <= step {
+                fleet.position = dest;
+                fleet.location = FleetLocation::Orbiting(destination);
+                if self
+                    .empires
+                    .get_mut(&fleet.owner)
+                    .unwrap()
+                    .explored_stars
+                    .insert(destination)
+                {
+                    events.push(TurnEvent::StarExplored {
+                        empire: fleet.owner,
+                        star_id: destination,
+                    });
+                }
+                events.push(TurnEvent::FleetArrived {
+                    fleet_id: id,
+                    star_id: destination,
+                });
+            } else {
+                for (pos, target) in fleet.position.iter_mut().zip(dest) {
+                    *pos += (target - *pos) * (step / remaining);
+                }
+            }
+        }
+        Ok(())
+    }
+}

@@ -1,0 +1,329 @@
+use serde::{Deserialize, de::DeserializeOwned};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum ContentError {
+    #[error("cannot read {file}: {source}")]
+    Read {
+        file: String,
+        source: std::io::Error,
+    },
+    #[error("invalid {file}: {source}")]
+    Toml {
+        file: String,
+        source: toml::de::Error,
+    },
+    #[error("{0}")]
+    Invalid(String),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GalaxyPreset {
+    pub id: String,
+    pub width: f32,
+    pub height: f32,
+    pub star_count: u32,
+    pub min_star_spacing: f32,
+    pub default_empires: usize,
+    pub max_empires: usize,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Race {
+    pub id: String,
+    pub name: String,
+    pub color_rgb: [u8; 3],
+    pub food_bonus: i32,
+    pub production_bonus: i32,
+    pub research_bonus: i32,
+    pub growth_bonus_pct: i32,
+    #[serde(default = "starting_treasury")]
+    pub starting_treasury: i32,
+}
+
+fn starting_treasury() -> i32 {
+    50
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BuildingEffects {
+    pub flat_food: i32,
+    pub flat_production: i32,
+    pub per_worker_production: i32,
+    pub flat_research: i32,
+    pub per_scientist_research: i32,
+    pub max_population_bonus: i32,
+    pub morale_bonus: i32,
+    pub command_points: i32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Building {
+    pub id: String,
+    pub name: String,
+    pub cost: i32,
+    pub maintenance: i32,
+    pub requires_tech: Option<String>,
+    pub effects: BuildingEffects,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TechEffects {
+    pub unlocks: Vec<String>,
+    pub fuel_range_bonus: f32,
+    pub fleet_speed_bonus: f32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tech {
+    pub id: String,
+    pub name: String,
+    pub field: String,
+    pub cost: i32,
+    pub requires: Vec<String>,
+    pub effects: TechEffects,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hull {
+    pub id: String,
+    pub name: String,
+    pub cost: i32,
+    pub speed: f32,
+    pub fuel_range: f32,
+    pub can_colonize: bool,
+    pub hull_class: String,
+    pub requires_tech: Option<String>,
+}
+
+#[derive(Debug)]
+pub struct ContentRegistry {
+    pub(crate) sizes: BTreeMap<String, GalaxyPreset>,
+    pub(crate) races: BTreeMap<String, Race>,
+    pub(crate) buildings: BTreeMap<String, Building>,
+    pub(crate) techs: BTreeMap<String, Tech>,
+    pub(crate) hulls: BTreeMap<String, Hull>,
+    pub(crate) star_names: Vec<String>,
+    pub(crate) starting_buildings: BTreeSet<String>,
+    pub(crate) starting_fleets: Vec<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GalaxyPack {
+    sizes: Vec<GalaxyPreset>,
+    star_names: Vec<String>,
+    starting_buildings: Vec<String>,
+    starting_fleets: Vec<Vec<String>>,
+}
+
+fn parse<T: DeserializeOwned>(file: &Path, contents: &str) -> Result<T, ContentError> {
+    toml::from_str(contents).map_err(|source| ContentError::Toml {
+        file: file.display().to_string(),
+        source,
+    })
+}
+
+fn index<T>(
+    table: &str,
+    rows: Vec<T>,
+    id: impl Fn(&T) -> &str,
+) -> Result<BTreeMap<String, T>, ContentError> {
+    let mut result = BTreeMap::new();
+    for row in rows {
+        let key = id(&row);
+        if key.trim().is_empty() || result.contains_key(key) {
+            return Err(ContentError::Invalid(format!(
+                "{table}: empty or duplicate ID {key:?}"
+            )));
+        }
+        result.insert(key.to_owned(), row);
+    }
+    if result.is_empty() {
+        return Err(ContentError::Invalid(format!("{table}: empty catalog")));
+    }
+    Ok(result)
+}
+
+impl ContentRegistry {
+    table_accessors!(sizes: String => GalaxyPreset, races: String => Race,
+        buildings: String => Building, techs: String => Tech, hulls: String => Hull);
+
+    /// Read a complete pack from the caller's directory.
+    pub fn load(dir: impl AsRef<Path>) -> Result<Self, ContentError> {
+        let dir = dir.as_ref();
+        let read = |name: &str| {
+            let path = dir.join(name);
+            fs::read_to_string(&path).map_err(|source| ContentError::Read {
+                file: path.display().to_string(),
+                source,
+            })
+        };
+        let galaxy = parse::<GalaxyPack>(&dir.join("galaxy.toml"), &read("galaxy.toml")?)?;
+        macro_rules! catalog {
+            ($key:ident, $ty:ty) => {{
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Catalog {
+                    $key: Vec<$ty>,
+                }
+                let file = concat!(stringify!($key), ".toml");
+                let catalog: Catalog = parse(&dir.join(file), &read(file)?)?;
+                index(file, catalog.$key, |entry| &entry.id)?
+            }};
+        }
+        let registry = Self {
+            sizes: index("galaxy.toml", galaxy.sizes, |s| &s.id)?,
+            star_names: galaxy.star_names,
+            starting_buildings: galaxy.starting_buildings.into_iter().collect(),
+            starting_fleets: galaxy.starting_fleets,
+            races: catalog!(races, Race),
+            buildings: catalog!(buildings, Building),
+            techs: catalog!(techs, Tech),
+            hulls: catalog!(hulls, Hull),
+        };
+        registry.validate()?;
+        Ok(registry)
+    }
+
+    fn validate(&self) -> Result<(), ContentError> {
+        use ContentError::Invalid;
+        for size in self.sizes.values() {
+            if !size.width.is_finite()
+                || !size.height.is_finite()
+                || size.width <= 2.0 * super::galaxy::MARGIN
+                || size.height <= 2.0 * super::galaxy::MARGIN
+                || !size.min_star_spacing.is_finite()
+                || size.min_star_spacing <= 0.0
+                || size.default_empires == 0
+                || size.default_empires > size.max_empires
+                || size.max_empires > size.star_count as usize
+                || size.star_count > u32::MAX / 5
+            {
+                return Err(Invalid(format!(
+                    "galaxy.toml: invalid dimensions, spacing or counts for {}",
+                    size.id
+                )));
+            }
+        }
+        let mut seen = BTreeSet::new();
+        for name in &self.star_names {
+            if name.trim().is_empty() || !seen.insert(name) {
+                return Err(Invalid(format!(
+                    "galaxy.toml: empty or repeated star name {name:?}"
+                )));
+            }
+        }
+        for id in &self.starting_buildings {
+            if !self.buildings.contains_key(id) {
+                return Err(Invalid(format!(
+                    "galaxy.toml: unknown starting building {id}"
+                )));
+            }
+        }
+        for fleet in &self.starting_fleets {
+            if fleet.is_empty() {
+                return Err(Invalid("galaxy.toml: empty starting fleet".into()));
+            }
+            for id in fleet {
+                if !self.hulls.contains_key(id) {
+                    return Err(Invalid(format!("galaxy.toml: unknown starting hull {id}")));
+                }
+            }
+        }
+        let check_tech = |item: &str, id: &str| {
+            if self.techs.contains_key(id) {
+                Ok(())
+            } else {
+                Err(Invalid(format!("{item}: unknown required tech {id}")))
+            }
+        };
+        for hull in self.hulls.values() {
+            if hull.cost <= 0
+                || !hull.speed.is_finite()
+                || hull.speed <= 0.0
+                || !hull.fuel_range.is_finite()
+                || hull.fuel_range <= 0.0
+            {
+                return Err(Invalid(format!(
+                    "hulls.toml: invalid cost, speed or range for {}",
+                    hull.id
+                )));
+            }
+            if let Some(id) = &hull.requires_tech {
+                check_tech(&hull.id, id)?;
+            }
+        }
+        for building in self.buildings.values() {
+            if building.cost <= 0 || building.maintenance < 0 {
+                return Err(Invalid(format!(
+                    "buildings.toml: invalid cost or maintenance for {}",
+                    building.id
+                )));
+            }
+            if let Some(id) = &building.requires_tech {
+                check_tech(&building.id, id)?;
+            }
+        }
+        for tech in self.techs.values() {
+            if tech.cost <= 0
+                || !tech.effects.fuel_range_bonus.is_finite()
+                || !tech.effects.fleet_speed_bonus.is_finite()
+                || tech.effects.fuel_range_bonus < 0.0
+                || tech.effects.fleet_speed_bonus < 0.0
+            {
+                return Err(Invalid(format!(
+                    "techs.toml: invalid cost or movement bonus for {}",
+                    tech.id
+                )));
+            }
+            for id in &tech.requires {
+                check_tech(&tech.id, id)?;
+            }
+            for id in &tech.effects.unlocks {
+                if self
+                    .buildings
+                    .get(id)
+                    .and_then(|b| b.requires_tech.as_ref())
+                    != Some(&tech.id)
+                {
+                    return Err(Invalid(format!(
+                        "techs.toml: {} unlocks {id} without matching building prerequisite",
+                        tech.id
+                    )));
+                }
+            }
+        }
+        let mut reachable = BTreeSet::new();
+        while reachable.len() < self.techs.len() {
+            let before = reachable.len();
+            for tech in self.techs.values() {
+                if tech.requires.iter().all(|id| reachable.contains(id)) {
+                    reachable.insert(tech.id.clone());
+                }
+            }
+            if before == reachable.len() {
+                return Err(Invalid(format!(
+                    "techs.toml: cyclic prerequisites prevent researching {}",
+                    self.techs
+                        .keys()
+                        .find(|id| !reachable.contains(*id))
+                        .unwrap()
+                )));
+            }
+        }
+        Ok(())
+    }
+}

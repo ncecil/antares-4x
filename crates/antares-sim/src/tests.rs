@@ -1,0 +1,670 @@
+use crate::*;
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
+
+fn pack_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla")
+}
+fn pack() -> &'static ContentRegistry {
+    static PACK: OnceLock<ContentRegistry> = OnceLock::new();
+    PACK.get_or_init(|| ContentRegistry::load(pack_path()).unwrap())
+}
+fn config(size: &str, count: usize, seed: u64) -> GalaxyConfig {
+    GalaxyConfig {
+        seed,
+        size_id: size.into(),
+        empire_count: count,
+        player_race_id: "human".into(),
+    }
+}
+fn game() -> GameState {
+    GameState::new_game(pack(), config("small", 1, 42)).unwrap()
+}
+fn run(g: &mut GameState, cmd: PlayerCommand) -> Vec<TurnEvent> {
+    g.apply_command(pack(), g.player_empire, cmd).unwrap()
+}
+fn rejected(g: &mut GameState, actor: EmpireId, cmd: PlayerCommand, err: CommandError) {
+    let before = g.clone();
+    assert_eq!(g.apply_command(pack(), actor, cmd), Err(err));
+    assert_eq!(*g, before);
+}
+
+#[test]
+fn pack_loads_and_reports_source_of_bad_data() {
+    let content = pack();
+    assert_eq!(content.sizes.len(), 4);
+    assert!(content.races.len() >= 4 && content.star_names.len() >= 140);
+    assert_eq!(
+        content.techs["fusion_drives"].effects.fleet_speed_bonus,
+        1.0
+    );
+    assert_eq!(content.buildings["star_base"].effects.command_points, 5);
+    let dir = tempfile::tempdir().unwrap();
+    let load_error = || ContentRegistry::load(dir.path()).unwrap_err().to_string();
+    assert!(load_error().contains("galaxy.toml"));
+    for entry in fs::read_dir(pack_path()).unwrap() {
+        let entry = entry.unwrap();
+        fs::copy(entry.path(), dir.path().join(entry.file_name())).unwrap();
+    }
+    let file = dir.path().join("hulls.toml");
+    let original = fs::read_to_string(&file).unwrap();
+    // Modded catalogs can introduce designs or change production costs.
+    fs::write(&file, original.replace("cost = 40\n", "cost = 37\n")).unwrap();
+    assert_eq!(
+        ContentRegistry::load(dir.path()).unwrap().hulls["scout"].cost,
+        37
+    );
+    for (changes, fragment) in [
+        (
+            original.replace("id = \"destroyer\"", "id = \"scout\""),
+            "duplicate ID",
+        ),
+        (
+            original.replace("cost = 40\n", "cost = 0\n"),
+            "invalid cost",
+        ),
+        (
+            original.replace("speed = 3.0", "requires_tech = \"absent\"\nspeed = 3.0"),
+            "absent",
+        ),
+        (original.replace("fuel_range", "fuel_ragne"), "hulls.toml"),
+    ] {
+        fs::write(&file, changes).unwrap();
+        assert!(load_error().contains(fragment));
+    }
+    fs::write(&file, original).unwrap();
+    let file = dir.path().join("techs.toml");
+    let original = fs::read_to_string(&file).unwrap();
+    fs::write(
+        file,
+        original.replacen("requires = []", "requires = [\"automated_factories\"]", 1),
+    )
+    .unwrap();
+    assert!(load_error().contains("cyclic prerequisites"));
+}
+
+#[test]
+fn presets_produce_spaced_galaxies_and_farthest_point_homes() {
+    let p = pack();
+    for size in p.sizes.values() {
+        let opts = config(&size.id, size.max_empires, 1545);
+        let g = GameState::new_game(p, opts.clone()).unwrap();
+        assert_eq!(GameState::new_game(p, opts).unwrap(), g);
+        assert_eq!(g.stars.len(), size.star_count as usize);
+        assert_eq!(g.empires.len(), size.max_empires);
+        assert_eq!(g.fleets.len(), 2 * size.max_empires);
+        assert_eq!(g.ships.len(), 3 * size.max_empires);
+        assert_eq!(
+            g.stars
+                .values()
+                .map(|s| &s.name)
+                .collect::<BTreeSet<_>>()
+                .len(),
+            g.stars.len()
+        );
+        for star in g.stars.values() {
+            assert!((80.0..=size.width - 80.0).contains(&star.position[0]));
+            assert!((80.0..=size.height - 80.0).contains(&star.position[1]));
+            assert!((1..=5).contains(&star.planets.len()));
+            for other in g.stars.values().take_while(|s| s.id < star.id) {
+                assert!(distance(star.position, other.position) >= size.min_star_spacing);
+            }
+        }
+        let mut previous = Vec::<[f32; 2]>::new();
+        for c in g.colonies.values() {
+            let planet = &g.planets[&c.planet_id];
+            assert_eq!(
+                (planet.climate, planet.size, planet.richness),
+                (
+                    PlanetClimate::Terran,
+                    PlanetSize::Medium,
+                    MineralRichness::Abundant
+                )
+            );
+            assert_eq!(
+                (c.population, c.farmers, c.workers, c.scientists),
+                (8, 4, 3, 1)
+            );
+            assert_eq!(c.buildings, p.starting_buildings);
+            assert!(g.empires[&c.owner].explored_stars.contains(&c.star_id));
+            let fleets: Vec<_> = g.fleets.values().filter(|f| f.owner == c.owner).collect();
+            assert!(
+                fleets
+                    .iter()
+                    .all(|f| f.location == FleetLocation::Orbiting(c.star_id))
+            );
+            assert_eq!(
+                fleets[0]
+                    .ships
+                    .iter()
+                    .map(|id| &*g.ships[id].hull_id)
+                    .collect::<Vec<_>>(),
+                ["scout", "scout"]
+            );
+            assert_eq!(g.ships[&fleets[1].ships[0]].hull_id, "colony_ship");
+            let home = g.stars[&c.star_id].position;
+            if !previous.is_empty() {
+                let nearest = |pos| {
+                    previous
+                        .iter()
+                        .map(|p| distance(pos, *p))
+                        .fold(f32::INFINITY, f32::min)
+                };
+                assert!(
+                    g.stars
+                        .values()
+                        .all(|s| nearest(s.position) <= nearest(home))
+                );
+            }
+            previous.push(home);
+        }
+    }
+}
+
+#[test]
+fn generation_rejects_bad_settings_and_uses_unique_fallback_names() {
+    let p = pack();
+    for count in [0, 7] {
+        assert!(matches!(
+            GameState::new_game(p, config("small", count, 42)),
+            Err(GalaxyError::EmpireCount { .. })
+        ));
+    }
+    assert!(matches!(
+        GameState::new_game(p, config("absent", 1, 42)),
+        Err(GalaxyError::UnknownSize(_))
+    ));
+    let mut c = config("small", 1, 42);
+    c.player_race_id = "absent".into();
+    assert!(matches!(
+        GameState::new_game(p, c),
+        Err(GalaxyError::UnknownRace(_))
+    ));
+    let mut custom = ContentRegistry::load(pack_path()).unwrap();
+    custom.star_names = vec!["Sector-1".into()];
+    let g = GameState::new_game(&custom, config("small", 1, 21)).unwrap();
+    assert_eq!(
+        g.stars
+            .values()
+            .map(|s| &s.name)
+            .collect::<BTreeSet<_>>()
+            .len(),
+        24
+    );
+    assert_ne!(
+        g.stars[&StarId(0)].position,
+        game().stars[&StarId(0)].position
+    );
+    custom.sizes.get_mut("small").unwrap().min_star_spacing = 1_000_000.0;
+    assert!(matches!(
+        GameState::new_game(&custom, config("small", 1, 42)),
+        Err(GalaxyError::TooCrowded(_))
+    ));
+}
+
+fn navigation_fixture() -> (GameState, StarId, StarId, StarId) {
+    let mut g = game();
+    let home = g.colonies[&ColonyId(0)].star_id;
+    let others: Vec<_> = g
+        .stars
+        .keys()
+        .copied()
+        .filter(|id| *id != home)
+        .take(2)
+        .collect();
+    for (id, x) in [(home, 100.0), (others[0], 460.0), (others[1], 700.0)] {
+        g.stars.get_mut(&id).unwrap().position = [x, 200.0];
+    }
+    for fleet in g.fleets.values_mut() {
+        fleet.position = [100.0, 200.0];
+    }
+    (g, home, others[0], others[1])
+}
+
+#[test]
+fn fleet_arrives_once_and_needs_a_colony_to_extend_range() {
+    let (mut g, home, waypoint, dest) = navigation_fixture();
+    let player = g.player_empire;
+    let scout = FleetId(0);
+    let transport = FleetId(1);
+    let fly = |fleet_id, destination| PlayerCommand::MoveFleet {
+        fleet_id,
+        destination,
+    };
+    assert_eq!(g.fleet_eta_turns(pack(), scout, waypoint), Some(2));
+    run(&mut g, fly(scout, waypoint));
+    run(&mut g, fly(transport, waypoint));
+    run(&mut g, PlayerCommand::EndTurn);
+    assert_eq!(g.fleets[&scout].position, [280.0, 200.0]);
+    assert_eq!(g.fleets[&transport].position, [220.0, 200.0]);
+    assert!(!g.empires[&player].explored_stars.contains(&waypoint));
+    rejected(&mut g, player, fly(scout, home), CommandError::InTransit);
+    let events = run(&mut g, PlayerCommand::EndTurn);
+    assert_eq!(
+        events,
+        [
+            TurnEvent::StarExplored {
+                empire: player,
+                star_id: waypoint
+            },
+            TurnEvent::FleetArrived {
+                fleet_id: scout,
+                star_id: waypoint
+            }
+        ]
+    );
+    rejected(&mut g, player, fly(scout, dest), CommandError::OutOfRange);
+    let events = run(&mut g, PlayerCommand::EndTurn);
+    assert_eq!(
+        events,
+        [TurnEvent::FleetArrived {
+            fleet_id: transport,
+            star_id: waypoint
+        }]
+    );
+    let pid = g.stars[&waypoint].planets[0];
+    rejected(
+        &mut g,
+        player,
+        PlayerCommand::ColonizePlanet {
+            fleet_id: scout,
+            planet_id: pid,
+        },
+        CommandError::NoColonyShip,
+    );
+    g.planets.get_mut(&pid).unwrap().climate = PlanetClimate::Barren;
+    let ship = g.fleets[&transport].ships[0];
+    let events = run(
+        &mut g,
+        PlayerCommand::ColonizePlanet {
+            fleet_id: transport,
+            planet_id: pid,
+        },
+    );
+    let cid = g.planets[&pid].colony_id.unwrap();
+    assert_eq!(
+        events,
+        [TurnEvent::ColonyFounded {
+            colony_id: cid,
+            planet_id: pid,
+            star_id: waypoint
+        }]
+    );
+    assert_eq!(g.event_log().len(), 2);
+    assert_eq!(
+        (g.colonies[&cid].population, g.colonies[&cid].workers),
+        (1, 1)
+    );
+    assert!(!g.fleets.contains_key(&transport) && !g.ships.contains_key(&ship));
+    run(&mut g, fly(scout, home));
+    for _ in 0..2 {
+        run(&mut g, PlayerCommand::EndTurn);
+    }
+    // Destination is 600 from both scout and home, but only 240 from the new colony.
+    assert!(g.is_star_in_fuel_range(pack(), player, scout, dest));
+    run(&mut g, fly(scout, dest));
+}
+
+#[test]
+fn mixed_fleets_use_limiting_ship_and_engine_and_range_research() {
+    let (mut g, _, waypoint, dest) = navigation_fixture();
+    let player = g.player_empire;
+    let scout = FleetId(0);
+    let other = g.fleets.remove(&FleetId(1)).unwrap();
+    g.fleets.get_mut(&scout).unwrap().ships.extend(other.ships);
+    g.stars.get_mut(&dest).unwrap().position = [520.0, 200.0];
+    assert_eq!(g.fleet_eta_turns(pack(), scout, waypoint), Some(3));
+    assert!(!g.is_star_in_fuel_range(pack(), player, scout, dest));
+    g.empires
+        .get_mut(&player)
+        .unwrap()
+        .known_techs
+        .extend(["fusion_drives".into(), "deuterium_fuel_cells".into()]);
+    assert_eq!(g.fleet_eta_turns(pack(), scout, waypoint), Some(2));
+    assert!(g.is_star_in_fuel_range(pack(), player, scout, dest));
+    let summary = g.empire_summary(pack(), player).unwrap();
+    assert_eq!(
+        (
+            summary.effective_fuel_range_pc,
+            summary.effective_speed_bonus_pc
+        ),
+        (8.0, 1.0)
+    );
+    run(
+        &mut g,
+        PlayerCommand::MoveFleet {
+            fleet_id: scout,
+            destination: waypoint,
+        },
+    );
+    for _ in 0..2 {
+        run(&mut g, PlayerCommand::EndTurn);
+    }
+    let planet = g.stars[&waypoint].planets[0];
+    g.planets.get_mut(&planet).unwrap().climate = PlanetClimate::Terran;
+    run(
+        &mut g,
+        PlayerCommand::ColonizePlanet {
+            fleet_id: scout,
+            planet_id: planet,
+        },
+    );
+    assert_eq!(g.fleets[&scout].ships.len(), 2);
+    assert_eq!(
+        g.colonies[&g.planets[&planet].colony_id.unwrap()].farmers,
+        1
+    );
+}
+
+#[test]
+fn invalid_player_orders_preserve_the_entire_state() {
+    let mut g = GameState::new_game(pack(), config("small", 2, 42)).unwrap();
+    let player = g.player_empire;
+    let c = ColonyId(0);
+    let jobs = |farmers, workers, scientists| PlayerCommand::SetPopulationJobs {
+        colony_id: c,
+        farmers,
+        workers,
+        scientists,
+    };
+    rejected(&mut g, EmpireId(1), jobs(8, 0, 0), CommandError::NotOwner);
+    rejected(
+        &mut g,
+        EmpireId(77),
+        PlayerCommand::EndTurn,
+        CommandError::UnknownEmpire(EmpireId(77)),
+    );
+    rejected(
+        &mut g,
+        player,
+        jobs(u32::MAX, 5, 4),
+        CommandError::InvalidJobs(8),
+    );
+    let queue = |id: &str| PlayerCommand::SetBuildQueue {
+        colony_id: c,
+        queue: vec![
+            BuildItem::Ship("scout".into()),
+            BuildItem::Building(id.into()),
+        ],
+    };
+    rejected(
+        &mut g,
+        player,
+        queue("research_lab"),
+        CommandError::MissingTech("research_laboratory".into()),
+    );
+    rejected(
+        &mut g,
+        player,
+        queue("star_base"),
+        CommandError::DuplicateBuilding("star_base".into()),
+    );
+    rejected(
+        &mut g,
+        player,
+        queue("unknown"),
+        missing("building", "unknown"),
+    );
+    let planet = g.colonies[&c].planet_id;
+    rejected(
+        &mut g,
+        player,
+        PlayerCommand::ColonizePlanet {
+            fleet_id: FleetId(1),
+            planet_id: planet,
+        },
+        CommandError::AlreadyColonized,
+    );
+    let home = g.colonies[&c].star_id;
+    rejected(
+        &mut g,
+        player,
+        PlayerCommand::MoveFleet {
+            fleet_id: FleetId(2),
+            destination: home,
+        },
+        CommandError::NotOwner,
+    );
+    let mut custom = ContentRegistry::load(pack_path()).unwrap();
+    custom
+        .techs
+        .get_mut("fusion_drives")
+        .unwrap()
+        .requires
+        .push("deuterium_fuel_cells".into());
+    let before = g.clone();
+    assert_eq!(
+        g.apply_command(
+            &custom,
+            player,
+            PlayerCommand::SelectResearch {
+                tech_id: "fusion_drives".into()
+            }
+        ),
+        Err(CommandError::MissingTech("deuterium_fuel_cells".into()))
+    );
+    assert_eq!(g, before);
+}
+
+#[test]
+fn research_unlocks_building_and_production_completes_queue_in_order() {
+    let mut g = game();
+    let player = g.player_empire;
+    let id = ColonyId(0);
+    let home = g.colonies[&id].star_id;
+    let research = PlayerCommand::SelectResearch {
+        tech_id: "automated_factories".into(),
+    };
+    let factory = BuildItem::Building("automated_factory".into());
+    let queue = |items| PlayerCommand::SetBuildQueue {
+        colony_id: id,
+        queue: items,
+    };
+    rejected(
+        &mut g,
+        player,
+        queue(vec![factory.clone()]),
+        CommandError::MissingTech("automated_factories".into()),
+    );
+    run(&mut g, research.clone());
+    assert_eq!(
+        g.empire_summary(pack(), player)
+            .unwrap()
+            .active_research_turns,
+        Some(27)
+    );
+    for _ in 0..26 {
+        run(&mut g, PlayerCommand::EndTurn);
+    }
+    let events = run(&mut g, PlayerCommand::EndTurn);
+    assert_eq!(
+        events,
+        [TurnEvent::TechResearched {
+            empire: player,
+            tech_id: "automated_factories".into()
+        }]
+    );
+    assert_eq!(g.empires[&player].research_progress, 1);
+    assert!(g.empires[&player].active_research.is_none());
+    rejected(
+        &mut g,
+        player,
+        research,
+        CommandError::AlreadyKnown("automated_factories".into()),
+    );
+    rejected(
+        &mut g,
+        player,
+        queue(vec![factory.clone(), factory.clone()]),
+        CommandError::DuplicateBuilding("automated_factory".into()),
+    );
+    // The ship needs its own new orbiting fleet while the two original fleets are away.
+    let dest = *g
+        .stars
+        .keys()
+        .find(|&&s| s != home && g.is_star_in_fuel_range(pack(), player, FleetId(1), s))
+        .unwrap();
+    for fleet_id in [FleetId(0), FleetId(1)] {
+        run(
+            &mut g,
+            PlayerCommand::MoveFleet {
+                fleet_id,
+                destination: dest,
+            },
+        );
+    }
+    run(
+        &mut g,
+        queue(vec![
+            factory,
+            BuildItem::Ship("scout".into()),
+            BuildItem::Ship("colony_ship".into()),
+        ]),
+    );
+    assert_eq!(
+        g.colony_yields(pack(), id).unwrap().turns_to_build_front,
+        Some(1)
+    );
+    let old_ships = g.ships.len();
+    let events = run(&mut g, PlayerCommand::EndTurn);
+    assert!(
+        matches!(&events[events.len()-2..],[TurnEvent::BuildingCompleted {building_id,..},TurnEvent::ShipBuilt {hull_id,..}] if building_id == "automated_factory" && hull_id == "scout")
+    );
+    assert_eq!(g.ships.len(), old_ships + 1);
+    assert_eq!(
+        g.fleets[&FleetId(2)].location,
+        FleetLocation::Orbiting(home)
+    );
+    assert_eq!(g.colonies[&id].production_stored, 28 * 9 - 60 - 40);
+    let y = g.colony_yields(pack(), id).unwrap();
+    assert_eq!(
+        (y.food_net, y.maintenance, y.production, y.research),
+        (0, 4, 17, 3)
+    );
+    assert_eq!(y.turns_to_build_front, Some(6));
+    // The new factory starts costing maintenance and producing on the following turn.
+    assert_eq!(g.empires[&player].treasury, 50 + 28 * 5);
+    let summary = g.empire_summary(pack(), player).unwrap();
+    assert_eq!((summary.net_income, summary.research_per_turn), (4, 3));
+    assert_eq!(g.colonies[&id].population, 8);
+}
+
+#[test]
+fn population_capacity_yields_growth_and_starvation() {
+    let mut g = game();
+    let id = ColonyId(0);
+    let planet_id = g.colonies[&id].planet_id;
+    let planet = g.planets.get_mut(&planet_id).unwrap();
+    for (size, climate, max_pop, food) in [
+        (PlanetSize::Tiny, PlanetClimate::Toxic, 1, 0),
+        (PlanetSize::Small, PlanetClimate::Desert, 3, 1),
+        (PlanetSize::Large, PlanetClimate::Swamp, 9, 2),
+        (PlanetSize::Huge, PlanetClimate::Gaia, 20, 3),
+        (PlanetSize::Medium, PlanetClimate::Terran, 8, 2),
+    ] {
+        planet.size = size;
+        planet.climate = climate;
+        assert_eq!(planet.base_max_population(), max_pop);
+        assert_eq!(planet.climate.food_per_farmer(), food);
+    }
+    g.empires.get_mut(&g.player_empire).unwrap().race_id = "sakkra".into();
+    let c = g.colonies.get_mut(&id).unwrap();
+    c.buildings.extend([
+        "biospheres".into(),
+        "research_lab".into(),
+        "hydroponic_farm".into(),
+    ]);
+    let yields = g.colony_yields(pack(), id).unwrap();
+    assert_eq!(
+        (
+            yields.food_produced,
+            yields.food_net,
+            yields.research,
+            yields.max_population
+        ),
+        (14, 6, 9, 10)
+    );
+    run(&mut g, PlayerCommand::EndTurn);
+    assert_eq!(g.colonies[&id].growth_progress, 255);
+    let jobs = |farmers, workers| PlayerCommand::SetPopulationJobs {
+        colony_id: id,
+        farmers,
+        workers,
+        scientists: 1,
+    };
+    run(&mut g, jobs(0, 7));
+    run(&mut g, PlayerCommand::EndTurn);
+    assert_eq!(g.colonies[&id].growth_progress, 255);
+    run(&mut g, jobs(4, 3));
+    for _ in 0..3 {
+        run(&mut g, PlayerCommand::EndTurn);
+    }
+    let c = &g.colonies[&id];
+    assert_eq!((c.population, c.workers, c.growth_progress), (9, 4, 20));
+    for _ in 0..10 {
+        run(&mut g, PlayerCommand::EndTurn);
+    }
+    let c = &g.colonies[&id];
+    assert_eq!(
+        (
+            c.population,
+            c.farmers + c.workers + c.scientists,
+            c.growth_progress
+        ),
+        (10, 10, 0)
+    );
+}
+
+#[test]
+fn failed_turn_rolls_back_fleet_and_colony_changes() {
+    let (mut g, _, dest, _) = navigation_fixture();
+    run(
+        &mut g,
+        PlayerCommand::MoveFleet {
+            fleet_id: FleetId(0),
+            destination: dest,
+        },
+    );
+    let player = g.player_empire;
+    g.empires.get_mut(&player).unwrap().treasury = i32::MAX;
+    rejected(
+        &mut g,
+        player,
+        PlayerCommand::EndTurn,
+        CommandError::LimitReached,
+    );
+}
+
+#[test]
+fn save_roundtrips_files_rng_and_reports_unknown_versions_or_broken_links() {
+    let mut g = game();
+    g.rng.next_u64();
+    let json = g.save_to_json().unwrap();
+    let mut loaded = GameState::load_from_json(&json).unwrap();
+    assert_eq!(g, loaded);
+    assert_eq!(g.rng.next_u64(), loaded.rng.next_u64());
+    assert!(matches!(
+        GameState::load_from_json(r#"{"save_version":2,"state":"future format"}"#),
+        Err(SaveError::UnsupportedVersion(2))
+    ));
+    assert!(matches!(
+        GameState::load_from_json("{"),
+        Err(SaveError::Json(_))
+    ));
+    let mut bad: serde_json::Value = serde_json::from_str(&json).unwrap();
+    bad["state"]["fleets"]["0"]["ships"][0] = 999.into();
+    assert!(matches!(
+        GameState::load_from_json(&bad.to_string()),
+        Err(SaveError::InvalidState(_))
+    ));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("saves/turn.json");
+    g.save_to_file(&path).unwrap();
+    run(&mut g, PlayerCommand::EndTurn);
+    g.save_to_file(&path).unwrap();
+    assert_eq!(GameState::load_from_file(&path).unwrap(), g);
+}

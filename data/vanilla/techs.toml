@@ -1,0 +1,47 @@
+[[techs]]
+id = "automated_factories"
+name = "Automated Factories"
+field = "Construction"
+cost = 80
+requires = []
+effects = { unlocks = ["automated_factory"] }
+
+[[techs]]
+id = "research_laboratory"
+name = "Research Laboratory"
+field = "Computers"
+cost = 80
+requires = []
+effects = { unlocks = ["research_lab"] }
+
+[[techs]]
+id = "hydroponic_farms"
+name = "Hydroponic Farms"
+field = "Biology"
+cost = 80
+requires = []
+effects = { unlocks = ["hydroponic_farm"] }
+
+[[techs]]
+id = "biospheres"
+name = "Biospheres"
+field = "Biology"
+cost = 80
+requires = []
+effects = { unlocks = ["biospheres"] }
+
+[[techs]]
+id = "deuterium_fuel_cells"
+name = "Deuterium Fuel Cells"
+field = "Chemistry"
+cost = 100
+requires = []
+effects = { fuel_range_bonus = 2.0 }
+
+[[techs]]
+id = "fusion_drives"
+name = "Fusion Drives"
+field = "Propulsion"
+cost = 120
+requires = []
+effects = { fleet_speed_bonus = 1.0 }
