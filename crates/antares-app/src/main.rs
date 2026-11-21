@@ -1,7 +1,20 @@
 //! Interactive widescreen desktop client for Antares.
 
+mod art;
+mod campaign;
+mod inspector;
+mod map;
+mod research;
+
+use antares_assets::AssetAtlas;
+use antares_sim::{ContentRegistry, GalaxyConfig, GameState};
+use art::{ACCENT, AMBER, Art};
+use campaign::{Campaign, MenuAction};
 use clap::Parser;
+use eframe::egui::*;
+use std::path::Path;
 use std::path::PathBuf;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -22,11 +35,285 @@ struct Cli {
     procedural_only: bool,
 }
 
-fn main() {
-    let _cli = Cli::parse();
-    let _ = antares_sim::SAVE_VERSION;
-    let _ = antares_assets::RgbaImage::filled(1, 1, [0, 0, 0, 255]);
-    println!(
-        "Antares workspace scaffold ready. Implement COR-1545, COR-1546, and COR-1547 for M1."
-    );
+const QUICK_SAVE: &str = "saves/quicksave.json";
+
+fn main() -> eframe::Result {
+    let cli = Cli::parse();
+    let options = eframe::NativeOptions {
+        renderer: eframe::Renderer::Glow,
+        viewport: ViewportBuilder::default()
+            .with_inner_size([1600., 900.])
+            .with_min_inner_size([820., 560.]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Antares",
+        options,
+        Box::new(move |cc| {
+            let content = ContentRegistry::load(
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"),
+            )?;
+            let atlas = AssetAtlas::load(cli.data_dir.as_deref(), cli.procedural_only);
+            eprintln!("Antares assets: {:?}", atlas.source());
+            Ok(Box::new(Client::new(
+                &cc.egui_ctx,
+                content,
+                atlas,
+                cli.save.as_deref(),
+            )))
+        }),
+    )
+}
+
+struct Client {
+    content: ContentRegistry,
+    art: Art,
+    setup: Setup,
+    campaign: Option<Campaign>,
+    notice: Option<(String, Instant)>,
+}
+impl Client {
+    fn new(
+        ctx: &Context,
+        content: ContentRegistry,
+        atlas: AssetAtlas,
+        save: Option<&Path>,
+    ) -> Self {
+        let mut visuals = Visuals::dark();
+        visuals.panel_fill = Color32::from_rgb(15, 24, 37);
+        visuals.window_fill = Color32::from_rgb(18, 29, 43);
+        visuals.widgets.inactive.bg_fill = Color32::from_rgb(39, 56, 74);
+        visuals.selection.bg_fill = Color32::from_rgb(37, 95, 107);
+        ctx.set_visuals(visuals);
+        ctx.style_mut(|style| {
+            style.spacing.item_spacing = vec2(8., 7.);
+            style.spacing.button_padding = vec2(10., 5.);
+        });
+        let setup = Setup::new(&content);
+        let mut client = Self {
+            content,
+            setup,
+            art: Art::new(ctx, &atlas),
+            campaign: None,
+            notice: None,
+        };
+        if let Some(path) = save {
+            client.load(path);
+        }
+        client
+    }
+    fn notify(&mut self, s: impl Into<String>) {
+        self.notice = Some((s.into(), Instant::now()));
+    }
+    fn load(&mut self, path: &Path) {
+        match GameState::load_from_file(path) {
+            Ok(game) => {
+                self.campaign = Some(Campaign::new(game, &self.content));
+                self.notify(format!("Loaded {}", path.display()));
+            }
+            Err(e) => self.notify(e.to_string()),
+        }
+    }
+}
+impl eframe::App for Client {
+    fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        if let Some(campaign) = &mut self.campaign {
+            let action = campaign.show(ctx, &self.content, &self.art);
+            match action {
+                Some(MenuAction::Save) => match campaign.game.save_to_file(QUICK_SAVE) {
+                    Ok(()) => self.notify(format!("Saved {QUICK_SAVE}")),
+                    Err(e) => self.notify(e.to_string()),
+                },
+                Some(MenuAction::Load) => self.load(Path::new(QUICK_SAVE)),
+                Some(MenuAction::Setup) => {
+                    self.campaign = None;
+                    self.notice = None;
+                }
+                Some(MenuAction::Notice(message)) => self.notify(message),
+                None => {}
+            }
+        } else {
+            match self.setup.show(ctx, &self.content, &self.art) {
+                Some(SetupAction::Start) => match self.setup.generate(&self.content) {
+                    Ok(game) => {
+                        self.campaign = Some(Campaign::new(game, &self.content));
+                        self.notice = None;
+                    }
+                    Err(message) => self.notify(message),
+                },
+                Some(SetupAction::Load) => self.load(Path::new(QUICK_SAVE)),
+                None => {}
+            }
+        }
+        if let Some((message, start)) = &self.notice {
+            let lifetime = Duration::from_secs(6);
+            if let Some(remaining) = lifetime.checked_sub(start.elapsed()) {
+                Area::new("notice".into())
+                    .order(Order::Tooltip)
+                    .anchor(Align2::CENTER_BOTTOM, [0., -14.])
+                    .interactable(false)
+                    .show(ctx, |ui| {
+                        Frame::popup(ui.style()).show(ui, |ui| {
+                            ui.colored_label(AMBER, message);
+                        });
+                    });
+                ctx.request_repaint_after(remaining);
+            } else {
+                self.notice = None;
+            }
+        }
+    }
+}
+enum SetupAction {
+    Start,
+    Load,
+}
+struct Setup {
+    size: String,
+    race: String,
+    empires: usize,
+    seed: String,
+}
+impl Setup {
+    fn new(content: &ContentRegistry) -> Self {
+        let size = content
+            .sizes()
+            .get("small")
+            .unwrap_or_else(|| content.sizes().first_key_value().unwrap().1);
+        let race = content
+            .races()
+            .get("human")
+            .unwrap_or_else(|| content.races().first_key_value().unwrap().1);
+        Self {
+            size: size.id.clone(),
+            race: race.id.clone(),
+            empires: size.default_empires,
+            seed: String::new(),
+        }
+    }
+    fn generate(&self, content: &ContentRegistry) -> Result<GameState, String> {
+        let seed = match self.seed.trim() {
+            "" => SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos() as u64,
+            s => s.parse().map_err(|_| {
+                "Enter a whole-number seed between 0 and 18446744073709551615.".to_owned()
+            })?,
+        };
+        GameState::new_game(
+            content,
+            GalaxyConfig {
+                seed,
+                size_id: self.size.clone(),
+                empire_count: self.empires,
+                player_race_id: self.race.clone(),
+            },
+        )
+        .map_err(|e| e.to_string())
+    }
+    fn show(&mut self, ctx: &Context, content: &ContentRegistry, art: &Art) -> Option<SetupAction> {
+        CentralPanel::default()
+            .frame(Frame::NONE)
+            .show(ctx, |ui| art.backdrop(ui.painter(), ui.max_rect()));
+        let mut action = None;
+        Window::new("New game setup")
+            .id("setup".into())
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .frame(Frame::window(&ctx.style()).inner_margin(32))
+            .show(ctx, |ui| {
+                ui.set_width(355.);
+                ui.horizontal(|ui| {
+                    ui.image((art.suns[3].id(), vec2(48., 48.)));
+                    ui.heading(
+                        RichText::new("ANTARES")
+                            .size(36.)
+                            .strong()
+                            .extra_letter_spacing(3.),
+                    );
+                });
+                ui.separator();
+                ui.heading("New galaxy");
+                let mut sizes: Vec<_> = content.sizes().values().collect();
+                sizes.sort_by_key(|s| s.star_count);
+                Grid::new("galaxy options")
+                    .spacing([20., 12.])
+                    .show(ui, |ui| {
+                        ui.label("Galaxy size");
+                        ComboBox::from_id_salt("size")
+                            .selected_text(title_case(&self.size))
+                            .show_ui(ui, |ui| {
+                                for p in sizes {
+                                    if ui
+                                        .selectable_value(
+                                            &mut self.size,
+                                            p.id.clone(),
+                                            format!(
+                                                "{} · {} stars",
+                                                title_case(&p.id),
+                                                p.star_count
+                                            ),
+                                        )
+                                        .changed()
+                                    {
+                                        self.empires = p.default_empires;
+                                    }
+                                }
+                            });
+                        ui.end_row();
+                        ui.label("Empires");
+                        ui.add(Slider::new(
+                            &mut self.empires,
+                            1..=content.sizes()[&self.size].max_empires,
+                        ));
+                        ui.end_row();
+                        ui.label("Player race");
+                        ComboBox::from_id_salt("race")
+                            .selected_text(&content.races()[&self.race].name)
+                            .show_ui(ui, |ui| {
+                                for r in content.races().values() {
+                                    ui.selectable_value(&mut self.race, r.id.clone(), &r.name);
+                                }
+                            });
+                        ui.end_row();
+                        ui.label("Galaxy seed");
+                        ui.add(
+                            TextEdit::singleline(&mut self.seed)
+                                .desired_width(170.)
+                                .hint_text("Random"),
+                        );
+                        ui.end_row();
+                    });
+                ui.add_space(6.);
+                ui.horizontal(|ui| {
+                    if ui.add(primary("New Game")).clicked() {
+                        action = Some(SetupAction::Start);
+                    }
+                    if ui.button("Load Save").on_hover_text(QUICK_SAVE).clicked() {
+                        action = Some(SetupAction::Load);
+                    }
+                });
+                ui.separator();
+                ui.colored_label(ACCENT, art.source_label);
+            });
+        action
+    }
+}
+fn title_case(s: &str) -> String {
+    let mut letters = s.chars();
+    letters
+        .next()
+        .map(|c| c.to_uppercase().collect::<String>() + letters.as_str())
+        .unwrap_or_default()
+}
+fn primary(label: &str) -> Button<'_> {
+    Button::new(
+        RichText::new(label)
+            .strong()
+            .color(Color32::from_rgb(8, 25, 32)),
+    )
+    .fill(ACCENT)
 }

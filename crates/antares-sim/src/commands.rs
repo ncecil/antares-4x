@@ -343,6 +343,16 @@ impl GameState {
         Ok((speed + speed_bonus, range + range_bonus))
     }
 
+    /// Reach of the limiting ship, including its empire's researched range bonuses.
+    pub fn fleet_fuel_range_pc(
+        &self,
+        content: &ContentRegistry,
+        id: FleetId,
+    ) -> Result<f32, CommandError> {
+        let fleet = self.fleets.get(&id).ok_or(CommandError::UnknownFleet(id))?;
+        self.fleet_stats(content, fleet).map(|(_, range)| range)
+    }
+
     fn in_range(&self, empire: EmpireId, destination: StarId, range: f32) -> bool {
         let dest = self.stars[&destination].position;
         self.colonies
