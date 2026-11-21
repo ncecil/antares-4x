@@ -213,9 +213,9 @@ impl Setup {
         .map_err(|e| e.to_string())
     }
     fn show(&mut self, ctx: &Context, content: &ContentRegistry, art: &Art) -> Option<SetupAction> {
-        CentralPanel::default()
-            .frame(Frame::NONE)
-            .show(ctx, |ui| art.backdrop(ui.painter(), ui.max_rect()));
+        CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+            art.backdrop(ui.painter(), ui.max_rect(), Vec2::ZERO)
+        });
         let mut action = None;
         Window::new("New game setup")
             .id("setup".into())

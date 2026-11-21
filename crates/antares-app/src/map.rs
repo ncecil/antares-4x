@@ -111,7 +111,7 @@ impl StarMap {
             .clamp(vec2(-w * 0.15, -h * 0.15), vec2(w * 1.15, h * 1.15));
         let scale = fit * self.zoom;
         let project = |point: [f32; 2]| rect.center() + (Vec2::from(point) - self.center) * scale;
-        a.backdrop(&p, rect);
+        a.backdrop(&p, rect, self.center * scale);
         let human = &g.empires()[&g.player_empire()];
         if let Some(f) = friendly
             && let Ok(range) = g.fleet_fuel_range_pc(c, f.id)
@@ -122,18 +122,27 @@ impl StarMap {
                 .filter(|b| b.owner == human.id)
                 .map(|b| b.star_id)
                 .collect();
-            for base in bases {
-                let at = project(g.stars()[&base].position);
-                let radius = range * PARSECS_TO_WORLD * scale;
-                let circle: Vec<_> = (0..=96)
-                    .map(|n| at + Vec2::angled(n as f32 * std::f32::consts::TAU / 96.) * radius)
-                    .collect();
-                p.extend(Shape::dashed_line(
-                    &circle,
-                    Stroke::new(1_f32, Color32::from_rgb(44, 85, 94)),
-                    4.,
-                    5.,
-                ));
+            let centers: Vec<_> = bases
+                .iter()
+                .map(|id| project(g.stars()[id].position))
+                .collect();
+            let radius = range * PARSECS_TO_WORLD * scale;
+            for &at in &centers {
+                for (start, end) in exposed_arcs(at, radius, &centers) {
+                    let segments = ((end - start) * 24.).ceil() as usize;
+                    let arc: Vec<_> = (0..=segments)
+                        .map(|i| {
+                            let angle = start + (end - start) * i as f32 / segments as f32;
+                            at + Vec2::angled(angle) * radius
+                        })
+                        .collect();
+                    p.extend(Shape::dashed_line(
+                        &arc,
+                        Stroke::new(1_f32, Color32::from_rgb(72, 130, 141)),
+                        5.,
+                        4.,
+                    ));
+                }
             }
         }
         let cursor = r.interact_pointer_pos().or(r.hover_pos());
@@ -146,7 +155,7 @@ impl StarMap {
             let known = human.explored_stars.contains(&s.id);
             let in_range =
                 friendly.is_none_or(|f| g.is_star_in_fuel_range(c, human.id, f.id, s.id));
-            let diameter = if known { 24. } else { 16. };
+            let diameter = (30. * self.zoom.sqrt()).clamp(16., 42.);
             let tint = if !in_range {
                 Color32::from_gray(80)
             } else if known {
@@ -186,7 +195,7 @@ impl StarMap {
                 format!("{} ?", s.name)
             };
             p.text(
-                at + vec2(0., 17.),
+                at + vec2(0., (diameter * 0.5).max(16.)),
                 Align2::CENTER_TOP,
                 name,
                 FontId::proportional(13.),
@@ -286,11 +295,12 @@ impl StarMap {
             });
             self.star = Some(star);
         }
+        a.bezel(&p, rect);
         if hit_star.is_some() || hit_fleet.is_some() {
             r.on_hover_cursor(CursorIcon::PointingHand);
         }
         p.text(
-            rect.right_bottom() - vec2(12., 12.),
+            rect.right_bottom() - vec2(22., 22.),
             Align2::RIGHT_BOTTOM,
             format!("{:.0}%   ·   Home to fit", self.zoom * 100.),
             FontId::monospace(12.),
@@ -301,4 +311,63 @@ impl StarMap {
 fn empire_color(e: &Empire) -> Color32 {
     let [r, g, b] = e.color_rgb;
     Color32::from_rgb(r, g, b)
+}
+
+// Boundary of the union of equal-radius fuel discs. Each neighboring colony
+// covers one angular interval, possibly wrapping across the zero-angle seam.
+fn exposed_arcs(at: Pos2, radius: f32, centers: &[Pos2]) -> Vec<(f32, f32)> {
+    use std::f32::consts::TAU;
+    if radius <= 0. {
+        return vec![];
+    }
+    let mut covered = Vec::new();
+    for &other in centers {
+        let delta = other - at;
+        let distance = delta.length();
+        if distance == 0. || distance >= 2. * radius {
+            continue;
+        }
+        let half = (distance / (2. * radius)).acos();
+        let start = (delta.angle() - half).rem_euclid(TAU);
+        let end = start + 2. * half;
+        covered.push((start, end.min(TAU)));
+        if end > TAU {
+            covered.push((0., end - TAU));
+        }
+    }
+    covered.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut arcs = Vec::new();
+    let mut angle = 0_f32;
+    for (start, end) in covered {
+        if start > angle {
+            arcs.push((angle, start));
+        }
+        angle = angle.max(end);
+    }
+    if angle < TAU {
+        arcs.push((angle, TAU));
+    }
+    arcs
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_exterior_fuel_arcs_remain_after_colonization() {
+        use std::f32::consts::{FRAC_PI_3, TAU};
+        let base = Pos2::ZERO;
+        let neighboring = pos2(10., 0.);
+        assert_eq!(
+            exposed_arcs(base, 10., &[base, pos2(30., 0.)]),
+            vec![(0., TAU)]
+        );
+        let arcs = exposed_arcs(base, 10., &[base, neighboring]);
+        assert_eq!(arcs.len(), 1);
+        assert!((arcs[0].0 - FRAC_PI_3).abs() < 1e-5);
+        assert!((arcs[0].1 - (TAU - FRAC_PI_3)).abs() < 1e-5);
+        assert_eq!(
+            exposed_arcs(neighboring, 10., &[base, neighboring]).len(),
+            2
+        );
+    }
 }

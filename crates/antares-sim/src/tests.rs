@@ -668,3 +668,55 @@ fn save_roundtrips_files_rng_and_reports_unknown_versions_or_broken_links() {
     g.save_to_file(&path).unwrap();
     assert_eq!(GameState::load_from_file(&path).unwrap(), g);
 }
+
+#[test]
+fn fresh_terran_colony_grows_a_worker_then_builds_barracks() {
+    let (mut g, _, waypoint, _) = navigation_fixture();
+    run(
+        &mut g,
+        PlayerCommand::MoveFleet {
+            fleet_id: FleetId(1),
+            destination: waypoint,
+        },
+    );
+    for _ in 0..3 {
+        run(&mut g, PlayerCommand::EndTurn);
+    }
+    let target = g.stars[&waypoint].planets[0];
+    let planet = g.planets.get_mut(&target).unwrap();
+    planet.climate = PlanetClimate::Terran;
+    planet.size = PlanetSize::Large;
+    planet.richness = MineralRichness::UltraRich;
+    run(
+        &mut g,
+        PlayerCommand::ColonizePlanet {
+            fleet_id: FleetId(1),
+            planet_id: target,
+        },
+    );
+    let id = g.planets[&target].colony_id.unwrap();
+    run(
+        &mut g,
+        PlayerCommand::SetBuildQueue {
+            colony_id: id,
+            queue: vec![BuildItem::Building("marine_barracks".into())],
+        },
+    );
+    for _ in 0..13 {
+        run(&mut g, PlayerCommand::EndTurn);
+    }
+    let y = g.colony_yields(pack(), id).unwrap();
+    assert_eq!(
+        (y.production, y.food_net, y.turns_to_growth),
+        (0, 1, Some(3))
+    );
+    for _ in 0..3 {
+        run(&mut g, PlayerCommand::EndTurn);
+    }
+    let y = g.colony_yields(pack(), id).unwrap();
+    assert_eq!((y.production, y.turns_to_build_front), (8, Some(8)));
+    for _ in 0..8 {
+        run(&mut g, PlayerCommand::EndTurn);
+    }
+    assert!(g.colonies[&id].buildings.contains("marine_barracks"));
+}

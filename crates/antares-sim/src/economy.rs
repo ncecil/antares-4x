@@ -9,6 +9,7 @@ pub struct ColonyYields {
     pub research: i32,
     pub maintenance: i32,
     pub max_population: u32,
+    pub turns_to_growth: Option<u32>,
     pub turns_to_build_front: Option<u32>,
 }
 
@@ -113,14 +114,21 @@ impl GameState {
             .first()
             .map(|item| item.definition(content))
             .transpose()?;
+        let max_population =
+            u32::try_from(capacity.max(1)).map_err(|_| CommandError::LimitReached)?;
+        let food_net = amount(i64::from(food) - i64::from(colony.population))?;
+        let growth = growth_increment(colony.population, race.growth_bonus_pct);
+        let turns_to_growth = (food_net >= 0 && colony.population < max_population && growth > 0)
+            .then(|| (i128::from(1000 - colony.growth_progress) + growth - 1) / growth)
+            .map(|t| t as u32);
         Ok(ColonyYields {
             food_produced: food,
-            food_net: amount(i64::from(food) - i64::from(colony.population))?,
+            food_net,
             production,
             research,
             maintenance: amount(maintenance)?,
-            max_population: u32::try_from(capacity.max(1))
-                .map_err(|_| CommandError::LimitReached)?,
+            max_population,
+            turns_to_growth,
             turns_to_build_front: front
                 .and_then(|(cost, _)| turns_left(cost, colony.production_stored, production)),
         })
@@ -242,13 +250,14 @@ impl GameState {
     }
 }
 
+fn growth_increment(population: u32, bonus: i32) -> i128 {
+    (50 + 15 * i128::from(population)) * (100 + i128::from(bonus)).max(0) / 100
+}
 fn grow(colony: &mut Colony, yields: &ColonyYields, bonus: i32) {
     if yields.food_net < 0 || colony.population >= yields.max_population {
         return;
     }
-    let base = 50 + 15 * i128::from(colony.population);
-    let progress =
-        i128::from(colony.growth_progress) + base * (100 + i128::from(bonus)).max(0) / 100;
+    let progress = i128::from(colony.growth_progress) + growth_increment(colony.population, bonus);
     let added = (progress / 1000).min(i128::from(yields.max_population - colony.population)) as u32;
     colony.growth_progress = if colony.population + added == yields.max_population {
         0

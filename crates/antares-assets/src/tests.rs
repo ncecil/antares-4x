@@ -118,7 +118,10 @@ fn installed_archives_decode_when_available() {
         return;
     };
     for (name, range) in [
-        ("GSTAR.LBX", 1..7),
+        ("BUFFER0.LBX", 0..1),
+        ("BUFFER0.LBX", 92..142),
+        ("BUFFER0.LBX", 148..184),
+        ("BUFFER0.LBX", 205..237),
         ("STARBG.LBX", 0..3),
         ("STARBG.LBX", 6..54),
         ("BUFFER0.LBX", 83..89),
@@ -132,4 +135,20 @@ fn installed_archives_decode_when_available() {
             valid(&img);
         }
     }
+}
+
+#[test]
+fn strategy_atlas_uses_main_map_and_orbital_art_when_installed() {
+    let Some(i) = Installation::discover(None) else {
+        return;
+    };
+    let buffer = i.archive("BUFFER0.LBX").unwrap();
+    let picture = |n| decode_sprite(buffer.entry(n).unwrap(), &i.palette).unwrap();
+    let a = AssetAtlas::from_install(Some(Installation::open(&i.dir).unwrap()));
+    for class in 0..6 {
+        assert_eq!(*a.galaxy_star(class), picture(148 + 6 * class));
+    }
+    assert_eq!(*a.orbital_planet(8, 3), picture(135));
+    assert_eq!(*a.fleet_marker(4).unwrap(), picture(224));
+    assert_eq!(*a.galaxy_console().unwrap(), picture(0));
 }

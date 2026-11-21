@@ -67,7 +67,9 @@ impl Campaign {
                     ui.separator();
                     match g.empire_summary(c, g.player_empire()) {
                         Ok(s) => {
+                            a.hud_picture(ui, [542., 46., 618., 119.]);
                             ui.label(format!("{} BC ({:+}/turn)", s.treasury, s.net_income));
+                            a.hud_picture(ui, [542., 197., 618., 270.]);
                             ui.label(format!("{:+} Food", s.food_net));
                             let e = &g.empires()[&g.player_empire()];
                             let label = e
@@ -84,6 +86,7 @@ impl Campaign {
                                     ))
                                 })
                                 .unwrap_or_else(|| RichText::new("Select Research!").color(AMBER));
+                            a.hud_picture(ui, [542., 344., 618., 416.]);
                             if ui.button(label).on_hover_text("Research (R)").clicked() {
                                 self.research = true;
                             }
@@ -98,11 +101,15 @@ impl Campaign {
                         vec2(ui.available_size_before_wrap().x.max(340.), 26.),
                         Layout::right_to_left(Align::Center),
                         |ui| {
-                            if ui
-                                .add(primary("End Turn"))
-                                .on_hover_text("Space / Enter")
-                                .clicked()
-                            {
+                            let end_turn =
+                                match a.console_picture([539., 435., 616., 471.], vec2(81., 37.)) {
+                                    Some(image) => ui.add(image.sense(Sense::click())),
+                                    None => ui.add(primary("End Turn")),
+                                };
+                            end_turn.widget_info(|| {
+                                WidgetInfo::labeled(WidgetType::Button, true, "End Turn")
+                            });
+                            if end_turn.on_hover_text("End Turn (Space / Enter)").clicked() {
                                 command = Some(PlayerCommand::EndTurn);
                             }
                             ui.colored_label(MUTED, a.source_label);
@@ -138,7 +145,7 @@ impl Campaign {
             Area::new("feed".into())
                 .movable(false)
                 .pivot(Align2::LEFT_BOTTOM)
-                .fixed_pos(rect.left_bottom() + vec2(12., -12.))
+                .fixed_pos(rect.left_bottom() + vec2(22., -22.))
                 .show(ctx, |ui| {
                     Frame::popup(ui.style()).show(ui, |ui| {
                         ui.set_max_width(320.);

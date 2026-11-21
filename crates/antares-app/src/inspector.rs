@@ -22,6 +22,14 @@ pub fn show(
             }
         });
         ui.label(ship_names(g, f));
+        if f.owner == human.id
+            && let Ok(range) = g.fleet_fuel_range_pc(c, id)
+        {
+            ui.colored_label(
+                ACCENT,
+                format!("Fuel reach   {range:.1} pc from your colonies"),
+            );
+        }
         match f.location {
             FleetLocation::Orbiting(at) => {
                 ui.small(format!("Orbiting {}", g.stars()[&at].name));
@@ -111,7 +119,7 @@ pub fn show(
         ui.push_id(pid, |ui| {
             ui.separator();
             ui.horizontal(|ui| {
-                let t = &a.planets[planet.climate as usize * 3 + planet.variant as usize];
+                let t = &a.planets[planet.climate as usize * 5 + planet.size as usize];
                 ui.image((t.id(), vec2(55. * t.aspect_ratio(), 55.)));
                 ui.vertical(|ui| {
                     ui.strong(format!(
@@ -169,9 +177,15 @@ fn colony_controls(
         "{} / {} population",
         colony.population, yields.max_population
     ));
+    let growth_eta = yields
+        .turns_to_growth
+        .map(|t| format!("   ·   next citizen in {t}t"))
+        .unwrap_or_default();
     ui.add(
-        ProgressBar::new(colony.growth_progress as f32 / 1000.)
-            .text(format!("Growth  {}%", colony.growth_progress / 10)),
+        ProgressBar::new(colony.growth_progress as f32 / 1000.).text(format!(
+            "Growth  {}%{growth_eta}",
+            colony.growth_progress / 10
+        )),
     );
     let counts = [colony.farmers, colony.workers, colony.scientists];
     let roles = ["Farmers", "Workers", "Scientists"];
@@ -267,10 +281,27 @@ fn colony_controls(
                     format!(
                         "{} / {cost}   ·   {}",
                         colony.production_stored,
-                        turns(yields.turns_to_build_front)
+                        yields
+                            .turns_to_build_front
+                            .map_or_else(|| "0 PP/turn".into(), |n| format!("{n}t"))
                     ),
                 ),
             );
+        }
+    }
+    if yields.turns_to_build_front.is_none()
+        && !colony.build_queue.is_empty()
+        && colony.workers == 0
+    {
+        if let Some(t) = yields.turns_to_growth
+            && yields.food_net > 0
+        {
+            ui.colored_label(
+                AMBER,
+                format!("Next worker in {t}t. Use Workers + to start building now."),
+            );
+        } else {
+            ui.colored_label(AMBER, "Use Workers + to assign someone to industry.");
         }
     }
     if colony.build_queue.is_empty() {
@@ -293,7 +324,7 @@ fn colony_controls(
                 } else if yields.production > 0 {
                     format!("{}t", remaining.div_ceil(yields.production as u64))
                 } else {
-                    "stalled".into()
+                    "0 PP/turn".into()
                 };
                 if ui
                     .selectable_label(false, format!("{name}   ·   {cost} PP   ·   {eta}"))

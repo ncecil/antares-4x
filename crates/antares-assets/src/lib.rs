@@ -99,6 +99,9 @@ pub struct AssetAtlas {
     suns: Vec<RgbaImage>,
     planets: Vec<RgbaImage>,
     ships: Vec<RgbaImage>,
+    orbital_planets: Vec<RgbaImage>,
+    fleet_markers: Vec<Option<RgbaImage>>,
+    console: Option<RgbaImage>,
     backgrounds: Vec<RgbaImage>,
     nebulae: Vec<RgbaImage>,
 }
@@ -127,8 +130,27 @@ impl AssetAtlas {
                     })
                     .collect()
             };
+        let buffer = install.as_ref().and_then(|i| i.archive("BUFFER0.LBX"));
+        let strategic_sprite = |index| {
+            let (archive, inst) = buffer.as_ref().zip(install.as_ref())?;
+            decode_sprite(archive.entry(index).ok()?, &inst.palette).ok()
+        };
         Self {
-            stars: load_group("GSTAR.LBX", 1, 6, &|i| procedural::star(i, 32)),
+            // The main map uses a bank of six sizes per spectral class.
+            stars: (0..6)
+                .map(|class| {
+                    strategic_sprite(148 + 6 * class).unwrap_or_else(|| procedural::star(class, 32))
+                })
+                .collect(),
+            orbital_planets: (0..50)
+                .map(|i| {
+                    strategic_sprite(92 + i).unwrap_or_else(|| procedural::planet(i / 5, i % 5))
+                })
+                .collect(),
+            fleet_markers: (0..8)
+                .map(|color| strategic_sprite(208 + 4 * color))
+                .collect(),
+            console: strategic_sprite(0).filter(|i| (i.width, i.height) == (640, 480)),
             suns: load_group("BUFFER0.LBX", 83, 6, &|i| procedural::star(i, 64)),
             planets: load_group("PLANETS.LBX", 0, 30, &|i| procedural::planet(i / 3, i % 3)),
             ships: load_group("SHIPS.LBX", 0, 4, &|i| {
@@ -150,6 +172,15 @@ impl AssetAtlas {
     }
     pub fn planet_thumb(&self, climate_idx: usize, variant: usize) -> &RgbaImage {
         &self.planets[(climate_idx % 10) * 3 + variant % 3]
+    }
+    pub fn orbital_planet(&self, climate: usize, size: usize) -> &RgbaImage {
+        &self.orbital_planets[(climate % 10) * 5 + size % 5]
+    }
+    pub fn fleet_marker(&self, color: usize) -> Option<&RgbaImage> {
+        self.fleet_markers.get(color)?.as_ref()
+    }
+    pub fn galaxy_console(&self) -> Option<&RgbaImage> {
+        self.console.as_ref()
     }
     pub fn ship_icon(&self, kind: ShipIconKind) -> &RgbaImage {
         &self.ships[kind as usize]

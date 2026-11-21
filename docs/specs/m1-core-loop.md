@@ -217,11 +217,12 @@ Provide `save_to_json(&self) -> Result<String, SaveError>`, `load_from_json(json
 ### 3.2 Key M1 LBX Entries
 When a valid MOO2 data directory is found (resolve filenames case-insensitively):
 - **Galaxy Palette:** `FONTS.LBX`, entry `1`.
-- **Galaxy Star Sprites (6 spectral classes `Blue..Brown`):** `GSTAR.LBX`, entries `1..=6` (frame 0).
+- **Galaxy star sprites:** The main map uses `BUFFER0.LBX` entry `148 + 6 * class + size_tier`. Use frame 0 of the largest tier (0) for continuous widescreen scaling.
 - **System Sun Sprites (6 spectral classes `Blue..Brown`):** `BUFFER0.LBX`, entries `83..=88` (frame 0).
-- **Starfield Backdrop:** `STARBG.LBX`, entry `0` (frame 0, 640x480).
-- **Planet Thumbnails:** `PLANETS.LBX`, entry `climate_index * 3 + (variant % 3)` (frame 0, where `climate_index` is `0..=9`; fall back cleanly if an entry index is out of range).
-- **Ship Icons:** `SHIPS.LBX` (or `BUFFER0.LBX` fleet marker icons) with graceful fallback to procedural ship silhouettes if any specific entry fails.
+- **Starfield and console:** Composite the three parallax layers from `STARBG.LBX` entries 0–2. Adapt the map bezel, resource icons and Turn control from `BUFFER0.LBX` entry 0 to the widescreen layout.
+- **System planet discs:** `BUFFER0.LBX` entry `92 + 5 * climate_index + size_index` supplies the orbital inspector image.
+- **Planet surface art:** `PLANETS.LBX`, entry `climate_index * 3 + (variant % 3)` (frame 0, where `climate_index` is `0..=9`; fall back cleanly if an entry index is out of range).
+- **Fleet markers:** `BUFFER0.LBX` entry `205 + 4 * empire_color + zoom_tier`. Use hull icons from `SHIPS.LBX` or procedural silhouettes as fallbacks.
 
 ### 3.3 Discovery & Fallback Contract
 ```rust
@@ -275,7 +276,7 @@ impl AssetAtlas {
      - Zoom: mouse wheel centered on cursor (`0.35x .. 3.0x`), plus `+` / `-` and `Home` (fit galaxy / center homeworld).
      - Renders:
        - Tiled/stretched subtle deep-space starfield backdrop.
-       - Soft dashed fuel-range circles around owned systems (when a fleet is selected, highlight stars inside vs outside fuel range!).
+       - A dashed outline of the combined fuel range from owned systems. Fleet selection sets the radius and highlights reachable destinations. Exploration alone does not establish a fuel base.
        - Fleet transit lines (dashed lines from fleet position to destination star with ETA turn badge).
        - Star sprites (`AssetAtlas::galaxy_star`), colored ownership rings around colonized stars, crisp star name labels below stars, dimmed/unexplored marker for unexplored stars.
        - Orbiting and in-transit fleet markers colored by empire.

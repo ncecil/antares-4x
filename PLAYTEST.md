@@ -50,8 +50,9 @@ cargo run -p antares-app -- --save saves/quicksave.json
 
 - [ ] Launch with Steam detection. Choose **Small**, **4 empires**, **Human**, and seed **42** for this route. Start a game and inspect the home colony at **Sable Reach**.
 - [ ] Pan, zoom over a star near the edge, and press **Home**. Select the two-scout fleet. Try **Hazel Crown** outside the dashed fuel range, then order the fleet to nearby **Jasper Cross**. Advance a turn and inspect the newly revealed planets.
-- [ ] Select the colony ship at Sable Reach, send it to Jasper Cross, and advance until it arrives. Colonize the **Gaia planet in orbit 4**. Check that the ship is consumed and click the founding report to center the new colony.
+- [ ] Select the colony ship at Sable Reach, send it to Jasper Cross, and advance until it arrives. Colonize the **Gaia planet in orbit 4**. Check that the ship is consumed and click the founding report to center the new colony. Select the scouts again and check the expanded fuel boundary. It follows the two colony systems as the scouts move.
 - [ ] At Sable Reach, increase Scientists by one. Verify the allocation changes from **4 / 3 / 1** to **4 / 2 / 2**, with **6 RP/turn**. Queue a Scout, open research with **R**, and choose **Automated Factories**.
 - [ ] Advance until the scout launches and the tech completes. Add the newly available **Automated Factory** at Sable Reach. Advance until it appears under Buildings and production increases.
 - [ ] **Save** and note the turn, treasury, and colonies. Advance twice, **Load**, compare those values, then advance again.
+- [ ] At a newly settled Terran world with a single farmer, queue Marine Barracks. Check the growth estimate, then press **Workers +** to trade local food for industry, or wait for growth to supply a worker.
 - [ ] Relaunch with **--procedural-only** and start a Medium or Large galaxy. Check the stars, planet thumbnails, and fleet markers, then resize the window and try the map controls.
