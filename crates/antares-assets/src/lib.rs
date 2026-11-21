@@ -23,13 +23,146 @@ impl RgbaImage {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+mod lbx;
+mod procedural;
+pub use lbx::{DecodeError, LbxArchive, Palette, decode_sprite, read_palette};
 
-    #[test]
-    fn filled_image_has_expected_length() {
-        let img = RgbaImage::filled(4, 3, [10, 20, 30, 255]);
-        assert_eq!(img.pixels.len(), 4 * 3 * 4);
+use std::{
+    collections::BTreeMap,
+    env, fs,
+    path::{Path, PathBuf},
+};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AssetSource {
+    Lbx(PathBuf),
+    ProceduralFallback,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShipIconKind {
+    Scout,
+    Colony,
+    Frigate,
+    Destroyer,
+}
+impl ShipIconKind {
+    pub const ALL: [Self; 4] = [Self::Scout, Self::Colony, Self::Frigate, Self::Destroyer];
+}
+
+struct Installation {
+    dir: PathBuf,
+    files: BTreeMap<String, PathBuf>,
+    palette: Palette,
+}
+impl Installation {
+    fn open(dir: &Path) -> Option<Self> {
+        let files: BTreeMap<_, _> = fs::read_dir(dir)
+            .ok()?
+            .flatten()
+            .map(|f| {
+                (
+                    f.file_name().to_string_lossy().to_ascii_uppercase(),
+                    f.path(),
+                )
+            })
+            .collect();
+        let fonts = LbxArchive::parse(fs::read(files.get("FONTS.LBX")?).ok()?).ok()?;
+        let palette = read_palette(fonts.entry(1).ok()?).ok()?;
+        Some(Self {
+            dir: dir.to_owned(),
+            files,
+            palette,
+        })
+    }
+    fn discover(explicit: Option<&Path>) -> Option<Self> {
+        let home = env::var_os("HOME").map(PathBuf::from);
+        explicit
+            .map(Path::to_owned)
+            .into_iter()
+            .chain(env::var_os("ANTARES_DATA_DIR").map(PathBuf::from))
+            .chain(home.iter().flat_map(|h| {
+                [".local/share/Steam", ".steam/steam"].map(|prefix| {
+                    h.join(prefix)
+                        .join("steamapps/common/Master of Orion 2/data")
+                })
+            }))
+            .find_map(|dir| Self::open(&dir).or_else(|| Self::open(&dir.join("data"))))
+    }
+    fn archive(&self, name: &str) -> Option<LbxArchive> {
+        LbxArchive::parse(fs::read(self.files.get(name)?).ok()?).ok()
     }
 }
+
+pub struct AssetAtlas {
+    source: AssetSource,
+    stars: Vec<RgbaImage>,
+    suns: Vec<RgbaImage>,
+    planets: Vec<RgbaImage>,
+    ships: Vec<RgbaImage>,
+    backgrounds: Vec<RgbaImage>,
+    nebulae: Vec<RgbaImage>,
+}
+impl AssetAtlas {
+    pub fn load(explicit_dir: Option<&Path>, procedural_only: bool) -> Self {
+        let install = if procedural_only {
+            None
+        } else {
+            Installation::discover(explicit_dir)
+        };
+        Self::from_install(install)
+    }
+    fn from_install(install: Option<Installation>) -> Self {
+        let load_group =
+            |name: &str, first: usize, count: usize, fallback: &dyn Fn(usize) -> RgbaImage| {
+                let archive = install.as_ref().and_then(|i| i.archive(name));
+                (0..count)
+                    .map(|i| {
+                        archive
+                            .as_ref()
+                            .zip(install.as_ref())
+                            .and_then(|(a, inst)| {
+                                decode_sprite(a.entry(first + i).ok()?, &inst.palette).ok()
+                            })
+                            .unwrap_or_else(|| fallback(i))
+                    })
+                    .collect()
+            };
+        Self {
+            stars: load_group("GSTAR.LBX", 1, 6, &|i| procedural::star(i, 32)),
+            suns: load_group("BUFFER0.LBX", 83, 6, &|i| procedural::star(i, 64)),
+            planets: load_group("PLANETS.LBX", 0, 30, &|i| procedural::planet(i / 3, i % 3)),
+            ships: load_group("SHIPS.LBX", 0, 4, &|i| {
+                procedural::ship(ShipIconKind::ALL[i])
+            }),
+            backgrounds: load_group("STARBG.LBX", 0, 3, &procedural::backdrop),
+            nebulae: load_group("STARBG.LBX", 6, 48, &procedural::nebula),
+            source: install.map_or(AssetSource::ProceduralFallback, |i| AssetSource::Lbx(i.dir)),
+        }
+    }
+    pub fn source(&self) -> &AssetSource {
+        &self.source
+    }
+    pub fn galaxy_star(&self, class_idx: usize) -> &RgbaImage {
+        &self.stars[class_idx % 6]
+    }
+    pub fn system_sun(&self, class_idx: usize) -> &RgbaImage {
+        &self.suns[class_idx % 6]
+    }
+    pub fn planet_thumb(&self, climate_idx: usize, variant: usize) -> &RgbaImage {
+        &self.planets[(climate_idx % 10) * 3 + variant % 3]
+    }
+    pub fn ship_icon(&self, kind: ShipIconKind) -> &RgbaImage {
+        &self.ships[kind as usize]
+    }
+    pub fn starfield_backdrop(&self) -> Option<&RgbaImage> {
+        self.backgrounds.first()
+    }
+    pub fn starfield_layer(&self, layer: usize) -> Option<&RgbaImage> {
+        self.backgrounds.get(layer)
+    }
+    pub fn nebula(&self, kind: usize, zoom: usize) -> &RgbaImage {
+        &self.nebulae[(kind % 12) * 4 + zoom % 4]
+    }
+}
+#[cfg(test)]
+mod tests;
