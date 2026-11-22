@@ -23,8 +23,11 @@ The [whole-game design](game-design.md) describes the original campaign and its 
 **Campaign scope:** Run several specialized worlds from the Colonies screen, use Auto Build, earn colony improvements through research, and pay fleet command upkeep. M2 brings these parts of M3 and M5 forward so the colony campaign is playable from New Game through a developed empire.
 
 ## M3 — Tech Tree, Ship Designer & Refit
-**Spec:** `docs/specs/m3-tech-and-ships.md` *(upcoming)*  
-**What you can play:** Complete 8-field vanilla tech tree (with Creative/Uncreative branch selection and hyper-advanced tiers), full hull/drive/armor/shield/computer/weapon/specials TOML catalogs, interactive Ship Designer with space/cost/power math, custom ship loadouts, orbital refitting, scrapping, and command points.
+**Spec:** [Research, ship design and refit](specs/m3-tech-and-ships.md)
+
+**Execution order.** [COR-1553](https://linear.app/corvyd/issue/COR-1553) → [COR-1554](https://linear.app/corvyd/issue/COR-1554) → [COR-1555](https://linear.app/corvyd/issue/COR-1555) → [COR-1552](https://linear.app/corvyd/issue/COR-1552).
+
+**What you can play.** Start Pre-Warp and earn the first ship that can leave home, or start Advanced and modernize a fleet spread across several worlds. Research across eight disciplines through hyper-advanced tiers, choose between competing applications, design and build ships in Tactical mode, or use standard designs in Strategic mode. Send a survey expedition, discover technology at an artifact site and deploy an outpost that puts new systems within reach. Use two shipyards to compare a refit with a replacement and see the cost in turns, money and command points.
 
 ## M4 — Tactical Space Combat & Invasion
 **Spec:** `docs/specs/m4-tactical-combat.md` *(upcoming)*  
@@ -32,7 +35,7 @@ The [whole-game design](game-design.md) describes the original campaign and its 
 
 ## M5 — AI Opponents & Empire Management
 **Spec:** `docs/specs/m5-ai-and-empire.md` *(upcoming)*  
-**What you can play:** Real multi-empire campaigns against strategic AI opponents (scouting, expansion, colony management, ship design, offensive/defensive fleet staging, difficulty levels) plus empire overview screens: Colonies list, Planets filter/colonize view, Fleets manager, Info/Graphs, and Turn Summary.
+**What you can play:** Real multi-empire campaigns against strategic AI opponents (scouting, expansion, colony management, ship design, offensive/defensive fleet staging, difficulty levels) plus empire overview screens: Colonies list, Info/Graphs and Turn Summary, with rival activity visible in the Planets and Fleets views introduced in M3.
 
 ## M6 — Diplomacy, Espionage & Leaders
 **Spec:** `docs/specs/m6-diplomacy-espionage-leaders.md` *(upcoming)*  
