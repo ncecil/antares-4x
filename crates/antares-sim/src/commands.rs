@@ -91,6 +91,8 @@ pub enum CommandError {
     NoColonyShip,
     #[error("jobs must add up to the colony's population of {0}")]
     InvalidJobs(u32),
+    #[error("this climate cannot support farmers")]
+    NoFarmland,
     #[error("unknown {kind} ID {id} in content pack")]
     UnknownContent { kind: &'static str, id: String },
     #[error("requires research into {0}")]
@@ -228,6 +230,11 @@ impl GameState {
                 {
                     return Err(CommandError::InvalidJobs(colony.population));
                 }
+                if farmers > colony.farmers
+                    && !self.planets[&colony.planet_id].climate.supports_farming()
+                {
+                    return Err(CommandError::NoFarmland);
+                }
                 let colony = self.colonies.get_mut(&colony_id).unwrap();
                 colony.farmers = farmers;
                 colony.workers = workers;
@@ -324,6 +331,18 @@ impl GameState {
         Ok((speed, range))
     }
 
+    pub fn hull_movement(
+        &self,
+        content: &ContentRegistry,
+        empire: EmpireId,
+        hull: &Hull,
+    ) -> Result<(f32, f32), CommandError> {
+        if !self.empires.contains_key(&empire) {
+            return Err(CommandError::UnknownEmpire(empire));
+        }
+        Ok(hull.movement(self.movement_bonuses(content, empire)?))
+    }
+
     pub(crate) fn fleet_stats(
         &self,
         content: &ContentRegistry,
@@ -332,15 +351,16 @@ impl GameState {
         if fleet.ships.is_empty() {
             return Err(CommandError::EmptyFleet);
         }
+        let bonuses = self.movement_bonuses(content, fleet.owner)?;
         let (mut speed, mut range) = (f32::INFINITY, f32::INFINITY);
         for ship in &fleet.ships {
             let id = &self.ships[ship].hull_id;
             let hull = content.hulls.get(id).ok_or_else(|| missing("hull", id))?;
-            speed = speed.min(hull.speed);
-            range = range.min(hull.fuel_range);
+            let (ship_speed, ship_range) = hull.movement(bonuses);
+            speed = speed.min(ship_speed);
+            range = range.min(ship_range);
         }
-        let (speed_bonus, range_bonus) = self.movement_bonuses(content, fleet.owner)?;
-        Ok((speed + speed_bonus, range + range_bonus))
+        Ok((speed, range))
     }
 
     /// Reach of the limiting ship, including its empire's researched range bonuses.

@@ -332,7 +332,7 @@ fn mixed_fleets_use_limiting_ship_and_engine_and_range_research() {
             summary.effective_fuel_range_pc,
             summary.effective_speed_bonus_pc
         ),
-        (8.0, 1.0)
+        (9.0, 1.0)
     );
     run(
         &mut g,
@@ -475,20 +475,27 @@ fn research_unlocks_building_and_production_completes_queue_in_order() {
         g.empire_summary(pack(), player)
             .unwrap()
             .active_research_turns,
-        Some(27)
+        Some(51)
     );
-    for _ in 0..26 {
-        run(&mut g, PlayerCommand::EndTurn);
+    for _ in 0..50 {
+        assert!(run(&mut g, PlayerCommand::EndTurn).is_empty());
     }
-    let events = run(&mut g, PlayerCommand::EndTurn);
-    assert_eq!(
-        events,
-        [TurnEvent::TechResearched {
-            empire: player,
-            tech_id: "automated_factories".into()
-        }]
-    );
-    assert_eq!(g.empires[&player].research_progress, 1);
+    assert_eq!(g.empires[&player].research_progress, 150);
+    let mut discovered = false;
+    for _ in 0..50 {
+        let events = run(&mut g, PlayerCommand::EndTurn);
+        if events
+            == [TurnEvent::TechResearched {
+                empire: player,
+                tech_id: "automated_factories".into(),
+            }]
+        {
+            discovered = true;
+            break;
+        }
+    }
+    assert!(discovered, "discovery is certain by twice the field cost");
+    assert_eq!(g.empires[&player].research_progress, 0);
     assert!(g.empires[&player].active_research.is_none());
     rejected(
         &mut g,
@@ -539,7 +546,7 @@ fn research_unlocks_building_and_production_completes_queue_in_order() {
     assert!(events.iter().any(|e| matches!(e, TurnEvent::BuildingCompleted { building_id, .. } if building_id == "automated_factory")));
     assert_eq!(g.colonies[&id].production_stored, 3);
     // The factory starts producing and costing maintenance the following turn.
-    assert_eq!(g.empires[&player].treasury, 50 + 34 * 5);
+    assert_eq!(g.empires[&player].treasury, 50 + (g.turn() as i32 - 1) * 5);
     let y = g.colony_yields(pack(), id).unwrap();
     assert_eq!(
         (y.food_net, y.maintenance, y.production, y.research),
@@ -826,4 +833,192 @@ fn installed_names_precede_overflow_and_leave_the_galaxy_and_rng_intact() {
         named,
         GameState::load_from_json(&named.save_to_json().unwrap()).unwrap()
     );
+}
+
+#[test]
+fn installed_economy_tables_drive_colony_output_and_upkeep() {
+    #[derive(serde::Deserialize)]
+    struct Reference {
+        food_by_climate: [i32; 10],
+        climate_maintenance: [i32; 10],
+        minerals: [i32; 5],
+    }
+    let reference: Reference = toml::from_str(include_str!("../tests/reference/m1.toml")).unwrap();
+    let mut g = game();
+    let id = ColonyId(0);
+    let planet_id = g.colonies[&id].planet_id;
+    let base_upkeep = 3; // Marine Barracks (1) and Star Base (2).
+    for (i, &climate) in PlanetClimate::ALL.iter().enumerate() {
+        g.planets.get_mut(&planet_id).unwrap().climate = climate;
+        let y = g.colony_yields(pack(), id).unwrap();
+        assert_eq!(
+            y.food_produced,
+            4 * reference.food_by_climate[i],
+            "{climate:?}"
+        );
+        let expected = (base_upkeep * (100 + reference.climate_maintenance[i]) + 50) / 100;
+        assert_eq!(y.maintenance, expected, "{climate:?}");
+        assert_eq!(
+            g.empire_summary(pack(), g.player_empire)
+                .unwrap()
+                .net_income,
+            8 - expected
+        );
+    }
+    for (i, &richness) in MineralRichness::ALL.iter().enumerate() {
+        g.planets.get_mut(&planet_id).unwrap().richness = richness;
+        assert_eq!(
+            g.colony_yields(pack(), id).unwrap().production,
+            3 * reference.minerals[i]
+        );
+    }
+
+    // Woo II in retained-local-food-and-factory.md: a Toxic Hydroponic Farm
+    // supplies two food and costs three BC, with no farm worker or farmland.
+    g.planets.get_mut(&planet_id).unwrap().climate = PlanetClimate::Toxic;
+    g.colonies.get_mut(&id).unwrap().buildings = ["hydroponic_farm".into()].into();
+    let jobs = |farmers, workers| PlayerCommand::SetPopulationJobs {
+        colony_id: id,
+        farmers,
+        workers,
+        scientists: 0,
+    };
+    run(&mut g, jobs(0, 8));
+    let player = g.player_empire;
+    g.empires.get_mut(&player).unwrap().race_id = "sakkra".into();
+    rejected(&mut g, player, jobs(1, 7), CommandError::NoFarmland);
+    let y = g.colony_yields(pack(), id).unwrap();
+    assert_eq!((y.food_produced, y.maintenance), (2, 3));
+    assert_eq!(
+        y.added_upkeep(PlanetClimate::Toxic, &pack().buildings()["marine_barracks"]),
+        2
+    );
+}
+
+#[test]
+fn active_research_rolls_after_output_and_keeps_progress_when_switching() {
+    // colony-food-research.md: switching to Hydroponic Farm at 110 stored RP,
+    // then producing 20 RP, can leave 130 stored and the 80-RP field unearned.
+    assert_eq!(breakthrough_chance(80, 110, 20), 62);
+    assert_eq!(breakthrough_chance(80, 60, 20), 0);
+    assert_eq!(breakthrough_chance(150, 150, 1), 1);
+    let mut g = game();
+    let player = g.player_empire;
+    let research = |id: &str| PlayerCommand::SelectResearch { tech_id: id.into() };
+    let initial_rng = g.rng;
+    run(&mut g, PlayerCommand::EndTurn);
+    assert_eq!(g.rng, initial_rng);
+    assert_eq!(g.empires[&player].research_progress, 0);
+    g.empires.get_mut(&player).unwrap().race_id = "psilon".into();
+    run(
+        &mut g,
+        PlayerCommand::SetPopulationJobs {
+            colony_id: ColonyId(0),
+            farmers: 3,
+            workers: 0,
+            scientists: 5,
+        },
+    );
+    run(&mut g, research("biospheres"));
+    g.empires.get_mut(&player).unwrap().research_progress = 110;
+    run(&mut g, research("hydroponic_farms"));
+    assert_eq!(g.empires[&player].research_progress, 110);
+    g.rng = SimRng::new(0); // This campaign's first percentile roll is 89.
+    let mut resumed = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+    for game in [&mut g, &mut resumed] {
+        run(game, PlayerCommand::EndTurn);
+        assert_eq!(game.empires[&player].research_progress, 130);
+        assert!(
+            !game.empires[&player]
+                .known_techs
+                .contains("hydroponic_farms")
+        );
+        for _ in 0..2 {
+            run(game, PlayerCommand::EndTurn);
+        }
+        assert!(
+            game.empires[&player]
+                .known_techs
+                .contains("hydroponic_farms")
+        );
+        assert_eq!(game.empires[&player].research_progress, 0);
+    }
+    assert_eq!(g, resumed);
+}
+
+#[test]
+fn ordinary_and_extended_tanks_apply_to_the_current_fuel_cell_range() {
+    let mut g = game();
+    let player = g.player_empire;
+    let fleet = FleetId(0);
+    let scout = g.fleets[&fleet].ships[0];
+    let hull = |id: &str| &pack().hulls()[id];
+    for (researched, normal, extended) in [(false, 4., 6.), (true, 6., 9.)] {
+        if researched {
+            g.empires
+                .get_mut(&player)
+                .unwrap()
+                .known_techs
+                .insert("deuterium_fuel_cells".into());
+        }
+        g.ships.get_mut(&scout).unwrap().hull_id = "scout".into();
+        assert_eq!(g.fleet_fuel_range_pc(pack(), fleet), Ok(extended));
+        assert_eq!(
+            g.hull_movement(pack(), player, hull("colony_ship"))
+                .unwrap()
+                .1,
+            extended
+        );
+        g.ships.get_mut(&scout).unwrap().hull_id = "frigate".into();
+        assert_eq!(g.fleet_fuel_range_pc(pack(), fleet), Ok(normal));
+        assert_eq!(
+            g.hull_movement(pack(), player, hull("frigate")).unwrap().1,
+            normal
+        );
+    }
+}
+
+#[test]
+fn recorded_factory_construction_finishes_with_six_points_carried() {
+    // retained-local-food-and-factory.md: Home begins with 2 PP, contributes
+    // 16 for four turns, and carries 6. Only those production inputs are
+    // reproduced here; the captured colony's subsequent pollution is an M2 rule.
+    let mut g = game();
+    let id = ColonyId(0);
+    let planet = g.colonies[&id].planet_id;
+    g.planets.get_mut(&planet).unwrap().richness = MineralRichness::UltraRich;
+    g.colonies.get_mut(&id).unwrap().production_stored = 2;
+    g.empires
+        .get_mut(&g.player_empire)
+        .unwrap()
+        .known_techs
+        .insert("automated_factories".into());
+    run(
+        &mut g,
+        PlayerCommand::SetPopulationJobs {
+            colony_id: id,
+            farmers: 4,
+            workers: 2,
+            scientists: 2,
+        },
+    );
+    run(
+        &mut g,
+        PlayerCommand::SetBuildQueue {
+            colony_id: id,
+            queue: vec![BuildItem::Building("automated_factory".into())],
+        },
+    );
+    assert_eq!(
+        g.colony_yields(pack(), id).unwrap().turns_to_build_front,
+        Some(4)
+    );
+    for stock in [18, 34, 50] {
+        run(&mut g, PlayerCommand::EndTurn);
+        assert_eq!(g.colonies[&id].production_stored, stock);
+        assert!(!g.colonies[&id].buildings.contains("automated_factory"));
+    }
+    run(&mut g, PlayerCommand::EndTurn);
+    assert!(g.colonies[&id].buildings.contains("automated_factory"));
+    assert_eq!(g.colonies[&id].production_stored, 6);
 }

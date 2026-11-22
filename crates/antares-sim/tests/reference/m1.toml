@@ -1,0 +1,6 @@
+# Steam 1.40 rules read by open-moo-2/tools/native_turn.py (production_rules).
+# Ordering follows the original climate and mineral indices. Unit tests apply
+# these inputs to colonies. tools/audit_m1_rules.py checks their provenance.
+food_by_climate = [0, 0, 0, 1, 1, 2, 2, 1, 2, 3]
+climate_maintenance = [50, 25, 0, 25, 0, 0, 0, 0, 0, 0]
+minerals = [1, 2, 3, 5, 8]

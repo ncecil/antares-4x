@@ -2,7 +2,7 @@
 id = "automated_factories"
 name = "Automated Factories"
 field = "Construction"
-cost = 80
+cost = 150
 requires = []
 effects = { unlocks = ["automated_factory"] }
 
@@ -10,7 +10,7 @@ effects = { unlocks = ["automated_factory"] }
 id = "research_laboratory"
 name = "Research Laboratory"
 field = "Computers"
-cost = 80
+cost = 150
 requires = []
 effects = { unlocks = ["research_lab"] }
 
@@ -34,7 +34,7 @@ effects = { unlocks = ["biospheres"] }
 id = "deuterium_fuel_cells"
 name = "Deuterium Fuel Cells"
 field = "Chemistry"
-cost = 100
+cost = 250
 requires = []
 effects = { fuel_range_bonus = 2.0 }
 
@@ -42,6 +42,6 @@ effects = { fuel_range_bonus = 2.0 }
 id = "fusion_drives"
 name = "Fusion Drives"
 field = "Propulsion"
-cost = 120
+cost = 250
 requires = []
 effects = { fleet_speed_bonus = 1.0 }

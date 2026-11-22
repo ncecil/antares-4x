@@ -45,21 +45,23 @@ Starter M1 building catalog (full catalog comes in M2):
 Starter M1 tech list (full 8-field tree comes in M3):
 | `id` | `name` | `field` | `cost` | `requires` | `effects` |
 | --- | --- | --- | --- | --- | --- |
-| `automated_factories` | Automated Factories | Construction | 80 | `[]` | Unlocks `automated_factory` |
-| `research_laboratory` | Research Laboratory | Computers | 80 | `[]` | Unlocks `research_lab` |
+| `automated_factories` | Automated Factories | Construction | 150 | `[]` | Unlocks `automated_factory` |
+| `research_laboratory` | Research Laboratory | Computers | 150 | `[]` | Unlocks `research_lab` |
 | `hydroponic_farms` | Hydroponic Farms | Biology | 80 | `[]` | Unlocks `hydroponic_farm` |
 | `biospheres` | Biospheres | Biology | 80 | `[]` | Unlocks `biospheres` |
-| `deuterium_fuel_cells` | Deuterium Fuel Cells | Chemistry | 100 | `[]` | `fuel_range_bonus = 2.0` (in parsecs) |
-| `fusion_drives` | Fusion Drives | Propulsion | 120 | `[]` | `fleet_speed_bonus = 1.0` (in parsecs/turn) |
+| `deuterium_fuel_cells` | Deuterium Fuel Cells | Chemistry | 250 | `[]` | `fuel_range_bonus = 2.0` (in parsecs) |
+| `fusion_drives` | Fusion Drives | Propulsion | 250 | `[]` | `fleet_speed_bonus = 1.0` (in parsecs/turn) |
 
 ### 1.5 `data/vanilla/hulls.toml`
 Starter ship designs/hulls for M1 (custom Ship Designer comes in M3):
 | `id` | `name` | `cost` | `speed` (pc/turn) | `fuel_range` (pc) | `can_colonize` | `hull_class` |
 | --- | --- | --- | --- | --- | --- | --- |
-| `scout` | Scout | 40 | 3.0 | 8.0 | `false` | `Frigate` |
-| `colony_ship` | Colony Ship | 250 | 2.0 | 6.0 | `true` | `Colony` |
-| `frigate` | Frigate | 75 | 2.0 | 6.0 | `false` | `Frigate` |
-| `destroyer` | Destroyer | 140 | 2.0 | 6.0 | `false` | `Destroyer` |
+| `scout` | Scout | 40 | 3.0 | 4.0 | `false` | `Frigate` |
+| `colony_ship` | Colony Ship | 250 | 2.0 | 4.0 | `true` | `Colony` |
+| `frigate` | Frigate | 75 | 2.0 | 4.0 | `false` | `Frigate` |
+| `destroyer` | Destroyer | 140 | 2.0 | 4.0 | `false` | `Destroyer` |
+
+The hull table gives base fuel range. Our starting Scout and Colony Ship carry extended tanks. Add researched range to the base first, then multiply by 1.5 and round up for an equipped hull. The shortest reach among the ships limits the fleet.
 
 Coordinate scale convention: **`1 parsec = 60.0` galaxy world units** (so `fuel_range = 6.0` pc = `360.0` world units, `speed = 2.0` pc/turn = `120.0` world units/turn). Keep `PARSECS_TO_WORLD: f32 = 60.0` as a clear constant.
 
@@ -76,7 +78,7 @@ Coordinate scale convention: **`1 parsec = 60.0` galaxy world units** (so `fuel_
 - `MineralRichness`: `UltraPoor`, `Poor`, `Abundant`, `Rich`, `UltraRich`.
 - `Planet`: `id`, `star_id`, `orbit: u8` (`0..=4`), `climate`, `size`, `richness`, `variant: u8` (`0..=2`), `colony_id: Option<ColonyId>`.
   - Base max population by size (M1 simple formula, expanded in M2): Tiny=3, Small=5, Medium=8, Large=12, Huge=16 (modified by climate habitability: Toxic/Radiated/Barren = `0.4x` rounded down min 1; Desert/Tundra/Swamp/Arid = `0.75x`; Ocean/Terran = `1.0x`; Gaia = `1.25x`).
-  - Base food per farmer by climate: Toxic/Radiated/Barren=0, Desert/Tundra=1, Arid/Swamp/Ocean/Terran=2, Gaia=3.
+  - Base food per farmer by climate: Toxic/Radiated/Barren=0, Desert/Tundra/Arid=1, Swamp/Ocean/Terran=2, Gaia=3.
   - Base production per worker by richness: UltraPoor=1, Poor=2, Abundant=3, Rich=5, UltraRich=8.
   - Base research per scientist: `3`.
 - `Colony`:
@@ -146,7 +148,8 @@ Input: `GalaxyConfig { seed: u64, size_id: String, empire_count: usize, player_r
     - Computes `food_produced`, `food_consumed = population`, `production`, `research`, `maintenance_cost`.
     - Updates `growth_progress` & increments `population` (assigning new pop to Farmer if colony food net < 0, else Worker).
     - An idle colony retains previously earned work and earns no new construction credit. With an active queue, add this turn's industry and check the head once. When funded, deduct its cost, complete that building or ship, and carry the excess forward. Queue edits retain earned work. The next project can finish on a subsequent turn.
-  - Resolves empire treasury (`+ 1 BC per population` base tax minus building maintenance) and empire research (`research_progress += total_empire_research`; if `active_research` cost reached, unlock tech, deduct cost, clear `active_research`, emit `TurnEvent::TechResearched`).
+  - Resolves empire treasury using the M1 base tax (1 BC per population) minus summed building upkeep. Toxic increases upkeep by 50%, Radiated and Desert by 25%. Round the total once to the nearest BC, with halves rounded up.
+  - An active project earns empire research output and rolls for discovery once per turn. Exactly meeting the field cost gives zero chance. Above cost the percentage is integer excess RP × 100 / cost, bounded to 1–100%. Switching projects retains earned RP. A breakthrough resets RP to zero. Idle research earns no RP.
   - Increments `turn += 1`.
 
 ### 2.4 Helpers for UI & Tests
@@ -155,6 +158,19 @@ Expose clean read-only query helpers on `GameState`:
 - `empire_summary(&self, content, empire_id) -> EmpireSummary` (`treasury`, `net_income`, `food_net`, `research_per_turn`, `active_research_turns: Option<u32>`, `effective_fuel_range_pc`, `effective_speed_bonus_pc`)
 - `fleet_eta_turns(&self, content, fleet_id, destination: StarId) -> Option<u32>`
 - `is_star_in_fuel_range(&self, content, empire_id, fleet_id, destination: StarId) -> bool`
+
+### Reference checks and limits of M1
+
+Run `python3 tools/audit_m1_rules.py` with a sibling reference checkout containing its existing analysis image. It compares vanilla building identities, costs and base upkeep, technology prices and the environmental inputs used in the simulation tests to the original tables. Ordinary workspace tests use numeric fixtures and run without an installation.
+
+| Decision | Original evidence in `../open-moo-2` | What the M1 checks cover |
+| --- | --- | --- |
+| Research or switch projects | `src/turn_empire.c` (research progress), `src/turn_technology.c` (research turn), `docs/colony-food-research.md` | A recorded 110→130 RP turn on an 80 RP field without a grant, plus idle, exact cost, switching, breakthrough, reset and reloading before the roll. The six M1 projects are independently selectable. Original field choices and racial research restrictions belong to M3. |
+| Give a colony its first job | `src/turn_colony_establishment.c`, `src/colony_worker_job.c`, `docs/retained-home-colony-base.md` | A farmable world can start with one farmer and zero industry. A barren colony starts with a worker. Assigning farmers needs farmland, even for a race with a farming bonus. Native populations, outposts and special diets have further rules. |
+| Predict colony output and pay upkeep | `src/colony_production.c`, `docs/retained-local-food-and-factory.md` | Check all climate food rates, mineral worker bases and climate upkeep surcharges. Woo II's Toxic Farm produces 2 food and costs 3 BC. Worker output still omits pollution, gravity, morale and government. For example, the recorded factory raised industry from 16 to 26 while pollution rose from 2 to 3. On a Tiny world with 8 raw human worker PP, no modifiers or cleanup buildings, the original size threshold of 2 yields 3 pollution and 5 spendable PP. The M1 playtest currently spends all 8. These are two concrete net-output cases for M2. |
+| Survive a food deficit | `docs/retained-local-farmer.md` and `docs/retained-growth-supply.md` | M1 pauses growth during a local deficit. In recorded play, freight feeds colonies and an unsupplied population can shrink. Leaving the sole colonist working indefinitely at negative food is a known M1 approximation. |
+| Build, finish, then idle | `src/turn_colonies.c`, `docs/retained-local-food-and-factory.md` | Active work, queue edits, one completion per colony per turn and carry are covered. Original Housing and Trade Goods have separate effects. |
+| Send a fleet to a distant system | `src/fleet_orders.c`, `docs/retained-research.md` (Deuterium), `docs/fleet-management.md` (colony ship tanks) | Verify ordinary 4→6 pc, extended 6→9 pc, mixed-fleet limits and range from colonies. M1 uses its own Scout design, world-unit scale, hull prices and travel speeds. |
 
 ### 2.5 Save / Load
 ```rust

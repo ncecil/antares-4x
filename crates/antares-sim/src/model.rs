@@ -89,10 +89,23 @@ impl PlanetClimate {
         use PlanetClimate::*;
         match self {
             Toxic | Radiated | Barren => 0,
-            Desert | Tundra => 1,
-            Ocean | Swamp | Arid | Terran => 2,
+            Desert | Tundra | Arid => 1,
+            Ocean | Swamp | Terran => 2,
             Gaia => 3,
         }
+    }
+    pub fn supports_farming(self) -> bool {
+        self.food_per_farmer() > 0
+    }
+
+    pub(crate) fn building_upkeep(self, base: i64) -> i64 {
+        let percent = match self {
+            Self::Toxic => 150,
+            Self::Radiated | Self::Desert => 125,
+            _ => 100,
+        };
+        // Round once after summing all installed buildings.
+        (base * percent + 50) / 100
     }
 }
 impl MineralRichness {

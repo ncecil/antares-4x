@@ -88,7 +88,12 @@ pub fn fleet(
                             );
                         }
                         if plate(ui, slot, id, &ship.name)
-                            .on_hover_text(format!("{} · {} pc/turn", ship.name, hull.speed))
+                            .on_hover_text(g.hull_movement(c, f.owner, hull).map_or_else(
+                                |_| ship.name.clone(),
+                                |(speed, range)| {
+                                    format!("{} · {speed} pc/turn · {range} pc range", ship.name)
+                                },
+                            ))
                             .clicked()
                         {
                             map.ship = Some(*id);

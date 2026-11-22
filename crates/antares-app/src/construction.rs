@@ -79,7 +79,14 @@ impl Construction {
             });
         }
         let control_size = (p.rect.height() / 54.).clamp(13., 23.);
-        let production = g.colony_yields(c, colony.id).map_or(0, |y| y.production);
+        let yields = match g.colony_yields(c, colony.id) {
+            Ok(yields) => yields,
+            Err(error) => {
+                ui.colored_label(AMBER, error.to_string());
+                return true;
+            }
+        };
+        let production = yields.production;
         if let Some(item) = self.selected.clone() {
             let (name, cost) = details(c, &item);
             if let Some(tex) = a.project(c, &item) {
@@ -127,16 +134,19 @@ impl Construction {
                 BuildItem::Building(id) => c
                     .buildings()
                     .get(id)
-                    .map(|b| format!("Maintenance   {} BC / turn", b.maintenance))
+                    .map(|b| {
+                        format!(
+                            "Added upkeep   {} BC / turn",
+                            yields.added_upkeep(planet.climate, b)
+                        )
+                    })
                     .unwrap_or_default(),
                 BuildItem::Ship(id) => c
                     .hulls()
                     .get(id)
-                    .map(|h| {
-                        format!(
-                            "Speed   {} pc / turn     ·     Range   {} pc",
-                            h.speed, h.fuel_range
-                        )
+                    .and_then(|h| g.hull_movement(c, colony.owner, h).ok())
+                    .map(|(speed, range)| {
+                        format!("Speed   {} pc / turn     ·     Range   {} pc", speed, range)
                     })
                     .unwrap_or_default(),
             };

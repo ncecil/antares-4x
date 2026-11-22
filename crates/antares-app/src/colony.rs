@@ -176,7 +176,11 @@ pub fn surface(
         p.text(
             ui,
             p.area(309., top, 55., 25.),
-            format!("{label} {count}"),
+            if i == 0 && !planet.climate.supports_farming() && count == 0 {
+                "No farming".into()
+            } else {
+                format!("{label} {count}")
+            },
             10.,
             Color32::WHITE,
         );
@@ -194,7 +198,10 @@ pub fn surface(
                 _ => [1, 0],
             }
             .into_iter()
-            .find(|&j| !add || jobs[j] > 0);
+            .find(|&j| {
+                let target = if add { i } else { j };
+                (target != 0 || planet.climate.supports_farming()) && (!add || jobs[j] > 0)
+            });
             let transfer = donor.and_then(|other| {
                 if add {
                     Some((other, i))

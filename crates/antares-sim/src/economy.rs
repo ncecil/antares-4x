@@ -8,9 +8,17 @@ pub struct ColonyYields {
     pub production: i32,
     pub research: i32,
     pub maintenance: i32,
+    base_maintenance: i32,
     pub max_population: u32,
     pub turns_to_growth: Option<u32>,
     pub turns_to_build_front: Option<u32>,
+}
+
+impl ColonyYields {
+    pub fn added_upkeep(&self, climate: PlanetClimate, building: &Building) -> i64 {
+        climate.building_upkeep(i64::from(self.base_maintenance) + i64::from(building.maintenance))
+            - i64::from(self.maintenance)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -19,22 +27,28 @@ pub struct EmpireSummary {
     pub net_income: i32,
     pub food_net: i32,
     pub research_per_turn: i32,
+    /// Earliest possible breakthrough at the current output.
     pub active_research_turns: Option<u32>,
     /// Longest reach of any currently operational fleet.
     pub effective_fuel_range_pc: f32,
     pub effective_speed_bonus_pc: f32,
 }
 
-fn turns_left(cost: i32, stored: i32, rate: i32) -> Option<u32> {
-    let remaining = cost.saturating_sub(stored).max(0) as u32;
-    // Completions are processed on EndTurn, even if already fully funded.
-    if remaining == 0 {
-        Some(1)
-    } else if rate > 0 {
-        Some(remaining.div_ceil(rate as u32))
-    } else {
-        None
+/// The original rolls after adding this turn's RP. Merely reaching the cost
+/// gives no chance; exceeding it by any positive amount gives at least 1%.
+pub fn breakthrough_chance(cost: i32, stored: i32, output: i32) -> u8 {
+    let excess = i64::from(stored) + i64::from(output) - i64::from(cost);
+    if excess <= 0 || cost <= 0 {
+        return 0;
     }
+    (100 * excess / i64::from(cost)).clamp(1, 100) as u8
+}
+
+pub fn first_research_chance_in(cost: i32, stored: i32, output: i32) -> Option<u32> {
+    if stored > cost {
+        return Some(1);
+    }
+    (output > 0).then(|| ((i64::from(cost) + 1 - i64::from(stored)) as u32).div_ceil(output as u32))
 }
 
 /// Estimate completion of the last listed project at today's output. Even a fully
@@ -133,7 +147,12 @@ impl GameState {
             let total = i128::from(flat) + i128::from(rate) * i128::from(jobs);
             i32::try_from(total.max(0)).map_err(|_| CommandError::LimitReached)
         };
-        let food = output(food, food_rate, colony.farmers)?;
+        let farmers = if planet.climate.supports_farming() {
+            colony.farmers
+        } else {
+            0
+        };
+        let food = output(food, food_rate, farmers)?;
         let production = output(production, production_rate, colony.workers)?;
         let research = output(research, research_rate, colony.scientists)?;
         let front = colony
@@ -153,7 +172,8 @@ impl GameState {
             food_net,
             production,
             research,
-            maintenance: amount(maintenance)?,
+            base_maintenance: amount(maintenance)?,
+            maintenance: amount(planet.climate.building_upkeep(maintenance))?,
             max_population,
             turns_to_growth,
             turns_to_build_front: front
@@ -184,7 +204,7 @@ impl GameState {
         let active_research_turns = match &empire.active_research {
             Some(id) => {
                 let tech = content.techs.get(id).ok_or_else(|| missing("tech", id))?;
-                turns_left(tech.cost, empire.research_progress, income.research)
+                first_research_chance_in(tech.cost, empire.research_progress, income.research)
             }
             None => None,
         };
@@ -213,7 +233,12 @@ impl GameState {
                 .or_default()
                 .add(colony, &yields)?;
             let race = &content.races[&self.empires[&colony.owner].race_id];
-            grow(colony, &yields, race.growth_bonus_pct);
+            grow(
+                colony,
+                &yields,
+                race.growth_bonus_pct,
+                self.planets[&colony.planet_id].climate,
+            );
             let Some(front) = colony.build_queue.first() else {
                 // Idle industry is unused. Work carried from a previous project is retained.
                 continue;
@@ -259,17 +284,21 @@ impl GameState {
         for empire in self.empires.values_mut() {
             let income = incomes.remove(&empire.id).unwrap_or_default();
             empire.treasury = sum(empire.treasury, income.tax)?;
-            empire.research_progress = sum(empire.research_progress, income.research)?;
             if let Some(id) = &empire.active_research {
                 let tech = content.techs.get(id).ok_or_else(|| missing("tech", id))?;
-                if empire.research_progress >= tech.cost {
-                    empire.research_progress -= tech.cost;
+                let chance =
+                    breakthrough_chance(tech.cost, empire.research_progress, income.research);
+                let roll = self.rng.index(100) + 1;
+                if roll <= usize::from(chance) {
+                    empire.research_progress = 0;
                     empire.known_techs.insert(id.clone());
                     events.push(TurnEvent::TechResearched {
                         empire: empire.id,
                         tech_id: id.clone(),
                     });
                     empire.active_research = None;
+                } else {
+                    empire.research_progress = sum(empire.research_progress, income.research)?;
                 }
             }
         }
@@ -280,7 +309,7 @@ impl GameState {
 fn growth_increment(population: u32, bonus: i32) -> i128 {
     (50 + 15 * i128::from(population)) * (100 + i128::from(bonus)).max(0) / 100
 }
-fn grow(colony: &mut Colony, yields: &ColonyYields, bonus: i32) {
+fn grow(colony: &mut Colony, yields: &ColonyYields, bonus: i32, climate: PlanetClimate) {
     if yields.food_net < 0 || colony.population >= yields.max_population {
         return;
     }
@@ -293,7 +322,11 @@ fn grow(colony: &mut Colony, yields: &ColonyYields, bonus: i32) {
     };
     // Newly grown citizens consume food too. Assign the portion exceeding the old
     // food surplus to farming, the remainder to industry.
-    let farmers = added.saturating_sub(yields.food_net as u32);
+    let farmers = if climate.supports_farming() {
+        added.saturating_sub(yields.food_net as u32)
+    } else {
+        0
+    };
     colony.farmers += farmers;
     colony.workers += added - farmers;
     colony.population += added;

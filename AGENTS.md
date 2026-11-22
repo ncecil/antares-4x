@@ -41,6 +41,7 @@ Linear (`Corvyd` team, project `Antares`) is the source of truth for roadmap sta
 - Implement against `docs/architecture.md` and the current milestone spec in `docs/specs/`.
 - `/home/mauss/Projects/open-moo-2` is a **read-only reference library** (original LBX formats, audio formats, MOO2 gameplay formulas, and captured screens). For presentation work, the [local screenshot gallery](.local/references/moo2/index.html) links each frame to its source in an `open-moo-2` worktree. The saved-play notes in that project’s `docs/` explain how the screens were reached.
 - **Never** modify anything in `/home/mauss/Projects/open-moo-2`, and **never** do open-ended reverse engineering of `Orion2.exe` during an implementation ticket. If a gameplay rule or LBX entry index is missing from the spec, check whether it is a small concrete lookup or flag it as a spec gap instead of disappearing into decompiled C.
+- For a parity claim, ground the expected result in a reference rule table, turn routine, or recorded game action. A milestone spec can authorize an approximation. Keep the difference visible there. When a rule bug surfaces, check neighboring decisions that share the assumption (for example, idle accrual, rollover, and the UI forecast).
 - Specs are written **just-in-time** before each milestone begins, keeping `docs/` small (~10–15 living docs for all of 1.0). Do not create per-ticket receipt markdown files or sprawling session logs in Git.
 
 ---

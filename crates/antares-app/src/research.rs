@@ -1,4 +1,4 @@
-use super::{art::*, campaign::turns};
+use super::art::*;
 use antares_sim::*;
 use eframe::egui::*;
 
@@ -17,7 +17,10 @@ pub fn show(
             let mut close = false;
             ui.horizontal(|ui| {
                 ui.heading("Research");
-                ui.label(format!("{rate} RP/turn"));
+                ui.label(format!(
+                    "{} RP stored · {rate} RP/turn",
+                    e.research_progress
+                ));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     close = ui.button("Close").clicked();
                 });
@@ -28,17 +31,21 @@ pub fn show(
                 .show(ui, |ui| {
                     for t in c.techs().values() {
                         if e.known_techs.contains(&t.id) {
-                            ui.colored_label(ACCENT, format!("✓  {}", t.name));
+                            ui.colored_label(ACCENT, format!("{} · Researched", t.name));
                             continue;
                         }
                         if !t.requires.iter().all(|id| e.known_techs.contains(id)) {
                             continue;
                         }
-                        let remaining = (t.cost - e.research_progress).max(0) as u32;
-                        let eta = if remaining == 0 {
-                            Some(1)
+                        let chance = breakthrough_chance(t.cost, e.research_progress, rate);
+                        let forecast = if chance > 0 {
+                            format!("{chance}% chance next turn")
+                        } else if let Some(n) =
+                            first_research_chance_in(t.cost, e.research_progress, rate)
+                        {
+                            format!("First chance in {n} turns")
                         } else {
-                            (rate > 0).then(|| remaining.div_ceil(rate as u32))
+                            "Awaiting research output".into()
                         };
                         let active = e.active_research.as_ref() == Some(&t.id);
                         if ui
@@ -52,9 +59,7 @@ pub fn show(
                         }
                         ui.small(format!(
                             "{}   ·   {} RP   ·   {}",
-                            t.field,
-                            t.cost,
-                            turns(eta)
+                            t.field, t.cost, forecast
                         ));
                         let mut effects: Vec<_> = t
                             .effects
@@ -64,7 +69,10 @@ pub fn show(
                             .map(|b| format!("Unlocks {}", b.name))
                             .collect();
                         if t.effects.fuel_range_bonus > 0. {
-                            effects.push(format!("+{} pc fuel range", t.effects.fuel_range_bonus));
+                            effects.push(format!(
+                                "+{} pc base fuel range",
+                                t.effects.fuel_range_bonus
+                            ));
                         }
                         if t.effects.fleet_speed_bonus > 0. {
                             effects.push(format!(

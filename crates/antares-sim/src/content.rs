@@ -105,9 +105,23 @@ pub struct Hull {
     pub cost: i32,
     pub speed: f32,
     pub fuel_range: f32,
+    #[serde(default)]
+    pub extended_fuel: bool,
     pub can_colonize: bool,
     pub hull_class: String,
     pub requires_tech: Option<String>,
+}
+
+impl Hull {
+    pub(crate) fn movement(&self, (speed_bonus, fuel_bonus): (f32, f32)) -> (f32, f32) {
+        let base = self.fuel_range + fuel_bonus;
+        let range = if self.extended_fuel {
+            (base * 1.5).ceil()
+        } else {
+            base
+        };
+        (self.speed + speed_bonus, range)
+    }
 }
 
 #[derive(Debug)]

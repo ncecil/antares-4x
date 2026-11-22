@@ -15,7 +15,7 @@ fn start(content: &ContentRegistry) -> GameState {
     .unwrap()
 }
 
-fn play_25(content: &ContentRegistry, game: &mut GameState) {
+fn play_to_checkpoint(content: &ContentRegistry, game: &mut GameState) {
     let player = game.player_empire();
     let home = game
         .colonies()
@@ -76,7 +76,8 @@ fn play_25(content: &ContentRegistry, game: &mut GameState) {
     }
 
     let mut history = vec![];
-    for turn in 1..=25 {
+    let mut started_construction = false;
+    for _ in 0..60 {
         if game
             .fleets()
             .get(&transport)
@@ -94,12 +95,12 @@ fn play_25(content: &ContentRegistry, game: &mut GameState) {
                 .unwrap(),
             );
         }
-        if turn == 8 {
-            assert!(
-                game.empires()[&player]
-                    .known_techs
-                    .contains("automated_factories")
-            );
+        if !started_construction
+            && game.empires()[&player]
+                .known_techs
+                .contains("automated_factories")
+        {
+            started_construction = true;
             for cmd in [
                 PlayerCommand::SetBuildQueue {
                     colony_id: home_id,
@@ -121,7 +122,8 @@ fn play_25(content: &ContentRegistry, game: &mut GameState) {
                 game.apply_command(content, player, cmd).unwrap();
             }
         }
-        if turn == 25 {
+        let ready = started_construction && game.colonies()[&home_id].build_queue.is_empty();
+        if ready {
             // Leave a fleet between stars and a ship partially funded at the checkpoint.
             let dest = *game
                 .stars()
@@ -154,8 +156,10 @@ fn play_25(content: &ContentRegistry, game: &mut GameState) {
             game.apply_command(content, player, PlayerCommand::EndTurn)
                 .unwrap(),
         );
+        if ready {
+            break;
+        }
     }
-    assert_eq!(game.turn(), 26);
     assert_eq!(
         game.colonies()
             .values()
@@ -189,14 +193,15 @@ fn play_25(content: &ContentRegistry, game: &mut GameState) {
 }
 
 #[test]
-fn deterministic_25_plus_5_turn_save_load() {
+fn deterministic_campaign_save_load_after_research_and_construction() {
     let content =
         ContentRegistry::load(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"))
             .unwrap();
     let mut uninterrupted = start(&content);
     let mut checkpoint = start(&content);
-    play_25(&content, &mut uninterrupted);
-    play_25(&content, &mut checkpoint);
+    play_to_checkpoint(&content, &mut uninterrupted);
+    play_to_checkpoint(&content, &mut checkpoint);
+    let checkpoint_turn = checkpoint.turn();
     let mut resumed = GameState::load_from_json(&checkpoint.save_to_json().unwrap()).unwrap();
     assert_eq!(resumed, uninterrupted);
     for _ in 0..5 {
@@ -207,7 +212,7 @@ fn deterministic_25_plus_5_turn_save_load() {
         assert_eq!(next(&mut resumed), next(&mut uninterrupted));
         assert_eq!(resumed, uninterrupted);
     }
-    assert_eq!(resumed.turn(), 31);
+    assert_eq!(resumed.turn(), checkpoint_turn + 5);
     assert_eq!(
         resumed.save_to_json().unwrap(),
         uninterrupted.save_to_json().unwrap()

@@ -16,7 +16,9 @@ mod save;
 
 pub use commands::*;
 pub use content::*;
-pub use economy::{ColonyYields, EmpireSummary, construction_turns};
+pub use economy::{
+    ColonyYields, EmpireSummary, breakthrough_chance, construction_turns, first_research_chance_in,
+};
 pub use galaxy::{GalaxyConfig, GalaxyError};
 pub use model::*;
 pub use save::{SAVE_VERSION, SaveError, SaveFile};

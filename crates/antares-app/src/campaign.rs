@@ -378,11 +378,11 @@ fn rail(ui: &mut Ui, g: &GameState, c: &ContentRegistry, a: &Art) -> Option<Rail
             .and_then(|id| c.techs().get(id))
             .map(|t| {
                 format!(
-                    "{} · {}/{} RP · {}",
+                    "{} · {}/{} RP · {}% chance next turn",
                     t.name,
                     empire.research_progress,
                     t.cost,
-                    turns(s.active_research_turns)
+                    breakthrough_chance(t.cost, empire.research_progress, s.research_per_turn)
                 )
             })
             .unwrap_or_else(|| "Select research".into());
