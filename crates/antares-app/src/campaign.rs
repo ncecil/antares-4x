@@ -345,7 +345,7 @@ impl Campaign {
                                 if self.feed.is_empty() {
                                     ui.weak("No reports yet.");
                                 }
-                                for report in self.feed.iter().skip(first).rev() {
+                                for report in self.feed.iter().skip(first) {
                                     if ui
                                         .add(
                                             Button::new(
