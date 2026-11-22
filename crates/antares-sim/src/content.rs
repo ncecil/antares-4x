@@ -91,6 +91,7 @@ fn starting_treasury() -> i32 {
 #[serde(default, deny_unknown_fields)]
 pub struct BuildingEffects {
     pub flat_food: i32,
+    pub per_farmer_food: i32,
     pub flat_production: i32,
     pub per_worker_production: i32,
     pub flat_research: i32,
@@ -100,9 +101,25 @@ pub struct BuildingEffects {
     pub command_points: i32,
 }
 
+#[derive(Debug, Default, Deserialize, Copy, Clone, PartialEq, Eq)]
+pub enum BuildingKind {
+    #[default]
+    Installation,
+    Sentinel,
+    EmpireGrant,
+    Soil,
+    Terraform,
+    Gaia,
+    ColonyBase,
+    Artificial,
+}
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Building {
+    #[serde(default)]
+    pub kind: BuildingKind,
+    #[serde(default)]
+    pub replaces: Vec<String>,
     pub original_product: Option<usize>,
     pub id: String,
     pub name: String,
@@ -123,6 +140,9 @@ pub struct TechEffects {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tech {
+    pub application: Option<u16>,
+    #[serde(default)]
+    pub category: u8,
     pub id: String,
     pub name: String,
     pub field: String,
@@ -134,6 +154,8 @@ pub struct Tech {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Hull {
+    #[serde(default = "one_point")]
+    pub command_points: i32,
     pub id: String,
     pub name: String,
     pub cost: i32,
@@ -146,6 +168,9 @@ pub struct Hull {
     pub requires_tech: Option<String>,
 }
 
+fn one_point() -> i32 {
+    1
+}
 impl Hull {
     pub(crate) fn movement(&self, (speed_bonus, fuel_bonus): (f32, f32)) -> (f32, f32) {
         let base = self.fuel_range + fuel_bonus;
@@ -174,9 +199,12 @@ pub(crate) struct WorldRules {
 pub enum ProjectKind {
     Freight,
     Housing,
+    TradeGoods,
+    Android(crate::Job),
 }
 #[derive(Debug, Deserialize)]
 pub struct Project {
+    pub requires_tech: Option<String>,
     pub id: String,
     pub name: String,
     pub cost: i32,
@@ -381,7 +409,9 @@ impl ContentRegistry {
             }
         }
         for building in self.buildings.values() {
-            if building.cost <= 0 || building.maintenance < 0 {
+            if (building.cost <= 0 && building.kind != BuildingKind::Sentinel)
+                || building.maintenance < 0
+            {
                 return Err(Invalid(format!(
                     "buildings.toml: invalid cost or maintenance for {}",
                     building.id
@@ -389,6 +419,26 @@ impl ContentRegistry {
             }
             if let Some(id) = &building.requires_tech {
                 check_tech(&building.id, id)?;
+            }
+        }
+        let mut products = BTreeSet::new();
+        for b in self.buildings.values() {
+            if b.original_product.is_some_and(|i| !products.insert(i))
+                || b.replaces.iter().any(|id| {
+                    self.buildings.get(id).is_none_or(|old| {
+                        old.cost >= b.cost || old.kind != BuildingKind::Installation
+                    })
+                })
+            {
+                return Err(Invalid(format!(
+                    "invalid product index or replacement for {}",
+                    b.id
+                )));
+            }
+        }
+        for p in self.projects.values() {
+            if let Some(key) = &p.requires_tech {
+                check_tech(&p.id, key)?;
             }
         }
         for tech in self.techs.values() {

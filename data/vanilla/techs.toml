@@ -1,55 +1,669 @@
 [[techs]]
 id = "automated_factories"
+application = 22
+category = 1
 name = "Automated Factories"
-field = "Construction"
+field = "Advanced Construction"
 cost = 150
 requires = []
 effects = { unlocks = ["automated_factory"] }
 
 [[techs]]
-id = "research_laboratory"
-name = "Research Laboratory"
-field = "Computers"
-cost = 150
+id = "advanced_city_planning"
+application = 3
+category = 7
+name = "Advanced City Planning"
+field = "Superscalar Construction"
+cost = 6000
 requires = []
-effects = { unlocks = ["research_lab"] }
+effects = {  }
 
 [[techs]]
-id = "hydroponic_farms"
-name = "Hydroponic Farms"
-field = "Biology"
-cost = 80
+id = "alien_management_center"
+application = 5
+category = 5
+name = "Alien Management Center"
+field = "Xeno Relations"
+cost = 650
 requires = []
-effects = { unlocks = ["hydroponic_farm"] }
+effects = { unlocks = ["alien_control_center"] }
 
 [[techs]]
-id = "biospheres"
-name = "Biospheres"
-field = "Biology"
-cost = 80
+id = "android_farmers"
+application = 6
+category = 0
+name = "Android Farmers"
+field = "Cybertechnics"
+cost = 3500
 requires = []
-effects = { unlocks = ["biospheres"] }
+effects = {  }
+
+[[techs]]
+id = "android_scientists"
+application = 7
+category = 2
+name = "Android Scientists"
+field = "Cybertechnics"
+cost = 3500
+requires = []
+effects = {  }
+
+[[techs]]
+id = "android_workers"
+application = 8
+category = 1
+name = "Android Workers"
+field = "Cybertechnics"
+cost = 3500
+requires = []
+effects = {  }
+
+[[techs]]
+id = "armor_barracks"
+application = 14
+category = 8
+name = "Armor Barracks"
+field = "Astro Engineering"
+cost = 400
+requires = []
+effects = { unlocks = ["armor_barracks"] }
+
+[[techs]]
+id = "artemis_system_net"
+application = 15
+category = 9
+name = "Artemis System Net"
+field = "Planetoid Construction"
+cost = 7500
+requires = []
+effects = { unlocks = ["artemis_system_net"] }
+
+[[techs]]
+id = "planet_construction"
+application = 16
+category = 11
+name = "Planet Construction"
+field = "Advanced Manufacturing"
+cost = 1500
+requires = []
+effects = { unlocks = ["artificial_planet"] }
+
+[[techs]]
+id = "astro_university"
+application = 18
+category = 5
+name = "Astro University"
+field = "Teaching Methods"
+cost = 2000
+requires = []
+effects = { unlocks = ["astro_university"] }
+
+[[techs]]
+id = "atmospheric_renewer"
+application = 19
+category = 4
+name = "Atmospheric Renewer"
+field = "Molecular Compression"
+cost = 1150
+requires = []
+effects = { unlocks = ["atmosphere_renewer"] }
+
+[[techs]]
+id = "autolab"
+application = 21
+category = 2
+name = "Autolab"
+field = "Cybertronics"
+cost = 2750
+requires = []
+effects = { unlocks = ["autolab"] }
+
+[[techs]]
+id = "battlestation"
+application = 27
+category = 9
+name = "Battlestation"
+field = "Robotics"
+cost = 650
+requires = []
+effects = { unlocks = ["battlestation"] }
+
+[[techs]]
+id = "biomorphic_fungi"
+application = 29
+category = 0
+name = "Biomorphic Fungi"
+field = "Trans Genetics"
+cost = 7500
+requires = []
+effects = {  }
+
+[[techs]]
+id = "capitol"
+application = 32
+category = 5
+name = "Capitol"
+field = "Starting Tech"
+cost = 1
+requires = []
+effects = { unlocks = ["capitol"] }
+
+[[techs]]
+id = "cloning_center"
+application = 39
+category = 6
+name = "Cloning Center"
+field = "Advanced Biology"
+cost = 400
+requires = []
+effects = { unlocks = ["cloning_center"] }
+
+[[techs]]
+id = "colony_base"
+application = 40
+category = 9
+name = "Colony Base"
+field = "Engineering"
+cost = 50
+requires = []
+effects = { unlocks = ["colony_base"] }
+
+[[techs]]
+id = "confederation"
+application = 42
+category = 13
+name = "Confederation"
+field = "Advanced Governments"
+cost = 4500
+requires = []
+effects = {  }
+
+[[techs]]
+id = "deep_core_mining"
+application = 49
+category = 1
+name = "Deep Core Mining"
+field = "Tectonic Engineering"
+cost = 3500
+requires = []
+effects = { unlocks = ["deep_core_mine"] }
+
+[[techs]]
+id = "core_waste_dumps"
+application = 50
+category = 4
+name = "Core Waste Dumps"
+field = "Tectonic Engineering"
+cost = 3500
+requires = []
+effects = { unlocks = ["core_waste_dump"] }
 
 [[techs]]
 id = "deuterium_fuel_cells"
+application = 51
+category = 39
 name = "Deuterium Fuel Cells"
-field = "Chemistry"
+field = "Advanced Metallurgy"
 cost = 250
 requires = []
 effects = { fuel_range_bonus = 2.0 }
 
 [[techs]]
+id = "dimensional_portal"
+application = 52
+category = 5
+name = "Dimensional Portal"
+field = "Multi-Dimensional Physics"
+cost = 4500
+requires = []
+effects = { unlocks = ["dimensional_portal"] }
+
+[[techs]]
+id = "biospheres"
+application = 61
+category = 7
+name = "Biospheres"
+field = "Astro Biology"
+cost = 80
+requires = []
+effects = { unlocks = ["biospheres"] }
+
+[[techs]]
+id = "federation"
+application = 65
+category = 13
+name = "Federation"
+field = "Advanced Governments"
+cost = 4500
+requires = []
+effects = {  }
+
+[[techs]]
+id = "fighter_garrison"
+application = 67
+category = 9
+name = "Fighter Garrison"
+field = "Astro Engineering"
+cost = 400
+requires = []
+effects = { unlocks = ["fighter_garrison"] }
+
+[[techs]]
+id = "food_replicators"
+application = 68
+category = 0
+name = "Food Replicators"
+field = "Matter Energy Conversion"
+cost = 2750
+requires = []
+effects = { unlocks = ["food_replicators"] }
+
+[[techs]]
 id = "fusion_drives"
-name = "Fusion Drives"
-field = "Propulsion"
+application = 72
+category = 18
+name = "Fusion Drive"
+field = "Advanced Fusion"
 cost = 250
 requires = []
 effects = { fleet_speed_bonus = 1.0 }
 
 [[techs]]
+id = "gaia_transformation"
+application = 74
+category = 7
+name = "Gaia Transformation"
+field = "Trans Genetics"
+cost = 7500
+requires = []
+effects = { unlocks = ["gaia_transformation"] }
+
+[[techs]]
+id = "galactic_currency_exchange"
+application = 75
+category = 3
+name = "Galactic Currency Exchange"
+field = "Galactic Economics"
+cost = 6000
+requires = []
+effects = { unlocks = ["currency_exchange"] }
+
+[[techs]]
+id = "galactic_cybernet"
+application = 76
+category = 2
+name = "Galactic Cybernet"
+field = "Galactic Networking"
+cost = 4500
+requires = []
+effects = { unlocks = ["galactic_cybernet"] }
+
+[[techs]]
+id = "galactic_unification"
+application = 77
+category = 13
+name = "Galactic Unification"
+field = "Advanced Governments"
+cost = 4500
+requires = []
+effects = {  }
+
+[[techs]]
+id = "holo_simulator"
+application = 86
+category = 40
+name = "Holo Simulator"
+field = "Positronics"
+cost = 900
+requires = []
+effects = { unlocks = ["holo_simulator"] }
+
+[[techs]]
+id = "hydroponic_farms"
+application = 87
+category = 0
+name = "Hydroponic Farm"
+field = "Astro Biology"
+cost = 80
+requires = []
+effects = { unlocks = ["hydroponic_farm"] }
+
+[[techs]]
+id = "hyperspace_communications"
+application = 91
+category = 14
+name = "Hyperspace Communications"
+field = "Hyper Dimensional Physics"
+cost = 6000
+requires = []
+effects = {  }
+
+[[techs]]
+id = "imperium"
+application = 92
+category = 13
+name = "Imperium"
+field = "Advanced Governments"
+cost = 4500
+requires = []
+effects = {  }
+
+[[techs]]
+id = "marine_barracks"
+application = 103
+category = 8
+name = "Marine Barracks"
+field = "Engineering"
+cost = 50
+requires = []
+effects = { unlocks = ["marine_barracks"] }
+
+[[techs]]
+id = "microbiotics"
+application = 107
+category = 6
+name = "Microbiotics"
+field = "Genetic Engineering"
+cost = 900
+requires = []
+effects = {  }
+
+[[techs]]
+id = "nano_disassemblers"
+application = 113
+category = 4
+name = "Nano Disassemblers"
+field = "Nano Technology"
+cost = 2000
+requires = []
+effects = {  }
+
+[[techs]]
+id = "planetary_barrier_shield"
+application = 129
+category = 10
+name = "Planetary Barrier Shield"
+field = "Temporal Fields"
+cost = 15000
+requires = []
+effects = { unlocks = ["barrier_shield"] }
+
+[[techs]]
+id = "planetary_flux_shield"
+application = 130
+category = 10
+name = "Planetary Flux Shield"
+field = "Quantum Fields"
+cost = 4500
+requires = []
+effects = { unlocks = ["flux_shield"] }
+
+[[techs]]
+id = "planetary_gravity_generator"
+application = 131
+category = 1
+name = "Planetary Gravity Generator"
+field = "Artificial Gravity"
+cost = 1150
+requires = []
+effects = { unlocks = ["gravity_generator"] }
+
+[[techs]]
+id = "planetary_missile_base"
+application = 132
+category = 9
+name = "Planetary Missile Base"
+field = "Advanced Construction"
+cost = 150
+requires = []
+effects = { unlocks = ["missile_base"] }
+
+[[techs]]
+id = "ground_batteries"
+application = 133
+category = 9
+name = "Ground Batteries"
+field = "Astro Construction"
+cost = 1150
+requires = []
+effects = { unlocks = ["ground_batteries"] }
+
+[[techs]]
+id = "planetary_radiation_shield"
+application = 134
+category = 10
+name = "Planetary Radiation Shield"
+field = "Magneto Gravitics"
+cost = 900
+requires = []
+effects = { unlocks = ["radiation_shield"] }
+
+[[techs]]
+id = "planetary_stock_exchange"
+application = 135
+category = 3
+name = "Planetary Stock Exchange"
+field = "Macro Economics"
+cost = 1150
+requires = []
+effects = { unlocks = ["stock_exchange"] }
+
+[[techs]]
+id = "planetary_supercomputer"
+application = 136
+category = 2
+name = "Planetary Supercomputer"
+field = "Positronics"
+cost = 900
+requires = []
+effects = { unlocks = ["supercomputer"] }
+
+[[techs]]
+id = "pleasure_dome"
+application = 141
+category = 40
+name = "Pleasure Dome"
+field = "Moleculatronics"
+cost = 6000
+requires = []
+effects = { unlocks = ["pleasure_dome"] }
+
+[[techs]]
 id = "pollution_processor"
+application = 142
+category = 4
 name = "Pollution Processor"
-field = "Chemistry"
+field = "Advanced Chemistry"
 cost = 650
-requires = ["deuterium_fuel_cells"]
+requires = []
 effects = { unlocks = ["pollution_processor"] }
+
+[[techs]]
+id = "psionics"
+application = 147
+category = 12
+name = "Psionics"
+field = "Evolutionary Genetics"
+cost = 2750
+requires = []
+effects = {  }
+
+[[techs]]
+id = "recyclotron"
+application = 152
+category = 1
+name = "Recyclotron"
+field = "Advanced Manufacturing"
+cost = 1500
+requires = []
+effects = { unlocks = ["recyclotron"] }
+
+[[techs]]
+id = "robotic_factory"
+application = 154
+category = 1
+name = "Robotic Factory"
+field = "Advanced Robotics"
+cost = 2000
+requires = []
+effects = { unlocks = ["robotic_factory"] }
+
+[[techs]]
+id = "research_laboratory"
+application = 155
+category = 2
+name = "Research Laboratory"
+field = "Optronics"
+cost = 150
+requires = []
+effects = { unlocks = ["research_lab"] }
+
+[[techs]]
+id = "robo_miners"
+application = 156
+category = 1
+name = "Robo-Miners"
+field = "Robotics"
+cost = 650
+requires = []
+effects = { unlocks = ["robo_miner_plant"] }
+
+[[techs]]
+id = "soil_enrichment"
+application = 162
+category = 0
+name = "Soil Enrichment"
+field = "Advanced Biology"
+cost = 400
+requires = []
+effects = { unlocks = ["soil_enrichment"] }
+
+[[techs]]
+id = "space_academy"
+application = 163
+category = 5
+name = "Space Academy"
+field = "Military Tactics"
+cost = 150
+requires = []
+effects = { unlocks = ["space_academy"] }
+
+[[techs]]
+id = "spaceport"
+application = 164
+category = 3
+name = "Spaceport"
+field = "Astro Engineering"
+cost = 400
+requires = []
+effects = { unlocks = ["spaceport"] }
+
+[[techs]]
+id = "star_base"
+application = 168
+category = 9
+name = "Star Base"
+field = "Engineering"
+cost = 50
+requires = []
+effects = { unlocks = ["star_base"] }
+
+[[techs]]
+id = "star_fortress"
+application = 169
+category = 9
+name = "Star Fortress"
+field = "Superscalar Construction"
+cost = 6000
+requires = []
+effects = { unlocks = ["star_fortress"] }
+
+[[techs]]
+id = "stellar_converter"
+application = 174
+category = 9
+name = "Stellar Converter"
+field = "Temporal Physics"
+cost = 15000
+requires = []
+effects = { unlocks = ["stellar_converter"] }
+
+[[techs]]
+id = "sub_space_communications"
+application = 176
+category = 14
+name = "Sub-Space Communications"
+field = "Subspace Physics"
+cost = 1500
+requires = []
+effects = {  }
+
+[[techs]]
+id = "subterranean_farms"
+application = 178
+category = 0
+name = "Subterranean Farms"
+field = "Macro Genetics"
+cost = 1500
+requires = []
+effects = { unlocks = ["subterranean_farms"] }
+
+[[techs]]
+id = "tachyon_communications"
+application = 180
+category = 14
+name = "Tachyon Communications"
+field = "Tachyon Physics"
+cost = 250
+requires = []
+effects = {  }
+
+[[techs]]
+id = "terraforming"
+application = 183
+category = 0
+name = "Terraforming"
+field = "Genetic Mutations"
+cost = 1150
+requires = []
+effects = { unlocks = ["terraforming"] }
+
+[[techs]]
+id = "universal_antidote"
+application = 193
+category = 6
+name = "Universal Antidote"
+field = "Artificial Life"
+cost = 4500
+requires = []
+effects = {  }
+
+[[techs]]
+id = "virtual_reality_network"
+application = 195
+category = 40
+name = "Virtual Reality Network"
+field = "Galactic Networking"
+cost = 4500
+requires = []
+effects = {  }
+
+[[techs]]
+id = "warp_interdictor"
+application = 197
+category = 5
+name = "Warp Interdictor"
+field = "Warp Fields"
+cost = 2000
+requires = []
+effects = { unlocks = ["warp_interdictor"] }
+
+[[techs]]
+id = "weather_control_system"
+application = 198
+category = 0
+name = "Weather Control System"
+field = "Macro Genetics"
+cost = 1500
+requires = []
+effects = { unlocks = ["weather_controller"] }

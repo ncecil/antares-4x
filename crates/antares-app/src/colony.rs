@@ -6,11 +6,14 @@ pub enum ColonyAction {
     Return,
     Change,
     Transport,
+    Accounts,
 }
 pub fn details<'a>(c: &'a ContentRegistry, item: &'a BuildItem) -> (&'a str, i32) {
     match item {
         BuildItem::Project(id) => c.projects().get(id).map(|p| (p.name.as_str(), p.cost)),
-        BuildItem::Building(id) => c.buildings().get(id).map(|b| (b.name.as_str(), b.cost)),
+        BuildItem::Building(id) | BuildItem::Site(id, _) => {
+            c.buildings().get(id).map(|b| (b.name.as_str(), b.cost))
+        }
         BuildItem::Ship(id) => c.hulls().get(id).map(|h| (h.name.as_str(), h.cost)),
     }
     .unwrap_or(("Unknown project", 0))
@@ -331,7 +334,8 @@ pub fn surface(
         if let Some(tex) = a.project(c, item) {
             fitted(ui, tex, p.area(538., 32., 78., 42.));
         }
-        let (name, cost) = details(c, item);
+        let name = item.label(c);
+        let cost = g.project_cost(c, colony, item).unwrap_or(0);
         p.text(ui, p.area(524., 75., 105., 15.), name, 10., AMBER);
         let eta = y
             .turns_to_build_front
@@ -339,7 +343,10 @@ pub fn surface(
         p.text(
             ui,
             p.area(523., 94., 107., 16.),
-            format!("{}/{cost} · {eta}", colony.production_stored),
+            format!(
+                "{}/{cost} · {eta}",
+                colony.production_stored + colony.paid_work
+            ),
             10.,
             Color32::WHITE,
         );
@@ -356,6 +363,22 @@ pub fn surface(
     for rect in [p.area(589., 122., 42., 25.), p.area(552., 425., 86., 25.)] {
         ui.painter()
             .rect_filled(rect, 2., Color32::from_black_alpha(150));
+    }
+    if ui
+        .put(p.area(586., 122., 48., 25.), Button::new("Buy…"))
+        .clicked()
+        || ui
+            .put(
+                p.area(508., 424., 123., 25.),
+                Button::new(if colony.auto_build {
+                    "Auto Build · Sell…"
+                } else {
+                    "Manual · Sell…"
+                }),
+            )
+            .clicked()
+    {
+        return Some(ColonyAction::Accounts);
     }
     if plate(
         ui,

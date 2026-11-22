@@ -29,6 +29,7 @@ hull_class = "Frigate"
 
 [[hulls]]
 id = "destroyer"
+command_points = 2
 name = "Destroyer"
 cost = 140
 speed = 2.0

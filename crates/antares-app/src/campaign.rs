@@ -20,6 +20,7 @@ pub struct Campaign {
     pub game: GameState,
     map: StarMap,
     colonies: Colonies,
+    accounts: Option<super::accounts::Account>,
     from_list: bool,
     queue_from_list: bool,
     planet: Option<PlanetId>,
@@ -63,6 +64,7 @@ impl Campaign {
             game,
             map,
             colonies: Colonies::default(),
+            accounts: None,
             from_list: false,
             queue_from_list: false,
             planet: None,
@@ -140,6 +142,9 @@ impl Campaign {
                     })
                     .inner;
                 match nav {
+                    Some(colonies::Action::Accounts(id)) => {
+                        self.accounts = Some(super::accounts::Account::Colony(id))
+                    }
                     Some(colonies::Action::Back) => {
                         self.from_list = false;
                         self.screen = Screen::Galaxy;
@@ -168,6 +173,12 @@ impl Campaign {
                         ui.add_enabled_ui(active, |ui| {
                             if let Some(order) = rail(ui, &self.game, c, a) {
                                 match order {
+                                    RailAction::Budget => {
+                                        self.accounts = Some(super::accounts::Account::Budget(
+                                            self.game.empires()[&self.game.player_empire()]
+                                                .tax_percent,
+                                        ))
+                                    }
                                     RailAction::Turn => command = Some(PlayerCommand::EndTurn),
                                     RailAction::Colonies(food) => open_list = Some(food),
                                     RailAction::Research => self.research = true,
@@ -259,6 +270,9 @@ impl Campaign {
                     })
                     .inner;
                 match next {
+                    Some(colony::ColonyAction::Accounts) => {
+                        self.accounts = Some(super::accounts::Account::Colony(id))
+                    }
                     Some(colony::ColonyAction::Transport) => {
                         if let Some(r) = self.resident {
                             self.colonies.transport(id, r, None);
@@ -301,6 +315,13 @@ impl Campaign {
             if food {
                 self.colonies.focus_food();
             }
+        }
+        if self
+            .accounts
+            .as_mut()
+            .is_some_and(|a| a.show(ctx, &self.game, c, &mut command))
+        {
+            self.accounts = None;
         }
         self.colonies.confirm(ctx, &self.game, c, &mut command);
         if let Some(target) = visit {
@@ -368,7 +389,7 @@ impl Campaign {
             } else {
                 None
             };
-            let build = if let PlayerCommand::SetBuildQueue { colony_id, .. } = &cmd {
+            let build = if let PlayerCommand::ConfigureQueue { colony_id, .. } = &cmd {
                 Some(*colony_id)
             } else {
                 None
@@ -418,6 +439,7 @@ impl Campaign {
 
 enum RailAction {
     Colonies(bool),
+    Budget,
     Turn,
     Research,
 }
@@ -460,7 +482,7 @@ fn rail(ui: &mut Ui, g: &GameState, c: &ContentRegistry, a: &Art) -> Option<Rail
             .unwrap_or_else(|| "Select research".into());
         for (i, (value, tip)) in [
             (
-                format!("{} BC", s.treasury),
+                format!("{} ({:+}) BC", s.treasury, s.net_income),
                 format!("Treasury · {:+} BC per turn", s.net_income),
             ),
             (
@@ -476,12 +498,11 @@ fn rail(ui: &mut Ui, g: &GameState, c: &ContentRegistry, a: &Art) -> Option<Rail
                 "Empire food balance".into(),
             ),
             (
-                if fleets == 1 {
-                    "1 fleet".into()
-                } else {
-                    format!("{fleets} fleets")
-                },
-                "Active fleets".into(),
+                format!("{}/{} CP", s.command_used, s.command_capacity),
+                format!(
+                    "{fleets} fleets · {} BC excess command upkeep",
+                    s.command_cost
+                ),
             ),
             (format!("{} RP", s.research_per_turn), research.clone()),
         ]
@@ -499,6 +520,13 @@ fn rail(ui: &mut Ui, g: &GameState, c: &ContentRegistry, a: &Art) -> Option<Rail
                     .clicked()
                 {
                     return Some(RailAction::Research);
+                }
+            } else if i == 0 || i == 3 {
+                if plate(ui, hit, ("budget", i), &tip)
+                    .on_hover_text(tip)
+                    .clicked()
+                {
+                    return Some(RailAction::Budget);
                 }
             } else if i == 1 || i == 2 {
                 if plate(ui, hit, ("colonies", i), &tip)
@@ -537,6 +565,10 @@ impl Report {
             } if *owner == player => {
                 let name = &g.colonies().get(colony)?.name;
                 let detail = match report {
+                    ColonyReport::Construction(s) => s.clone(),
+                    ColonyReport::Disposal { asset, refund } => {
+                        format!("sold {asset} for {refund} BC to meet expenses")
+                    }
                     ColonyReport::Birth(r) => format!("resident #{} born", r.0),
                     ColonyReport::Loss(r) => format!("resident #{} lost to deprivation", r.0),
                     ColonyReport::Arrival(r) => format!("resident #{} arrived", r.0),

@@ -42,7 +42,7 @@ fn pack_loads_and_reports_source_of_bad_data() {
         content.techs["fusion_drives"].effects.fleet_speed_bonus,
         1.0
     );
-    assert_eq!(content.buildings["star_base"].effects.command_points, 5);
+    assert_eq!(content.buildings["star_base"].effects.command_points, 1);
     let dir = tempfile::tempdir().unwrap();
     let load_error = || ContentRegistry::load(dir.path()).unwrap_err().to_string();
     assert!(load_error().contains("galaxy.toml"));
@@ -580,7 +580,10 @@ fn research_unlocks_building_and_production_completes_queue_in_order() {
     assert!(events.iter().any(|e|matches!(e,TurnEvent::BuildingCompleted{building_id,..} if building_id=="automated_factory")));
     assert_eq!(g.colonies[&id].production_stored, 0);
     // The factory starts producing and costing maintenance the following turn.
-    assert_eq!(g.empires[&player].treasury, 50 + (g.turn() as i32 - 1) * 5);
+    assert_eq!(
+        g.empires[&player].treasury,
+        50 + (g.turn() as i32 - 11) * 12 + 10 * 9
+    );
     let y = g.colony_yields(pack(), id).unwrap();
     assert_eq!(
         (y.food_net, y.maintenance, y.production, y.research),
@@ -597,7 +600,7 @@ fn research_unlocks_building_and_production_completes_queue_in_order() {
     );
     assert_eq!(g.colonies[&id].production_stored, 12);
     let summary = g.empire_summary(pack(), player).unwrap();
-    assert_eq!((summary.net_income, summary.research_per_turn), (4, 5));
+    assert_eq!((summary.net_income, summary.research_per_turn), (8, 5));
     assert_eq!(g.colonies[&id].population(), 8);
 }
 
@@ -867,7 +870,7 @@ fn installed_economy_tables_drive_colony_output_and_upkeep() {
             g.empire_summary(pack(), g.player_empire)
                 .unwrap()
                 .net_income,
-            8 - expected
+            12 + 3 + y.local_net.max(0) / 2 - expected
         );
     }
     for (i, &richness) in MineralRichness::ALL.iter().enumerate() {
@@ -1480,4 +1483,339 @@ fn freight_charge_scrapping_housing_and_protected_resident() {
     assert!(y.growth["human"] > base);
     run(&mut g, PlayerCommand::EndTurn);
     assert_eq!(g.colonies[&source].production_stored, 0);
+}
+
+#[test]
+fn purchase_bands_and_paid_project_survive_reload_and_resolve_once() {
+    let mut g = game();
+    let actor = g.player_empire;
+    let id = ColonyId(0);
+    let farm = BuildItem::Building("hydroponic_farm".into());
+    let next = BuildItem::Ship("scout".into());
+    g.empires
+        .get_mut(&actor)
+        .unwrap()
+        .known_techs
+        .insert("hydroponic_farms".into());
+    run(
+        &mut g,
+        PlayerCommand::SetBuildQueue {
+            colony_id: id,
+            queue: vec![farm.clone(), next.clone()],
+        },
+    );
+    assert_eq!(g.buy_quote(pack(), id).unwrap().1, 240);
+    g.colonies.get_mut(&id).unwrap().production_stored = 2;
+    let before = g.clone();
+    let (head, price) = g.buy_quote(pack(), id).unwrap();
+    assert_eq!(price, 220);
+    assert_eq!(before, g);
+    let order = PlayerCommand::Buy {
+        colony_id: id,
+        head,
+        price,
+    };
+    rejected(
+        &mut g,
+        actor,
+        order.clone(),
+        CommandError::Order("Insufficient treasury"),
+    );
+    g.empires.get_mut(&actor).unwrap().treasury = 300;
+    g.colonies.get_mut(&id).unwrap().blockaded = true;
+    rejected(&mut g, actor, order.clone(), CommandError::Blockaded);
+    g.colonies.get_mut(&id).unwrap().blockaded = false;
+    run(&mut g, order.clone());
+    assert_eq!(
+        (g.empires[&actor].treasury, g.colonies[&id].paid_work),
+        (80, 58)
+    );
+    rejected(
+        &mut g,
+        actor,
+        order,
+        CommandError::Order("No remaining work to purchase"),
+    );
+    rejected(
+        &mut g,
+        actor,
+        PlayerCommand::SetBuildQueue {
+            colony_id: id,
+            queue: vec![next.clone()],
+        },
+        CommandError::Order("The paid project must stay at the head"),
+    );
+    let food = g.colony_yields(pack(), id).unwrap().food_produced;
+    let mut reload = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+    assert_eq!(
+        run(&mut g, PlayerCommand::EndTurn),
+        run(&mut reload, PlayerCommand::EndTurn)
+    );
+    assert_eq!(reload, g);
+    assert_eq!(
+        (
+            g.colony_yields(pack(), id).unwrap().food_produced,
+            g.colonies[&id].paid_work
+        ),
+        (food + 2, 0)
+    );
+    assert_eq!(g.colonies[&id].build_queue, [next]);
+    run(
+        &mut g,
+        PlayerCommand::SetBuildQueue {
+            colony_id: id,
+            queue: vec![BuildItem::Project("trade_goods".into())],
+        },
+    );
+    assert!(g.buy_quote(pack(), id).is_err());
+}
+
+#[test]
+fn tax_sale_command_charges_and_compulsory_ship_selection() {
+    let mut g = GameState::new_game(pack(), config("small", 2, 42)).unwrap();
+    let owner = g.player_empire;
+    let id = ColonyId(0);
+    let other = EmpireId(1);
+    let other_account = g.empire_summary(pack(), other).unwrap();
+    for (rate, tax) in [(0, 0), (10, 0), (20, 1), (30, 1), (40, 2), (50, 3)] {
+        run(&mut g, PlayerCommand::SetTax { percent: rate });
+        let y = g.colony_yields(pack(), id).unwrap();
+        assert_eq!((y.tax, y.production), (tax, 6 - tax));
+        assert_eq!(g.empire_summary(pack(), other).unwrap(), other_account);
+    }
+    run(&mut g, PlayerCommand::SetTax { percent: 0 });
+    for _ in 0..5 {
+        g.add_ship(FleetId(0), &pack().hulls["frigate"]).unwrap();
+    }
+    let s = g.empire_summary(pack(), owner).unwrap();
+    assert_eq!(
+        (s.command_used, s.command_capacity, s.command_cost),
+        (8, 6, 20)
+    );
+    let before = g.clone();
+    assert_eq!(
+        g.sale_quote(pack(), &g.colonies[&id], "star_base").unwrap(),
+        200
+    );
+    assert_eq!(g, before);
+    run(
+        &mut g,
+        PlayerCommand::Sell {
+            colony_id: id,
+            building: "star_base".into(),
+        },
+    );
+    let after = g.empire_summary(pack(), owner).unwrap();
+    assert_eq!(
+        (after.treasury, after.command_capacity, after.command_cost),
+        (250, 5, 30)
+    );
+    assert_eq!(after.net_income, s.net_income + 2 - 10);
+    rejected(
+        &mut g,
+        owner,
+        PlayerCommand::Sell {
+            colony_id: id,
+            building: "marine_barracks".into(),
+        },
+        CommandError::Order("This colony already sold a structure this turn"),
+    );
+    g.empires.get_mut(&owner).unwrap().treasury = 0;
+    let mut load = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+    let events = run(&mut g, PlayerCommand::EndTurn);
+    assert_eq!(run(&mut load, PlayerCommand::EndTurn), events);
+    assert_eq!(g, load);
+    assert!(events.iter().any(|e| matches!(
+        e,
+        TurnEvent::ColonyReport {
+            report: ColonyReport::Disposal { refund: 10, .. },
+            ..
+        }
+    )));
+    assert!(!g.ships.contains_key(&ShipId(1)));
+    assert!(g.ships.contains_key(&ShipId(0)));
+    assert!(g.empires[&owner].treasury >= 0);
+}
+
+#[test]
+fn policy_respects_tail_and_manual_takeover() {
+    let mut g = game();
+    let id = ColonyId(0);
+    let owner = g.player_empire;
+    g.empires
+        .get_mut(&owner)
+        .unwrap()
+        .known_techs
+        .insert("research_laboratory".into());
+    let lab = BuildItem::Building("research_lab".into());
+    let fleet = BuildItem::Project("freighter_fleet".into());
+    run(
+        &mut g,
+        PlayerCommand::SetBuildQueue {
+            colony_id: id,
+            queue: vec![lab, fleet.clone()],
+        },
+    );
+    run(
+        &mut g,
+        PlayerCommand::Policy {
+            colony_id: id,
+            auto_build: true,
+            repeat: false,
+        },
+    );
+    g.colonies.get_mut(&id).unwrap().production_stored = 110;
+    run(&mut g, PlayerCommand::EndTurn);
+    assert_eq!(g.colonies[&id].build_queue, std::slice::from_ref(&fleet));
+    let mut reload = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+    assert_eq!(
+        run(&mut g, PlayerCommand::EndTurn),
+        run(&mut reload, PlayerCommand::EndTurn)
+    );
+    assert_eq!(reload, g);
+    assert_eq!(g.empires[&owner].freight, 5);
+    assert_eq!(
+        g.colonies[&id].build_queue,
+        [BuildItem::Project("trade_goods".into())]
+    );
+    run(
+        &mut g,
+        PlayerCommand::Policy {
+            colony_id: id,
+            auto_build: false,
+            repeat: false,
+        },
+    );
+    run(
+        &mut g,
+        PlayerCommand::SetBuildQueue {
+            colony_id: id,
+            queue: vec![fleet],
+        },
+    );
+    for _ in 0..20 {
+        run(&mut g, PlayerCommand::EndTurn);
+    }
+    assert!(g.colonies[&id].build_queue.is_empty());
+    assert_eq!(g.empires[&owner].freight, 10);
+}
+
+#[test]
+fn indexed_products_have_the_reference_price_consumer_and_completion() {
+    let c = pack();
+    let baseline = game();
+    let owner = baseline.player_empire;
+    let home = ColonyId(0);
+    let mut checked = BTreeSet::new();
+    for line in include_str!("../tests/reference/products.txt")
+        .lines()
+        .skip(1)
+    {
+        let v: Vec<_> = line.split_whitespace().collect();
+        let key = v[5];
+        let b = &c.buildings[key];
+        assert!(checked.insert(b.original_product.unwrap()));
+        assert_eq!(
+            (b.original_product.unwrap(), b.cost, b.maintenance),
+            (
+                v[0].parse().unwrap(),
+                v[2].parse().unwrap(),
+                v[3].parse().unwrap()
+            )
+        );
+        assert_eq!(
+            b.requires_tech
+                .as_ref()
+                .map_or(0, |k| c.techs[k].application.unwrap()),
+            v[1].parse::<u16>().unwrap()
+        );
+        let mut g = baseline.clone();
+        let col = &g.colonies[&home];
+        let pid = col.planet_id;
+        let star = col.star_id;
+        let p = g.planets.get_mut(&pid).unwrap();
+        p.climate = if b.kind == BuildingKind::Terraform {
+            PlanetClimate::Desert
+        } else {
+            PlanetClimate::Terran
+        };
+        let item = match b.kind {
+            BuildingKind::Sentinel | BuildingKind::EmpireGrant => {
+                let col = &g.colonies[&home];
+                assert!(!g.offers(c, col).contains(&BuildItem::Building(key.into())));
+                if b.kind == BuildingKind::EmpireGrant {
+                    assert_eq!(v[4], "income_grant");
+                    let income = g.empire_summary(c, owner).unwrap().net_income;
+                    g.empires
+                        .get_mut(&owner)
+                        .unwrap()
+                        .known_techs
+                        .insert(b.requires_tech.clone().unwrap());
+                    assert_eq!(g.empire_summary(c, owner).unwrap().net_income, income + 4);
+                } else {
+                    assert_eq!(v[4], "sentinel");
+                }
+                continue;
+            }
+            BuildingKind::ColonyBase | BuildingKind::Artificial => {
+                let mut target = g.planets[&pid].clone();
+                let site = PlanetId(g.next_planet_id);
+                g.next_planet_id += 1;
+                target.id = site;
+                target.colony_id = None;
+                target.body = if b.kind == BuildingKind::Artificial {
+                    Body::GasGiant
+                } else {
+                    Body::Planet
+                };
+                target.orbit = 4;
+                g.planets.insert(site, target);
+                g.stars.get_mut(&star).unwrap().planets.push(site);
+                BuildItem::Site(key.into(), site)
+            }
+            _ => BuildItem::Building(key.into()),
+        };
+        g.colonies.get_mut(&home).unwrap().buildings.remove(key);
+        if let Some(t) = &b.requires_tech {
+            g.empires
+                .get_mut(&owner)
+                .unwrap()
+                .known_techs
+                .insert(t.clone());
+        }
+        assert!(g.offers(c, &g.colonies[&home]).contains(&item), "{key}");
+        let cost = g.project_cost(c, &g.colonies[&home], &item).unwrap();
+        g.colonies.get_mut(&home).unwrap().production_stored = cost;
+        run(
+            &mut g,
+            PlayerCommand::SetBuildQueue {
+                colony_id: home,
+                queue: vec![item.clone()],
+            },
+        );
+        run(&mut g, PlayerCommand::EndTurn);
+        let world = &g.planets[&pid];
+        match v[4] {
+            "installation" => assert!(g.colonies[&home].buildings.contains(key)),
+            "soil" => assert!(world.soil_enriched),
+            "gaia" => assert_eq!(world.climate, PlanetClimate::Gaia),
+            "terraform" => {
+                assert_eq!(world.climate, PlanetClimate::Arid);
+                assert_eq!(
+                    g.project_cost(c, &g.colonies[&home], &item).unwrap(),
+                    cost + 250
+                );
+            }
+            "settlement" | "create_orbit" => {
+                let BuildItem::Site(_, site) = item else {
+                    unreachable!()
+                };
+                assert_eq!(g.planets[&site].body, Body::Planet);
+                assert_eq!(g.planets[&site].colony_id.is_some(), v[4] == "settlement");
+            }
+            other => panic!("{other}"),
+        }
+        g.forecast(c, owner).unwrap();
+    }
+    assert_eq!(checked.len(), 49);
 }

@@ -5,17 +5,6 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# Application identities in the original, independent of Antares' configured costs.
-APPLICATIONS = {
-    "automated_factories": 22, "biospheres": 61, "hydroponic_farms": 87,
-    "research_laboratory": 155, "deuterium_fuel_cells": 51, "fusion_drives": 72, "pollution_processor": 142,
-}
-PRODUCTS = {
-    "automated_factory": 7, "biospheres": 15, "hydroponic_farm": 21,
-    "marine_barracks": 22, "research_lab": 35, "star_base": 40, "pollution_processor": 32,
-}
-
-
 def read(path):
     with path.open("rb") as source:
         return tomllib.load(source)
@@ -44,25 +33,18 @@ def main():
             errors.append(f"{rule}: Antares {actual!r}, reference {expected!r}")
 
     pack = read(args.pack / "buildings.toml")["buildings"]
-    compare("building coverage", {b["id"] for b in pack}, set(PRODUCTS))
-    for row in pack:
-        product = PRODUCTS.get(row["id"])
-        if product is None:
-            continue
-        compare(row["id"], (row["original_product"], row["cost"], row["maintenance"]),
-                (product, buildings.cost[product], buildings.maintenance[product]))
-        if tech := row.get("requires_tech"):
-            compare(f"{row['id']} unlock", APPLICATIONS.get(tech), buildings.application[product])
-
     techs = read(args.pack / "techs.toml")["techs"]
-    compare("research coverage", {t["id"] for t in techs}, set(APPLICATIONS))
+    by_key = {t["id"]: t["application"] for t in techs}
+    compare("indexed product coverage", sorted(b["original_product"] for b in pack), list(range(49)))
+    for row in pack:
+        idx = row["original_product"]
+        compare(row["id"], (row["cost"], row["maintenance"], by_key.get(row.get("requires_tech"), 0)),
+                (buildings.cost[idx], buildings.maintenance[idx], buildings.application[idx]))
     for tech in techs:
-        application = APPLICATIONS.get(tech["id"])
-        if application is None:
-            continue
-        fields = [i for i, apps in enumerate(research.applications) if application in apps]
-        compare(f"{tech['id']} field cost", [tech["cost"]], [research.costs[i] for i in fields])
-
+        idx = tech["application"]
+        fields = [i for i, apps in enumerate(research.applications) if idx in apps]
+        if fields:
+            compare(tech["id"], tech["cost"], max(1, research.costs[fields[0]]))
     fixture = read(ROOT / "crates/antares-sim/tests/reference/m1.toml")
     for key, actual in fixture.items():
         compare(key, actual, list(getattr(production, key)))

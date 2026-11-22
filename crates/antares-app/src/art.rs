@@ -165,7 +165,7 @@ impl Art {
     pub fn project(&self, content: &ContentRegistry, item: &BuildItem) -> Option<&TextureHandle> {
         match item {
             BuildItem::Project(_) => None,
-            BuildItem::Building(id) => self
+            BuildItem::Building(id) | BuildItem::Site(id, _) => self
                 .structures
                 .get(&content.buildings().get(id)?.original_product?),
             BuildItem::Ship(id) => Some(self.ship(content.hulls().get(id)?)),

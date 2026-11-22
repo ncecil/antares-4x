@@ -1,14 +1,76 @@
 [[buildings]]
-id = "marine_barracks"
-original_product = 22
-name = "Marine Barracks"
+id = "no_building"
+original_product = 0
+kind = "Sentinel"
+name = "No Building"
+cost = 0
+maintenance = 0
+effects = {  }
+
+[[buildings]]
+id = "alien_control_center"
+original_product = 1
+kind = "Installation"
+name = "Alien Control Center"
 cost = 60
 maintenance = 1
-effects = { morale_bonus = 0 }
+requires_tech = "alien_management_center"
+effects = {  }
+
+[[buildings]]
+id = "armor_barracks"
+original_product = 2
+kind = "Installation"
+name = "Armor Barracks"
+cost = 150
+maintenance = 2
+requires_tech = "armor_barracks"
+effects = {  }
+
+[[buildings]]
+id = "artemis_system_net"
+original_product = 3
+kind = "Installation"
+name = "Artemis System Net"
+cost = 1000
+maintenance = 5
+requires_tech = "artemis_system_net"
+effects = {  }
+
+[[buildings]]
+id = "astro_university"
+original_product = 4
+kind = "Installation"
+name = "Astro University"
+cost = 200
+maintenance = 4
+requires_tech = "astro_university"
+effects = { per_farmer_food = 1, per_worker_production = 1, per_scientist_research = 1 }
+
+[[buildings]]
+id = "atmosphere_renewer"
+original_product = 5
+kind = "Installation"
+name = "Atmosphere Renewer"
+cost = 150
+maintenance = 3
+requires_tech = "atmospheric_renewer"
+effects = {  }
+
+[[buildings]]
+id = "autolab"
+original_product = 6
+kind = "Installation"
+name = "Autolab"
+cost = 200
+maintenance = 3
+requires_tech = "autolab"
+effects = { flat_research = 30 }
 
 [[buildings]]
 id = "automated_factory"
 original_product = 7
+kind = "Installation"
 name = "Automated Factory"
 cost = 60
 maintenance = 1
@@ -16,26 +78,81 @@ requires_tech = "automated_factories"
 effects = { flat_production = 5, per_worker_production = 1 }
 
 [[buildings]]
-id = "research_lab"
-original_product = 35
-name = "Research Lab"
-cost = 60
-maintenance = 1
-requires_tech = "research_laboratory"
-effects = { flat_research = 5, per_scientist_research = 1 }
+id = "battlestation"
+original_product = 8
+kind = "Installation"
+name = "Battlestation"
+cost = 1000
+maintenance = 3
+requires_tech = "battlestation"
+replaces = ["star_base"]
+effects = { command_points = 2 }
 
 [[buildings]]
-id = "hydroponic_farm"
-original_product = 21
-name = "Hydroponic Farm"
-cost = 60
+id = "capitol"
+original_product = 9
+kind = "Installation"
+name = "Capitol"
+cost = 200
+maintenance = 0
+requires_tech = "capitol"
+effects = {  }
+
+[[buildings]]
+id = "cloning_center"
+original_product = 10
+kind = "Installation"
+name = "Cloning Center"
+cost = 100
 maintenance = 2
-requires_tech = "hydroponic_farms"
-effects = { flat_food = 2 }
+requires_tech = "cloning_center"
+effects = {  }
+
+[[buildings]]
+id = "colony_base"
+original_product = 11
+kind = "ColonyBase"
+name = "Colony Base"
+cost = 200
+maintenance = 0
+requires_tech = "colony_base"
+effects = {  }
+
+[[buildings]]
+id = "deep_core_mine"
+original_product = 12
+kind = "Installation"
+name = "Deep Core Mine"
+cost = 250
+maintenance = 3
+requires_tech = "deep_core_mining"
+effects = { flat_production = 15, per_worker_production = 3 }
+
+[[buildings]]
+id = "core_waste_dump"
+original_product = 13
+kind = "Installation"
+name = "Core Waste Dump"
+cost = 200
+maintenance = 8
+requires_tech = "core_waste_dumps"
+replaces = ["pollution_processor", "atmosphere_renewer"]
+effects = {  }
+
+[[buildings]]
+id = "dimensional_portal"
+original_product = 14
+kind = "Installation"
+name = "Dimensional Portal"
+cost = 500
+maintenance = 2
+requires_tech = "dimensional_portal"
+effects = {  }
 
 [[buildings]]
 id = "biospheres"
 original_product = 15
+kind = "Installation"
 name = "Biospheres"
 cost = 60
 maintenance = 1
@@ -43,18 +160,334 @@ requires_tech = "biospheres"
 effects = { max_population_bonus = 2 }
 
 [[buildings]]
-id = "star_base"
-original_product = 40
-name = "Star Base"
-cost = 400
+id = "food_replicators"
+original_product = 16
+kind = "Installation"
+name = "Food Replicators"
+cost = 200
+maintenance = 10
+requires_tech = "food_replicators"
+effects = {  }
+
+[[buildings]]
+id = "gaia_transformation"
+original_product = 17
+kind = "Gaia"
+name = "Gaia Transformation"
+cost = 500
+maintenance = 0
+requires_tech = "gaia_transformation"
+effects = {  }
+
+[[buildings]]
+id = "currency_exchange"
+original_product = 18
+kind = "EmpireGrant"
+name = "Currency Exchange"
+cost = 250
+maintenance = 3
+requires_tech = "galactic_currency_exchange"
+effects = {  }
+
+[[buildings]]
+id = "galactic_cybernet"
+original_product = 19
+kind = "Installation"
+name = "Galactic Cybernet"
+cost = 250
+maintenance = 3
+requires_tech = "galactic_cybernet"
+effects = { flat_research = 15, per_scientist_research = 3 }
+
+[[buildings]]
+id = "holo_simulator"
+original_product = 20
+kind = "Installation"
+name = "Holo Simulator"
+cost = 120
+maintenance = 1
+requires_tech = "holo_simulator"
+effects = { morale_bonus = 20 }
+
+[[buildings]]
+id = "hydroponic_farm"
+original_product = 21
+kind = "Installation"
+name = "Hydroponic Farm"
+cost = 60
 maintenance = 2
-effects = { command_points = 5 }
+requires_tech = "hydroponic_farms"
+effects = { flat_food = 2 }
+
+[[buildings]]
+id = "marine_barracks"
+original_product = 22
+kind = "Installation"
+name = "Marine Barracks"
+cost = 60
+maintenance = 1
+requires_tech = "marine_barracks"
+effects = {  }
+
+[[buildings]]
+id = "barrier_shield"
+original_product = 23
+kind = "Installation"
+name = "Barrier Shield"
+cost = 500
+maintenance = 5
+requires_tech = "planetary_barrier_shield"
+replaces = ["flux_shield", "radiation_shield"]
+effects = {  }
+
+[[buildings]]
+id = "flux_shield"
+original_product = 24
+kind = "Installation"
+name = "Flux Shield"
+cost = 200
+maintenance = 3
+requires_tech = "planetary_flux_shield"
+replaces = ["radiation_shield"]
+effects = {  }
+
+[[buildings]]
+id = "gravity_generator"
+original_product = 25
+kind = "Installation"
+name = "Gravity Generator"
+cost = 120
+maintenance = 2
+requires_tech = "planetary_gravity_generator"
+effects = {  }
+
+[[buildings]]
+id = "missile_base"
+original_product = 26
+kind = "Installation"
+name = "Missile Base"
+cost = 120
+maintenance = 2
+requires_tech = "planetary_missile_base"
+effects = {  }
+
+[[buildings]]
+id = "ground_batteries"
+original_product = 27
+kind = "Installation"
+name = "Ground Batteries"
+cost = 200
+maintenance = 2
+requires_tech = "ground_batteries"
+effects = {  }
+
+[[buildings]]
+id = "radiation_shield"
+original_product = 28
+kind = "Installation"
+name = "Radiation Shield"
+cost = 80
+maintenance = 1
+requires_tech = "planetary_radiation_shield"
+effects = {  }
+
+[[buildings]]
+id = "stock_exchange"
+original_product = 29
+kind = "Installation"
+name = "Stock Exchange"
+cost = 150
+maintenance = 2
+requires_tech = "planetary_stock_exchange"
+effects = {  }
+
+[[buildings]]
+id = "supercomputer"
+original_product = 30
+kind = "Installation"
+name = "Supercomputer"
+cost = 150
+maintenance = 2
+requires_tech = "planetary_supercomputer"
+effects = { flat_research = 10, per_scientist_research = 2 }
+
+[[buildings]]
+id = "pleasure_dome"
+original_product = 31
+kind = "Installation"
+name = "Pleasure Dome"
+cost = 250
+maintenance = 3
+requires_tech = "pleasure_dome"
+effects = { morale_bonus = 30 }
 
 [[buildings]]
 id = "pollution_processor"
 original_product = 32
+kind = "Installation"
 name = "Pollution Processor"
 cost = 80
 maintenance = 1
 requires_tech = "pollution_processor"
-effects = { }
+effects = {  }
+
+[[buildings]]
+id = "recyclotron"
+original_product = 33
+kind = "Installation"
+name = "Recyclotron"
+cost = 200
+maintenance = 3
+requires_tech = "recyclotron"
+effects = {  }
+
+[[buildings]]
+id = "robotic_factory"
+original_product = 34
+kind = "Installation"
+name = "Robotic Factory"
+cost = 200
+maintenance = 3
+requires_tech = "robotic_factory"
+effects = {  }
+
+[[buildings]]
+id = "research_lab"
+original_product = 35
+kind = "Installation"
+name = "Research Lab"
+cost = 60
+maintenance = 1
+requires_tech = "research_laboratory"
+effects = { flat_research = 5, per_scientist_research = 1 }
+
+[[buildings]]
+id = "robo_miner_plant"
+original_product = 36
+kind = "Installation"
+name = "Robo Miner Plant"
+cost = 150
+maintenance = 2
+requires_tech = "robo_miners"
+effects = { flat_production = 10, per_worker_production = 2 }
+
+[[buildings]]
+id = "soil_enrichment"
+original_product = 37
+kind = "Soil"
+name = "Soil Enrichment"
+cost = 120
+maintenance = 0
+requires_tech = "soil_enrichment"
+effects = {  }
+
+[[buildings]]
+id = "space_academy"
+original_product = 38
+kind = "Installation"
+name = "Space Academy"
+cost = 100
+maintenance = 2
+requires_tech = "space_academy"
+effects = {  }
+
+[[buildings]]
+id = "spaceport"
+original_product = 39
+kind = "Installation"
+name = "Spaceport"
+cost = 80
+maintenance = 1
+requires_tech = "spaceport"
+effects = {  }
+
+[[buildings]]
+id = "star_base"
+original_product = 40
+kind = "Installation"
+name = "Star Base"
+cost = 400
+maintenance = 2
+requires_tech = "star_base"
+effects = { command_points = 1 }
+
+[[buildings]]
+id = "star_fortress"
+original_product = 41
+kind = "Installation"
+name = "Star Fortress"
+cost = 2500
+maintenance = 4
+requires_tech = "star_fortress"
+replaces = ["battlestation", "star_base"]
+effects = { command_points = 3 }
+
+[[buildings]]
+id = "stellar_converter"
+original_product = 42
+kind = "Installation"
+name = "Stellar Converter"
+cost = 1000
+maintenance = 6
+requires_tech = "stellar_converter"
+effects = {  }
+
+[[buildings]]
+id = "subterranean_farms"
+original_product = 43
+kind = "Installation"
+name = "Subterranean Farms"
+cost = 150
+maintenance = 4
+requires_tech = "subterranean_farms"
+effects = { flat_food = 4 }
+
+[[buildings]]
+id = "terraforming"
+original_product = 44
+kind = "Terraform"
+name = "Terraforming"
+cost = 250
+maintenance = 0
+requires_tech = "terraforming"
+effects = {  }
+
+[[buildings]]
+id = "warp_interdictor"
+original_product = 45
+kind = "Installation"
+name = "Warp Interdictor"
+cost = 300
+maintenance = 3
+requires_tech = "warp_interdictor"
+effects = {  }
+
+[[buildings]]
+id = "weather_controller"
+original_product = 46
+kind = "Installation"
+name = "Weather Controller"
+cost = 200
+maintenance = 3
+requires_tech = "weather_control_system"
+effects = { per_farmer_food = 2 }
+
+[[buildings]]
+id = "fighter_garrison"
+original_product = 47
+kind = "Installation"
+name = "Fighter Garrison"
+cost = 150
+maintenance = 2
+requires_tech = "fighter_garrison"
+effects = {  }
+
+[[buildings]]
+id = "artificial_planet"
+original_product = 48
+kind = "Artificial"
+name = "Artificial Planet"
+cost = 800
+maintenance = 0
+requires_tech = "planet_construction"
+effects = {  }

@@ -28,7 +28,7 @@ star_names = [
   "Xamidimura", "Zaurak", "Zosma", "Zubenelgenubi", "Zubeneschamali",
 ]
 
-starting_buildings = ["marine_barracks", "star_base"]
+starting_buildings = ["marine_barracks", "star_base", "capitol"]
 starting_fleets = [["scout", "scout"], ["colony_ship"]]
 
 [[sizes]]

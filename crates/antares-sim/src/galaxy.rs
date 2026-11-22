@@ -147,6 +147,7 @@ impl GameState {
                         body,
                         special: Special::None,
                         soil_enriched: false,
+                        terraform_count: 0,
                         variant: rng.index(3) as u8,
                         colony_id: None,
                     },
@@ -305,7 +306,15 @@ impl GameState {
                     treasury: race.starting_treasury,
                     freight: 0,
                     tax_percent: 0,
-                    known_techs: BTreeSet::new(),
+                    known_techs: content
+                        .buildings
+                        .values()
+                        .filter(|b| {
+                            content.starting_buildings.contains(&b.id)
+                                || b.kind == BuildingKind::ColonyBase
+                        })
+                        .filter_map(|b| b.requires_tech.clone())
+                        .collect(),
                     active_research: None,
                     research_progress: 0,
                     explored_stars: BTreeSet::from([home]),
@@ -417,6 +426,9 @@ impl GameState {
                 residents,
                 growth: BTreeMap::new(),
                 paid_work: 0,
+                repeat: false,
+                auto_build: false,
+                last_sale: None,
                 blockaded: false,
                 outpost: false,
                 buildings: BTreeSet::new(),

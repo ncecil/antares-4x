@@ -141,6 +141,7 @@ impl GameState {
                 .get(key)
                 .ok_or_else(|| missing("building", key))?;
             maintenance += i64::from(b.maintenance);
+            bonus[0] += i64::from(b.effects.per_farmer_food);
             flat[0] += i64::from(b.effects.flat_food);
             flat[1] += i64::from(b.effects.flat_production);
             flat[2] += i64::from(b.effects.flat_research);
@@ -166,6 +167,10 @@ impl GameState {
         if ordinary.len() > 1 && !installed("alien_control_center") {
             morale -= 20;
         }
+        morale += 20 * i32::from(known("virtual_reality_network"))
+            + 10 * i32::from(
+                known("psionics") && matches!(gov, Government::Dictatorship | Government::Feudal),
+            );
         if gov == Government::Unification {
             morale = 0;
         }
@@ -224,7 +229,8 @@ impl GameState {
                             .food_per_farmer()
                             .max(1)
                             + i32::from(p.soil_enriched),
-                    ) + race.map_or(0, |r| i64::from(r.food_bonus))
+                    ) + bonus[0]
+                        + race.map_or(0, |r| i64::from(r.food_bonus))
                         + if native {
                             2
                         } else if android {
@@ -235,6 +241,7 @@ impl GameState {
                 }
                 Job::Worker => {
                     i64::from(p.richness.production_per_worker())
+                        + i64::from(known("microlite_construction"))
                         + bonus[1]
                         + race.map_or(0, |r| i64::from(r.production_bonus))
                         + 3 * i64::from(android)
@@ -258,6 +265,13 @@ impl GameState {
                 }
             };
             let government = match (gov, job) {
+                (Government::Unification, Job::Farmer | Job::Worker)
+                    if known("galactic_unification") =>
+                {
+                    100
+                }
+                (Government::Democracy, Job::Scientist) if known("federation") => 75,
+                (Government::Feudal, Job::Scientist) if known("confederation") => -25,
                 (Government::Unification, Job::Farmer | Job::Worker)
                 | (Government::Democracy, Job::Scientist) => 50,
                 (Government::Feudal, Job::Scientist) => -50,
@@ -337,7 +351,7 @@ impl GameState {
         let front = c
             .build_queue
             .first()
-            .map(|item| item.definition(content))
+            .map(|item| self.project_cost(content, c, item))
             .transpose()?;
         let value = crate::economy::amount;
         Ok(ColonyYields {
@@ -364,8 +378,8 @@ impl GameState {
             food_half: food_categories,
             industry_half: industry_categories,
             turns_to_build_front: front
-                .filter(|(cost, _)| *cost > 0)
-                .and_then(|(cost, _)| {
+                .filter(|cost| *cost > 0)
+                .and_then(|cost| {
                     construction_turns(
                         [cost],
                         c.production_stored.saturating_add(c.paid_work),

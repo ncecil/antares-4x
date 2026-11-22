@@ -188,6 +188,8 @@ pub struct Planet {
     pub special: Special,
     #[serde(default)]
     pub soil_enriched: bool,
+    #[serde(default)]
+    pub terraform_count: u32,
     pub colony_id: Option<ColonyId>,
 }
 impl Planet {
@@ -226,6 +228,7 @@ impl PlanetClimate {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BuildItem {
+    Site(String, PlanetId),
     Project(String),
     Building(String),
     Ship(String),
@@ -265,6 +268,12 @@ pub struct Colony {
     pub residents: Vec<Resident>,
     pub growth: BTreeMap<String, i32>,
     pub paid_work: i32,
+    #[serde(default)]
+    pub auto_build: bool,
+    #[serde(default)]
+    pub repeat: bool,
+    #[serde(default)]
+    pub last_sale: Option<u32>,
     pub blockaded: bool,
     #[serde(default)]
     pub outpost: bool,

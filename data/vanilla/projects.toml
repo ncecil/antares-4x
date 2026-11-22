@@ -10,3 +10,30 @@ id = "housing"
 name = "Housing"
 kind = "Housing"
 cost = 0
+
+[[projects]]
+id = "trade_goods"
+name = "Trade Goods"
+kind = "TradeGoods"
+cost = 0
+
+[[projects]]
+id = "android_farmer"
+name = "Android Farmer"
+kind = { Android = "Farmer" }
+cost = 50
+requires_tech = "android_farmers"
+
+[[projects]]
+id = "android_worker"
+name = "Android Worker"
+kind = { Android = "Worker" }
+cost = 50
+requires_tech = "android_workers"
+
+[[projects]]
+id = "android_scientist"
+name = "Android Scientist"
+kind = { Android = "Scientist" }
+cost = 50
+requires_tech = "android_scientists"

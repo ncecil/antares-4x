@@ -107,6 +107,8 @@ impl GameState {
         }
         for e in self.empires.values() {
             if e.is_human != (e.id == self.player_empire)
+                || e.tax_percent > 50
+                || !e.tax_percent.is_multiple_of(10)
                 || e.research_progress < 0
                 || !e
                     .explored_stars
@@ -177,6 +179,8 @@ impl GameState {
                         }
                 })
                 || c.growth.values().any(|v| !(0..1000).contains(v))
+                || c.last_sale.is_some_and(|turn| turn > self.turn)
+                || c.paid_work > 0 && c.build_queue.is_empty()
                 || c.paid_work < 0
                 || c.production_stored < 0
             {

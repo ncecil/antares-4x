@@ -4,6 +4,8 @@ use eframe::egui::*;
 
 pub struct Construction {
     pub colony: ColonyId,
+    auto_build: bool,
+    repeat: bool,
     queue: Vec<BuildItem>,
     selected: Option<BuildItem>,
     row: Option<usize>,
@@ -12,6 +14,8 @@ impl Construction {
     pub fn new(colony: &Colony) -> Self {
         Self {
             colony: colony.id,
+            auto_build: colony.auto_build,
+            repeat: colony.repeat,
             selected: colony.build_queue.first().cloned(),
             queue: colony.build_queue.clone(),
             row: (!colony.build_queue.is_empty()).then_some(0),
@@ -37,26 +41,13 @@ impl Construction {
         ui.painter()
             .rect_filled(p.rect, 0., Color32::from_rgba_unmultiplied(12, 14, 31, 227));
         picture(ui, &a.panels[&PanelArt::Construction], p.rect);
-        let known = &g.empires()[&colony.owner].known_techs;
-        let unlocked = |tech: &Option<String>| tech.as_ref().is_none_or(|id| known.contains(id));
-        let buildings = c
-            .buildings()
-            .values()
-            .filter(|b| unlocked(&b.requires_tech) && !colony.buildings.contains(&b.id))
-            .map(|b| BuildItem::Building(b.id.clone()))
-            .chain(
-                c.projects()
-                    .values()
-                    .map(|p| BuildItem::Project(p.id.clone())),
-            );
-        let ships = c
-            .hulls()
-            .values()
-            .filter(|h| unlocked(&h.requires_tech))
-            .map(|h| BuildItem::Ship(h.id.clone()));
+        let (ships, buildings): (Vec<_>, Vec<_>) = g
+            .offers(c, colony)
+            .into_iter()
+            .partition(|item| matches!(item, BuildItem::Ship(_)));
         for (x, width, height, title, list) in [
-            (7., 178., 447., "Buildings", buildings.collect::<Vec<_>>()),
-            (480., 150., 283., "Ships", ships.collect()),
+            (7., 178., 447., "Buildings", buildings),
+            (480., 150., 283., "Ships", ships),
         ] {
             p.text(ui, p.area(x, 6., width, 22.), title, 15., AMBER);
             let area = p.area(x, 32., width, height - 28.);
@@ -66,7 +57,12 @@ impl Construction {
                         ui.weak("No available projects");
                     }
                     for item in list {
-                        let name = details(c, &item).0;
+                        let name = match &item {
+                            BuildItem::Site(_, site) => {
+                                format!("{} · orbit {}", item.label(c), g.planets()[site].orbit + 1)
+                            }
+                            _ => item.label(c).to_owned(),
+                        };
                         if ui
                             .selectable_label(
                                 self.selected.as_ref() == Some(&item),
@@ -93,7 +89,8 @@ impl Construction {
         };
         let production = yields.production;
         if let Some(item) = self.selected.clone() {
-            let (name, cost) = details(c, &item);
+            let name = item.label(c);
+            let cost = g.project_cost(c, colony, &item).unwrap_or(0);
             if let Some(tex) = a.project(c, &item) {
                 fitted(ui, tex, p.area(206., 13., 78., 81.));
             }
@@ -107,23 +104,23 @@ impl Construction {
             );
             let queued_row = self.row.or_else(|| match &item {
                 BuildItem::Building(_) => self.queue.iter().position(|entry| entry == &item),
-                BuildItem::Ship(_) | BuildItem::Project(_) => None,
+                _ => None,
             });
             let before = queued_row.unwrap_or(self.queue.len());
             let costs_ahead = self
                 .queue
                 .iter()
                 .take(before)
-                .map(|item| details(c, item).1);
+                .map(|item| g.project_cost(c, colony, item).unwrap_or(0));
             let cost_ahead: i64 = costs_ahead.clone().map(i64::from).sum();
-            let credited =
-                (i64::from(colony.production_stored) - cost_ahead).clamp(0, i64::from(cost));
+            let credited = (i64::from(colony.production_stored + colony.paid_work) - cost_ahead)
+                .clamp(0, i64::from(cost));
             let eta = if cost == 0 {
                 "Ongoing".into()
             } else {
                 match construction_turns(
                     costs_ahead.chain([cost]),
-                    colony.production_stored,
+                    colony.production_stored + colony.paid_work,
                     production,
                 ) {
                     Some(1) => "1 turn".into(),
@@ -141,9 +138,12 @@ impl Construction {
             );
             let info = match &item {
                 BuildItem::Project(id) => match c.projects()[id].kind {
+                    ProjectKind::Android(job) => format!("Fixed {job:?} · 1 PP upkeep"),
+                    ProjectKind::TradeGoods => "Industry earns treasury income".into(),
                     ProjectKind::Freight => format!("Adds {} freighters", c.projects()[id].units),
                     ProjectKind::Housing => "Industry accelerates population growth".into(),
                 },
+                BuildItem::Site(_, site) => format!("Target orbit {}", g.planets()[site].orbit + 1),
                 BuildItem::Building(id) => c
                     .buildings()
                     .get(id)
@@ -171,6 +171,15 @@ impl Construction {
                 12.,
                 MUTED,
             );
+            if let Ok((_, Some(key))) = item.definition(c) {
+                p.text(
+                    ui,
+                    p.area(202., 193., 261., 18.),
+                    format!("Requires {}", c.techs()[key].name),
+                    10.,
+                    MUTED,
+                );
+            }
             let duplicate = matches!(&item, BuildItem::Building(_)) && self.queue.contains(&item);
             if !duplicate
                 && ui
@@ -237,11 +246,21 @@ impl Construction {
             1.,
             Color32::from_black_alpha(170),
         );
+        ui.put(
+            p.area(490., 350., 130., 26.),
+            Checkbox::new(&mut self.auto_build, "Auto Build"),
+        );
+        ui.put(
+            p.area(490., 381., 130., 26.),
+            Checkbox::new(&mut self.repeat, "Repeat"),
+        );
         if plate(ui, p.area(491., 443., 65., 25.), "cancel", "Cancel").clicked() {
             return true;
         }
         if plate(ui, p.area(560., 443., 65., 25.), "ok", "Confirm build list").clicked() {
-            *command = Some(PlayerCommand::SetBuildQueue {
+            *command = Some(PlayerCommand::ConfigureQueue {
+                auto_build: self.auto_build,
+                repeat: self.repeat,
                 colony_id: colony.id,
                 queue: self.queue.clone(),
             });

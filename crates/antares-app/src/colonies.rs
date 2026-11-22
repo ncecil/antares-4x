@@ -30,6 +30,7 @@ pub enum Action {
     Back,
     Surface(ColonyId),
     Queue(ColonyId),
+    Accounts(ColonyId),
 }
 impl Colonies {
     pub fn focus_food(&mut self) {
@@ -247,6 +248,10 @@ impl Colonies {
                                     if ui.button(format!("Queue · {head}{eta}")).clicked() {
                                         self.selected = Some(id);
                                         action = Some(Action::Queue(id));
+                                    }
+                                    if ui.button("Buy / sell…").clicked() {
+                                        self.selected = Some(id);
+                                        action = Some(Action::Accounts(id));
                                     }
                                     if self.person.is_some_and(|(source, _)| source != id)
                                         && ui.button("Send selected resident here…").clicked()

@@ -5,6 +5,23 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerCommand {
+    Buy {
+        colony_id: ColonyId,
+        head: BuildItem,
+        price: i32,
+    },
+    Sell {
+        colony_id: ColonyId,
+        building: String,
+    },
+    SetTax {
+        percent: u8,
+    },
+    Policy {
+        colony_id: ColonyId,
+        auto_build: bool,
+        repeat: bool,
+    },
     Transfer {
         source: ColonyId,
         resident: ResidentId,
@@ -32,6 +49,12 @@ pub enum PlayerCommand {
         farmers: u32,
         workers: u32,
         scientists: u32,
+    },
+    ConfigureQueue {
+        colony_id: ColonyId,
+        queue: Vec<BuildItem>,
+        auto_build: bool,
+        repeat: bool,
     },
     SetBuildQueue {
         colony_id: ColonyId,
@@ -94,9 +117,13 @@ pub enum ColonyReport {
     TransitLoss(ResidentId),
     Freight(u32),
     HousingEnded,
+    Construction(String),
+    Disposal { asset: String, refund: i32 },
 }
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum CommandError {
+    #[error("{0}")]
+    Order(&'static str),
     #[error("unknown empire {0:?}")]
     UnknownEmpire(EmpireId),
     #[error("unknown fleet {0:?}")]
@@ -167,7 +194,7 @@ pub(crate) fn missing(kind: &'static str, id: &str) -> CommandError {
 }
 
 impl BuildItem {
-    pub(crate) fn definition<'a>(
+    pub fn definition<'a>(
         &self,
         content: &'a ContentRegistry,
     ) -> Result<(i32, Option<&'a str>), CommandError> {
@@ -175,9 +202,9 @@ impl BuildItem {
             BuildItem::Project(id) => content
                 .projects
                 .get(id)
-                .map(|p| (p.cost, None))
+                .map(|p| (p.cost, p.requires_tech.as_deref()))
                 .ok_or_else(|| missing("project", id)),
-            BuildItem::Building(id) => content
+            BuildItem::Building(id) | BuildItem::Site(id, _) => content
                 .buildings
                 .get(id)
                 .map(|b| (b.cost, b.requires_tech.as_deref()))
@@ -204,6 +231,56 @@ impl GameState {
             .ok_or(CommandError::UnknownEmpire(empire))?;
         let mut events = vec![];
         match cmd {
+            PlayerCommand::SetTax { percent } => {
+                if percent > 50 || !percent.is_multiple_of(10) {
+                    return Err(CommandError::Order(
+                        "Choose a tax from 0 to 50% in 10% steps",
+                    ));
+                }
+                self.empires.get_mut(&empire).unwrap().tax_percent = percent;
+            }
+            PlayerCommand::Policy {
+                colony_id,
+                auto_build,
+                repeat,
+            } => {
+                self.owned_colony(empire, colony_id)?;
+                let c = self.colonies.get_mut(&colony_id).unwrap();
+                c.auto_build = auto_build;
+                c.repeat = repeat;
+            }
+            PlayerCommand::Buy {
+                colony_id,
+                head,
+                price,
+            } => {
+                let colony = self.owned_colony(empire, colony_id)?;
+                let quote = self.buy_quote(content, colony_id)?;
+                if quote.0 != head || quote.1 != price {
+                    return Err(CommandError::Order("The quote changed"));
+                }
+                if actor.treasury < price {
+                    return Err(CommandError::Order("Insufficient treasury"));
+                }
+                let work = self.project_cost(content, colony, &head)? - colony.production_stored;
+                self.empires.get_mut(&empire).unwrap().treasury -= price;
+                self.colonies.get_mut(&colony_id).unwrap().paid_work = work;
+            }
+            PlayerCommand::Sell {
+                colony_id,
+                building,
+            } => {
+                let colony = self.owned_colony(empire, colony_id)?;
+                let refund = self.sale_quote(content, colony, &building)?;
+                let cash = actor
+                    .treasury
+                    .checked_add(refund)
+                    .ok_or(CommandError::LimitReached)?;
+                self.empires.get_mut(&empire).unwrap().treasury = cash;
+                let col = self.colonies.get_mut(&colony_id).unwrap();
+                col.buildings.remove(&building);
+                col.last_sale = Some(self.turn);
+            }
             PlayerCommand::Transfer {
                 source,
                 resident,
@@ -367,16 +444,33 @@ impl GameState {
                 }
                 self.colonies.get_mut(&colony_id).unwrap().residents = residents;
             }
+            PlayerCommand::ConfigureQueue {
+                colony_id,
+                queue,
+                auto_build,
+                repeat,
+            } => {
+                self.apply_command(
+                    content,
+                    empire,
+                    PlayerCommand::SetBuildQueue { colony_id, queue },
+                )?;
+                let col = self.colonies.get_mut(&colony_id).unwrap();
+                col.auto_build = auto_build;
+                col.repeat = repeat;
+            }
             PlayerCommand::SetBuildQueue { colony_id, queue } => {
                 let colony = self.owned_colony(empire, colony_id)?;
+                if colony.paid_work > 0 && queue.first() != colony.build_queue.first() {
+                    return Err(CommandError::Order(
+                        "The paid project must stay at the head",
+                    ));
+                }
+                let mut sites = BTreeSet::new();
                 let mut buildings: BTreeSet<_> = colony.buildings.iter().collect();
                 for item in &queue {
-                    let (_, requires) = item.definition(content)?;
-                    if let Some(tech) = requires
-                        && !actor.known_techs.contains(tech)
-                    {
-                        return Err(CommandError::MissingTech(tech.into()));
-                    }
+                    self.check_product(content, colony, item)?;
+                    if let BuildItem::Site(_,site)=item && (!sites.insert(site) || self.colonies.values().any(|other|other.id!=colony_id && other.build_queue.iter().any(|order|matches!(order,BuildItem::Site(_,target) if target==site)))){return Err(CommandError::Order("A project already reserves this orbit"));}
                     if let BuildItem::Building(id) = item
                         && !buildings.insert(id)
                     {

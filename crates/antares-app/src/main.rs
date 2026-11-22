@@ -1,5 +1,6 @@
 //! Interactive widescreen desktop client for Antares.
 
+mod accounts;
 mod art;
 mod campaign;
 mod colonies;

@@ -37,6 +37,9 @@ impl ColonyYields {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct EmpireSummary {
+    pub command_used: i32,
+    pub command_capacity: i32,
+    pub command_cost: i32,
     pub freight_reserved: u32,
     pub freight_used: u32,
     pub freight_free: u32,
@@ -111,10 +114,8 @@ struct Income {
 }
 
 impl Income {
-    fn add(&mut self, colony: &Colony, yields: &ColonyYields) -> Result<(), CommandError> {
-        self.tax = amount(
-            i64::from(self.tax) + i64::from(colony.population()) - i64::from(yields.maintenance),
-        )?;
+    fn add(&mut self, income: i32, yields: &ColonyYields) -> Result<(), CommandError> {
+        self.tax = amount(i64::from(self.tax) + i64::from(income) - i64::from(yields.maintenance))?;
         self.food = sum(self.food, yields.food_net)?;
         self.research = sum(self.research, yields.research)?;
         Ok(())
@@ -134,9 +135,27 @@ impl GameState {
         let mut income = Income::default();
         let forecast = self.forecast(content, id)?;
         for (id, y) in &forecast.colonies {
-            income.add(&self.colonies[id], y)?;
+            income.add(self.colony_income(content, &self.colonies[id], y)?, y)?;
         }
-        income.tax = sum(income.tax, -forecast.upkeep)?;
+        let (command_capacity, command_used) = self.command_account(content, id)?;
+        let command_cost = amount(10 * i64::from((command_used - command_capacity).max(0)))?;
+        let food_sale: i64 = forecast
+            .colonies
+            .iter()
+            .filter(|(id, _)| !self.colonies[id].blockaded)
+            .map(|(_, y)| i64::from(y.local_net))
+            .sum();
+        let food_sale = food_sale.max(0)
+            / if content.races[&empire.race_id].fantastic_traders {
+                1
+            } else {
+                2
+            };
+        income.tax = amount(
+            i64::from(income.tax) + food_sale
+                - i64::from(forecast.upkeep)
+                - i64::from(command_cost),
+        )?;
         let mut range = 0.0f32;
         for fleet in self.fleets.values().filter(|f| f.owner == id) {
             range = range.max(self.fleet_stats(content, fleet)?.1);
@@ -149,6 +168,9 @@ impl GameState {
             None => None,
         };
         Ok(EmpireSummary {
+            command_capacity,
+            command_used,
+            command_cost,
             freight_reserved: forecast.reserved,
             freight_used: forecast.shipped,
             freight_free: forecast.free,
@@ -168,19 +190,41 @@ impl GameState {
         content: &ContentRegistry,
         events: &mut Vec<TurnEvent>,
     ) -> Result<(), CommandError> {
+        for id in self
+            .colonies
+            .values()
+            .filter(|c| !c.outpost)
+            .map(|c| c.id)
+            .collect::<Vec<_>>()
+        {
+            self.next_project(content, id, None, events)?;
+        }
         let mut incomes = BTreeMap::<EmpireId, Income>::new();
         let mut forecasts = BTreeMap::new();
-        for owner in self.empires.keys().copied() {
-            let forecast = self.forecast(content, owner)?;
-            let income = incomes.entry(owner).or_default();
-            income.tax = -forecast.upkeep;
-            for (id, y) in forecast.colonies {
-                income.add(&self.colonies[&id], &y)?;
+        for owner in self.empires.keys().copied().collect::<Vec<_>>() {
+            self.cover_shortfall(content, owner, events)?;
+            let summary = self.empire_summary(content, owner)?;
+            incomes.insert(
+                owner,
+                Income {
+                    tax: summary.net_income,
+                    research: summary.research_per_turn,
+                    food: summary.food_net,
+                },
+            );
+            for (id, y) in self.forecast(content, owner)?.colonies {
                 forecasts.insert(id, y);
             }
         }
         for (id, yields) in forecasts {
             self.apply_growth(content, id, &yields, events)?;
+            let col = &self.colonies[&id];
+            let head = col.build_queue.first().cloned();
+            let cost = head
+                .as_ref()
+                .map(|item| self.project_cost(content, col, item))
+                .transpose()?
+                .unwrap_or(0);
             let colony = self.colonies.get_mut(&id).unwrap();
             if colony.is_housing(content) {
                 if colony.population() >= yields.max_population {
@@ -194,44 +238,59 @@ impl GameState {
                 }
                 continue;
             }
-            let Some(front) = colony.build_queue.first() else {
+            if head.is_none() || cost == 0 {
                 // Idle industry is unused. Work carried from a previous project is retained.
                 continue;
             };
-            colony.production_stored = sum(colony.production_stored, yields.production)?;
-            let (cost, _) = front.definition(content)?;
+            colony.production_stored = sum(
+                sum(colony.production_stored, colony.paid_work)?,
+                yields.production,
+            )?;
+            colony.paid_work = 0;
             if colony.production_stored >= cost {
                 colony.production_stored -= cost;
                 let owner = colony.owner;
                 let star_id = colony.star_id;
                 let item = colony.build_queue.remove(0);
-                match item {
+                match item.clone() {
                     BuildItem::Project(key) => {
                         let project = &content.projects[&key];
-                        let empire = self.empires.get_mut(&owner).unwrap();
-                        empire.freight = empire
-                            .freight
-                            .checked_add(project.units)
-                            .ok_or(CommandError::LimitReached)?;
-                        events.push(TurnEvent::ColonyReport {
-                            turn: self.turn,
-                            owner,
-                            colony: id,
-                            report: ColonyReport::Freight(project.units),
-                        });
+                        if let ProjectKind::Android(job) = project.kind {
+                            let resident = crate::galaxy::make_resident(
+                                &mut self.next_resident_id,
+                                owner,
+                                Species::Android,
+                                job,
+                            )?;
+                            events.push(TurnEvent::ColonyReport {
+                                turn: self.turn,
+                                owner,
+                                colony: id,
+                                report: ColonyReport::Construction(format!(
+                                    "{} commissioned",
+                                    project.name
+                                )),
+                            });
+                            self.colonies.get_mut(&id).unwrap().residents.push(resident);
+                        } else {
+                            let empire = self.empires.get_mut(&owner).unwrap();
+                            empire.freight = empire
+                                .freight
+                                .checked_add(project.units)
+                                .ok_or(CommandError::LimitReached)?;
+                            events.push(TurnEvent::ColonyReport {
+                                turn: self.turn,
+                                owner,
+                                colony: id,
+                                report: ColonyReport::Freight(project.units),
+                            });
+                        }
                     }
-                    BuildItem::Building(building_id) => {
-                        self.colonies
-                            .get_mut(&id)
-                            .unwrap()
-                            .buildings
-                            .insert(building_id.clone());
-                        events.push(TurnEvent::BuildingCompleted {
-                            turn: self.turn,
-                            colony_id: id,
-                            star_id,
-                            building_id,
-                        });
+                    BuildItem::Building(key) => {
+                        self.finish_building(content, id, &key, None, events)?
+                    }
+                    BuildItem::Site(key, site) => {
+                        self.finish_building(content, id, &key, Some(site), events)?
                     }
                     BuildItem::Ship(hull_id) => {
                         let fleet_id = match self.fleets.values().find(|f| {
@@ -250,6 +309,7 @@ impl GameState {
                         });
                     }
                 }
+                self.next_project(content, id, Some(item), events)?;
             }
         }
         for empire in self.empires.values_mut() {

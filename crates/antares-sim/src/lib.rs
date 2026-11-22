@@ -7,10 +7,12 @@ macro_rules! table_accessors {
     };
 }
 
+mod budget;
 mod commands;
 mod content;
 mod economy;
 mod freight;
+mod production;
 pub use freight::*;
 mod galaxy;
 mod labor;
