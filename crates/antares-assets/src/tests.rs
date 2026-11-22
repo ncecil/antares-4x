@@ -137,11 +137,25 @@ fn installed_archives_decode_when_available() {
         }
     }
     let buffer = install.archive("BUFFER0.LBX").unwrap();
-    let picture = |n| buffer.decode(n, |e| decode_sprite(e, &palette)).unwrap();
+    let map_palette = buffer
+        .decode(0, |e| lbx::sprite_palette(e, &palette))
+        .unwrap();
+    let picture = |n| {
+        buffer
+            .decode(n, |e| decode_sprite(e, &map_palette))
+            .unwrap()
+    };
     for class in 0..6 {
         assert_eq!(*atlas.galaxy_star(class), picture(148 + 6 * class));
     }
     assert_eq!(*atlas.orbital_planet(8, 3), picture(135));
     assert_eq!(atlas.fleet_markers()[4], picture(224));
     assert_eq!(*atlas.galaxy_console(), picture(0));
+}
+
+#[test]
+fn name_records_ignore_padding_and_check_lengths() {
+    let names = b"\x02\0\x05\0One\0xTwo \0";
+    assert_eq!(lbx::read_names(names).unwrap(), ["One", "Two"]);
+    assert!(lbx::read_names(&names[..13]).is_err());
 }

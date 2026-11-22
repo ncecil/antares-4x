@@ -1,5 +1,6 @@
 [[races]]
 id = "human"
+original_index = 5
 name = "Human"
 color_rgb = [69, 150, 235]
 food_bonus = 0
@@ -10,6 +11,7 @@ starting_treasury = 50
 
 [[races]]
 id = "psilon"
+original_index = 9
 name = "Psilon"
 color_rgb = [171, 106, 219]
 food_bonus = 0
@@ -20,6 +22,7 @@ starting_treasury = 50
 
 [[races]]
 id = "klackon"
+original_index = 6
 name = "Klackon"
 color_rgb = [230, 140, 54]
 food_bonus = 0
@@ -30,6 +33,7 @@ starting_treasury = 50
 
 [[races]]
 id = "sakkra"
+original_index = 10
 name = "Sakkra"
 color_rgb = [85, 184, 112]
 food_bonus = 1

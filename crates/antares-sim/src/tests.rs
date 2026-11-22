@@ -720,3 +720,63 @@ fn fresh_terran_colony_grows_a_worker_then_builds_barracks() {
     }
     assert!(g.colonies[&id].buildings.contains("marine_barracks"));
 }
+
+#[test]
+fn installed_names_precede_overflow_and_leave_the_galaxy_and_rng_intact() {
+    let mut c = ContentRegistry::load(pack_path()).unwrap();
+    let config = config("small", 6, 42);
+    let plain = GameState::new_game(&c, config.clone()).unwrap();
+    let homes = (0..13).map(|i| format!("Home {i}")).collect::<Vec<_>>();
+    let systems = (0..30).map(|i| format!("System {i}")).collect::<Vec<_>>();
+    c.set_system_names(homes.clone(), systems);
+    let named = GameState::new_game(&c, config.clone()).unwrap();
+    assert_eq!(named.rng, plain.rng);
+    assert_eq!(named.planets, plain.planets);
+    assert_eq!(named.fleets, plain.fleets);
+    for (id, star) in &plain.stars {
+        assert_eq!(named.stars[id].position, star.position);
+        assert_eq!(named.stars[id].class, star.class);
+    }
+    let player_home = named.colonies[&ColonyId(0)].star_id;
+    assert_eq!(named.stars[&player_home].name, "Home 5");
+    assert_eq!(
+        named
+            .stars
+            .values()
+            .filter(|s| s.name.starts_with("Home "))
+            .count(),
+        4
+    );
+    assert!(
+        named
+            .stars
+            .values()
+            .all(|s| s.name.starts_with("Home ") || s.name.starts_with("System "))
+    );
+    c.set_system_names(
+        homes,
+        vec!["Unique".into(), "unique".into(), "Home 5".into()],
+    );
+    let overflow = GameState::new_game(&c, config.clone()).unwrap();
+    assert!(overflow.stars.values().any(|s| s.name == "Unique"));
+    assert!(
+        overflow
+            .stars
+            .values()
+            .any(|s| c.star_names.contains(&s.name))
+    );
+    assert_eq!(
+        overflow.stars.len(),
+        overflow
+            .stars
+            .values()
+            .map(|s| s.name.to_lowercase())
+            .collect::<BTreeSet<_>>()
+            .len()
+    );
+    assert_eq!(overflow, GameState::new_game(&c, config).unwrap());
+    assert_eq!(
+        named,
+        GameState::load_from_json(&named.save_to_json().unwrap()).unwrap()
+    );
+}

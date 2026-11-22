@@ -87,28 +87,17 @@ impl GameState {
             });
         }
         let mut rng = SimRng::new(config.seed);
-        let mut names = content.star_names.clone();
-        let mut reserved: BTreeSet<_> = names.iter().cloned().collect();
-        let mut sector = 1u64;
+        let mut name_draws = Vec::new();
         let mut stars = BTreeMap::new();
         let mut planets = BTreeMap::new();
         for index in 0..size.star_count {
             let id = StarId(index);
             let position = place_star(&mut rng, size, &stars)?;
-            let name = if names.is_empty() {
-                loop {
-                    let name = format!("Sector-{sector}");
-                    sector += 1;
-                    if reserved.insert(name.clone()) {
-                        break name;
-                    }
-                }
-            } else {
-                names.swap_remove(rng.index(names.len()))
-            };
+            // One name draw per star keeps placement independent of the size of the name pool.
+            name_draws.push(rng.next_u64());
             let mut star = Star {
                 id,
-                name,
+                name: String::new(),
                 position,
                 class: StarClass::random(&mut rng),
                 planets: vec![],
@@ -157,6 +146,47 @@ impl GameState {
         let races = std::iter::once(player)
             .chain(content.races.values().filter(|race| race.id != player.id))
             .collect::<Vec<_>>();
+        let mut used = BTreeSet::new();
+        for (index, home) in homes.iter().enumerate() {
+            let race = races[index % races.len()];
+            if let Some(name) = race.original_index.and_then(|i| content.home_names.get(i))
+                && used.insert(name.to_lowercase())
+            {
+                state.stars.get_mut(home).unwrap().name.clone_from(name);
+            }
+        }
+        used.extend(content.home_names.iter().map(|s| s.to_lowercase()));
+        let mut pool = |names: &[String]| {
+            names
+                .iter()
+                .filter(|s| used.insert(s.to_lowercase()))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let mut originals = pool(&content.original_names);
+        let mut extended = pool(&content.star_names);
+        let mut sector = 1;
+        for (star, draw) in state.stars.values_mut().zip(name_draws) {
+            if !star.name.is_empty() {
+                continue;
+            }
+            let choices = if originals.is_empty() {
+                &mut extended
+            } else {
+                &mut originals
+            };
+            star.name = if choices.is_empty() {
+                loop {
+                    let name = format!("Sector-{sector}");
+                    sector += 1;
+                    if used.insert(name.to_lowercase()) {
+                        break name;
+                    }
+                }
+            } else {
+                choices.swap_remove(((u128::from(draw) * choices.len() as u128) >> 64) as usize)
+            };
+        }
         for (i, home) in homes.into_iter().enumerate() {
             let race = races[i % races.len()];
             let owner = EmpireId(i as u32);

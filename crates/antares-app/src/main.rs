@@ -45,7 +45,7 @@ fn main() -> std::process::ExitCode {
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
-    let atlas = AssetAtlas::load(cli.data_dir.as_deref()).map_err(|e| format!("{e}. Point --data-dir or ANTARES_DATA_DIR at your Master of Orion II installation or its data directory."))?;
+    let mut atlas = AssetAtlas::load(cli.data_dir.as_deref()).map_err(|e| format!("{e}. Point --data-dir or ANTARES_DATA_DIR at your Master of Orion II installation or its data directory."))?;
     eprintln!("Antares assets: {}", atlas.data_dir().display());
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Glow,
@@ -58,9 +58,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "Antares",
         options,
         Box::new(move |cc| {
-            let content = ContentRegistry::load(
+            let mut content = ContentRegistry::load(
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"),
             )?;
+            content.set_system_names(
+                std::mem::take(&mut atlas.home_names),
+                std::mem::take(&mut atlas.system_names),
+            );
             Ok(Box::new(Client::new(
                 &cc.egui_ctx,
                 content,

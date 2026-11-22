@@ -37,6 +37,7 @@ pub struct GalaxyPreset {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Race {
+    pub original_index: Option<usize>,
     pub id: String,
     pub name: String,
     pub color_rgb: [u8; 3],
@@ -68,6 +69,7 @@ pub struct BuildingEffects {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Building {
+    pub original_product: Option<usize>,
     pub id: String,
     pub name: String,
     pub cost: i32,
@@ -116,6 +118,8 @@ pub struct ContentRegistry {
     pub(crate) techs: BTreeMap<String, Tech>,
     pub(crate) hulls: BTreeMap<String, Hull>,
     pub(crate) star_names: Vec<String>,
+    pub(crate) original_names: Vec<String>,
+    pub(crate) home_names: Vec<String>,
     pub(crate) starting_buildings: BTreeSet<String>,
     pub(crate) starting_fleets: Vec<Vec<String>>,
 }
@@ -161,6 +165,11 @@ impl ContentRegistry {
     table_accessors!(sizes: String => GalaxyPreset, races: String => Race,
         buildings: String => Building, techs: String => Tech, hulls: String => Hull);
 
+    pub fn set_system_names(&mut self, homes: Vec<String>, systems: Vec<String>) {
+        self.home_names = homes;
+        self.original_names = systems;
+    }
+
     /// Read a complete pack from the caller's directory.
     pub fn load(dir: impl AsRef<Path>) -> Result<Self, ContentError> {
         let dir = dir.as_ref();
@@ -187,6 +196,8 @@ impl ContentRegistry {
         let registry = Self {
             sizes: index("galaxy.toml", galaxy.sizes, |s| &s.id)?,
             star_names: galaxy.star_names,
+            original_names: Vec::new(),
+            home_names: Vec::new(),
             starting_buildings: galaxy.starting_buildings.into_iter().collect(),
             starting_fleets: galaxy.starting_fleets,
             races: catalog!(races, Race),

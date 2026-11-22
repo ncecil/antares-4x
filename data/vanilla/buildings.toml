@@ -1,5 +1,6 @@
 [[buildings]]
 id = "marine_barracks"
+original_product = 22
 name = "Marine Barracks"
 cost = 60
 maintenance = 1
@@ -7,6 +8,7 @@ effects = { morale_bonus = 0 }
 
 [[buildings]]
 id = "automated_factory"
+original_product = 7
 name = "Automated Factory"
 cost = 60
 maintenance = 1
@@ -15,6 +17,7 @@ effects = { flat_production = 5, per_worker_production = 1 }
 
 [[buildings]]
 id = "research_lab"
+original_product = 35
 name = "Research Lab"
 cost = 60
 maintenance = 1
@@ -23,6 +26,7 @@ effects = { flat_research = 5, per_scientist_research = 1 }
 
 [[buildings]]
 id = "hydroponic_farm"
+original_product = 21
 name = "Hydroponic Farm"
 cost = 60
 maintenance = 2
@@ -31,6 +35,7 @@ effects = { flat_food = 2 }
 
 [[buildings]]
 id = "biospheres"
+original_product = 15
 name = "Biospheres"
 cost = 60
 maintenance = 1
@@ -39,6 +44,7 @@ effects = { max_population_bonus = 2 }
 
 [[buildings]]
 id = "star_base"
+original_product = 40
 name = "Star Base"
 cost = 400
 maintenance = 2

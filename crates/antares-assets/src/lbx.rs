@@ -59,6 +59,28 @@ impl LbxArchive {
     }
 }
 
+/// Counted fixed-width names in STARNAME.LBX. Bytes after the first NUL are padding.
+pub fn read_names(mut data: &[u8]) -> Result<Vec<String>> {
+    let count = word(&mut data)?;
+    let width = word(&mut data)?;
+    if count == 0 || width == 0 {
+        return Err(DecodeError("empty name table"));
+    }
+    take(&mut data, count * width)?
+        .chunks_exact(width)
+        .map(|slot| {
+            let bytes = slot.split(|&b| b == 0).next().unwrap_or_default();
+            let name = std::str::from_utf8(bytes)
+                .map_err(|_| DecodeError("invalid star name"))?
+                .trim();
+            if name.is_empty() || name.chars().any(char::is_control) {
+                return Err(DecodeError("invalid star name"));
+            }
+            Ok(name.to_owned())
+        })
+        .collect()
+}
+
 pub type Palette = [[u8; 4]; 256];
 fn colors(data: &mut &[u8], target: &mut [[u8; 4]]) -> Result<()> {
     let expand = |v: u8| (v << 2) | (v >> 4);
@@ -74,8 +96,39 @@ pub fn read_palette(mut entry: &[u8]) -> Result<Palette> {
     Ok(palette)
 }
 
-/// Decode the first presentation frame. Delta/junction flags need no prior canvas for frame zero.
-pub fn decode_sprite(entry: &[u8], base: &Palette) -> Result<RgbaImage> {
+/// Colony structures use the high sixteen indices to tint the ground below the sprite.
+pub(crate) fn ground_palette(mut font: &[u8], base: &Palette) -> Result<Palette> {
+    let mut palette = *base;
+    for (slot, pixel) in palette[240..].iter_mut().enumerate() {
+        let bytes = take(&mut font, 4)?;
+        let [opacity, r, g, b] = [bytes[0], bytes[1], bytes[2], bytes[3]];
+        if slot == 0 {
+            *pixel = [0, 0, 0, 128];
+        } else {
+            if opacity > 100 || [r, g, b].into_iter().any(|v| v > 64) {
+                return Err(DecodeError("invalid colony tint"));
+            }
+            let channel = |v| (u16::from(v) * 255 / 64) as u8;
+            *pixel = [
+                channel(r),
+                channel(g),
+                channel(b),
+                (u16::from(opacity) * 255 / 100) as u8,
+            ];
+        }
+    }
+    Ok(palette)
+}
+
+struct SpriteFrame<'a> {
+    width: usize,
+    height: usize,
+    flags: usize,
+    palette: Palette,
+    frame: &'a [u8],
+}
+
+fn sprite_frame<'a>(entry: &'a [u8], base: &Palette) -> Result<SpriteFrame<'a>> {
     let mut cursor = entry;
     let width = word(&mut cursor)?;
     let height = word(&mut cursor)?;
@@ -101,7 +154,28 @@ pub fn decode_sprite(entry: &[u8], base: &Palette) -> Result<RgbaImage> {
                 .ok_or(DecodeError("palette range"))?,
         )?;
     }
-    let mut frame = &entry[table[0]..table[1]];
+    Ok(SpriteFrame {
+        width,
+        height,
+        flags,
+        palette,
+        frame: &entry[table[0]..table[1]],
+    })
+}
+
+pub(crate) fn sprite_palette(entry: &[u8], base: &Palette) -> Result<Palette> {
+    Ok(sprite_frame(entry, base)?.palette)
+}
+
+/// Decode the first presentation frame, applying the entry's palette to the caller's base.
+pub fn decode_sprite(entry: &[u8], base: &Palette) -> Result<RgbaImage> {
+    let SpriteFrame {
+        width,
+        height,
+        flags,
+        palette,
+        mut frame,
+    } = sprite_frame(entry, base)?;
     let mut pixels = vec![0; width * height * 4];
     if flags & 0x0100 != 0 {
         for (&index, pixel) in take(&mut frame, width * height)?

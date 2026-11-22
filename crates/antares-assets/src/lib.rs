@@ -139,8 +139,27 @@ impl InstalledArchive {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PanelArt {
+    FleetHeader,
+    FleetCells,
+    FleetStatus,
+    FleetClose,
+    System,
+    Colony,
+    ColonySky,
+    Construction,
+    TurnSummary,
+}
+
 pub struct AssetAtlas {
     data_dir: PathBuf,
+    pub home_names: Vec<String>,
+    pub system_names: Vec<String>,
+    pub panels: BTreeMap<PanelArt, RgbaImage>,
+    pub workers: Vec<RgbaImage>,
+    pub structures: BTreeMap<usize, RgbaImage>,
+    pub housing: Vec<RgbaImage>,
     stars: Vec<RgbaImage>,
     suns: Vec<RgbaImage>,
     planets: Vec<RgbaImage>,
@@ -154,22 +173,88 @@ pub struct AssetAtlas {
 impl AssetAtlas {
     pub fn load(explicit_dir: Option<&Path>) -> Result<Self, AssetError> {
         let install = Installation::discover(explicit_dir)?;
-        let palette = install.archive("FONTS.LBX")?.decode(1, read_palette)?;
+        let fonts = install.archive("FONTS.LBX")?;
+        let base = fonts.decode(1, read_palette)?;
+        let colony_palette = fonts.decode(2, read_palette)?;
+        let ground_palette =
+            fonts.decode(0, |entry| lbx::ground_palette(entry, &colony_palette))?;
         let buffer = install.archive("BUFFER0.LBX")?;
+        let palette = buffer.decode(0, |e| lbx::sprite_palette(e, &base))?;
         let console = buffer.decode(0, |entry| decode_sprite(entry, &palette))?;
         if (console.width, console.height) != (640, 480) {
             return Err(AssetError::ConsoleSize(buffer.path));
         }
         let starbg = install.archive("STARBG.LBX")?;
+        let names = install.archive("STARNAME.LBX")?;
+        let ships = install.archive("SHIPS.LBX")?;
+        let ship_palette = ships.decode(249, |e| lbx::sprite_palette(e, &palette))?;
+        let picture = |name, index, pal: &Palette| {
+            install
+                .archive(name)?
+                .decode(index, |e| decode_sprite(e, pal))
+        };
+        use PanelArt::*;
+        let mut panels = BTreeMap::new();
+        for (panel, index) in [
+            (FleetHeader, 51),
+            (FleetCells, 53),
+            (FleetStatus, 55),
+            (FleetClose, 66),
+            (System, 73),
+        ] {
+            panels.insert(panel, buffer.decode(index, |e| decode_sprite(e, &palette))?);
+        }
+        for (panel, name, index, pal) in [
+            (Colony, "COLPUPS.LBX", 5, &colony_palette),
+            (ColonySky, "COLONY2.LBX", 49, &colony_palette),
+            (Construction, "COLBLDG.LBX", 0, &colony_palette),
+            (TurnSummary, "TURNSUM.LBX", 0, &palette),
+        ] {
+            panels.insert(panel, picture(name, index, pal)?);
+        }
+        let mut structures = BTreeMap::new();
+        for product in [7, 15, 21, 22, 35] {
+            let archive = format!("BLDG{}.LBX", (product - 1) / 10);
+            let index = (product - 1) % 10 * 36 + 21;
+            structures.insert(
+                product,
+                install
+                    .archive(&archive)?
+                    .decode(index, |e| decode_sprite(e, &ground_palette))?,
+            );
+        }
+        structures.insert(40, picture("COLONY.LBX", 11, &colony_palette)?);
         Ok(Self {
+            home_names: names.decode(0, lbx::read_names)?,
+            system_names: names.decode(1, lbx::read_names)?,
+            panels,
+            structures,
+            // These slots in the ground-building archives contain residential scenery.
+            housing: [3, 14, 40, 41]
+                .into_iter()
+                .map(|product| {
+                    let archive = format!("BLDG{}.LBX", (product - 1) / 10);
+                    install
+                        .archive(&archive)?
+                        .decode((product - 1) % 10 * 36 + 21, |e| {
+                            decode_sprite(e, &ground_palette)
+                        })
+                })
+                .collect::<Result<_, _>>()?,
+            workers: install.archive("RACEICON.LBX")?.sprites(
+                &colony_palette,
+                (0..13).flat_map(|race| [1, 3, 5].map(|job| race * 13 + job)),
+            )?,
             console,
             // The main map uses a bank of six sizes per spectral class.
             stars: buffer.sprites(&palette, (148..184).step_by(6))?,
             orbital_planets: buffer.sprites(&palette, 92..142)?,
             fleet_markers: buffer.sprites(&palette, (208..240).step_by(4))?,
             suns: buffer.sprites(&palette, 83..89)?,
-            planets: install.archive("PLANETS.LBX")?.sprites(&palette, 0..30)?,
-            ships: install.archive("SHIPS.LBX")?.sprites(&palette, 0..4)?,
+            planets: install
+                .archive("PLANETS.LBX")?
+                .sprites(&colony_palette, 0..30)?,
+            ships: ships.sprites(&ship_palette, [200, 245, 201, 206].into_iter())?,
             backgrounds: starbg.sprites(&palette, 0..3)?,
             nebulae: starbg.sprites(&palette, 6..54)?,
             data_dir: install.dir,
