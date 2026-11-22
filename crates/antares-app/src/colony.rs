@@ -191,23 +191,12 @@ pub fn surface(
         AMBER,
     );
     let picked = selected.and_then(|id| colony.residents.iter().find(|r| r.id == id));
-    let species_label = |r: &Resident| match &r.species {
-        Species::Stock(id) => c
-            .races()
-            .get(id)
-            .map_or(id.as_str(), |s| s.name.as_str())
-            .to_owned(),
-        Species::Native => "Native".into(),
-        Species::Android => "Android".into(),
-    };
     let pointer = ui.input(|i| i.pointer.interact_pos());
     let released = ui.input(|i| i.pointer.any_released());
     let mut dropped = false;
     for (i, job) in Job::ALL.into_iter().enumerate() {
-        let top = 57. + i as f32 * 31.;
-        let area = p.area(309., top, 201., 29.);
+        let (label, portraits) = workforce_row(p, job);
         let order = picked.map(|r| g.check_assignment(c, colony, r, job));
-        let label = p.area(309., top, 65., 27.);
         let color = match &order {
             Some(Ok(())) => Color32::LIGHT_GREEN,
             Some(Err(_)) => MUTED,
@@ -222,7 +211,7 @@ pub fn surface(
         );
         let target = ui.interact(label, ui.id().with(("job", i)), Sense::click());
         if let Some(r) = picked {
-            let hot = pointer.is_some_and(|pos| area.contains(pos));
+            let hot = pointer.is_some_and(|pos| label.union(portraits).contains(pos));
             let reason = order.as_ref().and_then(|o| o.as_ref().err());
             let text = if let Some(e) = reason {
                 e.to_string()
@@ -242,7 +231,7 @@ pub fn surface(
                     .map(|next| {
                         format!(
                             "{} #{} as {job:?}\nFood {:+} · {} net PP · {} RP\nHead ETA {}",
-                            species_label(r),
+                            species_label(c, r),
                             r.id.0,
                             next.food_net,
                             next.production,
@@ -268,47 +257,7 @@ pub fn surface(
                 dropped = true;
             }
         }
-        let portraits = p.area(375., top, 134., 29.);
-        ui.scope_builder(UiBuilder::new().max_rect(portraits), |ui| {
-            ScrollArea::horizontal()
-                .id_salt((colony.id, i))
-                .max_height(portraits.height())
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.;
-                        for r in colony.residents.iter().filter(|r| r.job == job) {
-                            let idx = match &r.species {
-                                Species::Stock(id) => {
-                                    c.races()[id].original_index.unwrap_or(5).min(12) * 3 + i
-                                }
-                                Species::Native => 40,
-                                Species::Android => 39,
-                            };
-                            let (rect, hit) = ui.allocate_exact_size(
-                                p.area(0., 0., 19., 23.).size(),
-                                Sense::click_and_drag(),
-                            );
-                            fitted(ui, &a.citizens[idx], rect);
-                            if *selected == Some(r.id) {
-                                ui.painter().rect_stroke(
-                                    rect,
-                                    2.,
-                                    Stroke::new(2_f32, AMBER),
-                                    StrokeKind::Inside,
-                                );
-                            }
-                            if hit.clicked() || hit.drag_started() {
-                                *selected = Some(r.id);
-                            }
-                            hit.on_hover_text(format!(
-                                "{} #{} · {job:?}",
-                                species_label(r),
-                                r.id.0
-                            ));
-                        }
-                    });
-                });
-        });
+        resident_portraits(ui, portraits, job, colony, c, &a.citizens, selected);
     }
     if let Some(r) = picked {
         let strip = p.area(10., 151., 488., 26.);
@@ -319,7 +268,7 @@ pub fn surface(
             strip,
             format!(
                 "{} #{} · {:?}     Choose a highlighted job     Esc to cancel",
-                species_label(r),
+                species_label(c, r),
                 r.id.0,
                 r.job
             ),
@@ -397,4 +346,187 @@ pub fn surface(
         return Some(ColonyAction::Return);
     }
     None
+}
+
+fn species_label(c: &ContentRegistry, r: &Resident) -> String {
+    match &r.species {
+        Species::Stock(id) => c
+            .races()
+            .get(id)
+            .map_or(id.as_str(), |s| s.name.as_str())
+            .to_owned(),
+        Species::Native => "Native".into(),
+        Species::Android => "Android".into(),
+    }
+}
+
+// Interior of each assignment row in COLPUPS.LBX, entry 5.
+fn workforce_row(p: Panel, job: Job) -> (Rect, Rect) {
+    let top = 62. + 30. * job as usize as f32;
+    (p.area(310., top, 65., 23.), p.area(375., top, 135., 23.))
+}
+
+fn resident_portraits(
+    ui: &mut Ui,
+    portraits: Rect,
+    job: Job,
+    colony: &Colony,
+    c: &ContentRegistry,
+    citizens: &[TextureHandle],
+    selected: &mut Option<ResidentId>,
+) {
+    let residents = colony.residents.iter().filter(|r| r.job == job);
+    let count = residents.clone().count();
+    if count == 0 {
+        return;
+    }
+    let height = portraits.height();
+    // Pack a busy row more closely, then scroll once individual targets get too narrow.
+    let cell_width = (portraits.width() / count as f32).clamp(height * 0.65, height);
+    let strip_width = cell_width * count as f32;
+    ui.scope_builder(UiBuilder::new().max_rect(portraits), |ui| {
+        ui.set_clip_rect(ui.clip_rect().intersect(portraits));
+        ScrollArea::horizontal()
+            .id_salt((colony.id, job as usize))
+            .max_width(portraits.width())
+            .max_height(height)
+            .show(ui, |ui| {
+                let (strip, _) = ui.allocate_exact_size(vec2(strip_width, height), Sense::hover());
+                for (index, r) in residents.enumerate() {
+                    let cell = Rect::from_min_size(
+                        pos2(strip.left() + index as f32 * cell_width, portraits.top()),
+                        vec2(cell_width, height),
+                    );
+                    let hit = ui.interact(cell, ui.id().with(r.id), Sense::click_and_drag());
+                    let idx = match &r.species {
+                        Species::Stock(id) => {
+                            c.races()[id].original_index.unwrap_or(5).min(12) * 3 + job as usize
+                        }
+                        Species::Native => 40,
+                        Species::Android => 39,
+                    };
+                    fitted(ui, &citizens[idx], cell.shrink(height / 23.));
+                    if *selected == Some(r.id) {
+                        ui.painter().rect_stroke(
+                            cell,
+                            2.,
+                            Stroke::new(2_f32, AMBER),
+                            StrokeKind::Inside,
+                        );
+                    }
+                    if hit.clicked() || hit.drag_started() {
+                        *selected = Some(r.id);
+                    }
+                    hit.on_hover_text(format!("{} #{} · {job:?}", species_label(c, r), r.id.0));
+                }
+            });
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rendered_population_fits_the_illustrated_job_rows() {
+        let catalog =
+            ContentRegistry::load(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/vanilla"))
+                .unwrap();
+        let game = GameState::new_game(
+            &catalog,
+            GalaxyConfig {
+                seed: 24,
+                size_id: "small".into(),
+                empire_count: 2,
+                player_race_id: "psilon".into(),
+            },
+        )
+        .unwrap();
+        let mut colony = game.colonies()[&ColonyId(0)].clone();
+        let template = colony.residents[0].clone();
+        colony.residents = (0..18)
+            .map(|n| Resident {
+                id: ResidentId(n),
+                job: match n {
+                    0..8 => Job::Farmer,
+                    8..16 => Job::Worker,
+                    _ => Job::Scientist,
+                },
+                ..template.clone()
+            })
+            .collect();
+        for (width, height, scale) in [
+            (1050., 700., 1.),
+            (1600., 900., 1.),
+            (3840., 2160., 1.),
+            (3840., 2160., 2.),
+        ] {
+            let ctx = Context::default();
+            let texture = ctx.load_texture(
+                "opaque resident",
+                ColorImage::new([19, 23], Color32::WHITE),
+                TextureOptions::NEAREST,
+            );
+            let citizens = vec![texture.clone(); 41];
+            let screen = Rect::from_min_size(Pos2::ZERO, vec2(width, height) / scale);
+            let mut input = RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            input
+                .viewports
+                .get_mut(&ViewportId::ROOT)
+                .unwrap()
+                .native_pixels_per_point = Some(scale);
+            let output = ctx.run(input, |ctx| {
+                CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                    let p = Panel::scene(ui);
+                    for job in Job::ALL {
+                        let (_, portraits) = workforce_row(p, job);
+                        resident_portraits(
+                            ui, portraits, job, &colony, &catalog, &citizens, &mut None,
+                        );
+                    }
+                });
+            });
+            let mut icons = Vec::new();
+            for shape in ctx.tessellate(output.shapes, output.pixels_per_point) {
+                if let epaint::Primitive::Mesh(mesh) = shape.primitive
+                    && mesh.texture_id == texture.id()
+                {
+                    for quad in mesh.vertices.as_chunks::<4>().0 {
+                        let rect = Rect::from_points(&quad.map(|v| v.pos));
+                        icons.push((rect, shape.clip_rect));
+                    }
+                }
+            }
+            assert_eq!(icons.len(), 18);
+            let mut right_edge = [f32::NEG_INFINITY; 3];
+            for ((icon, clip), resident) in icons.into_iter().zip(&colony.residents) {
+                // COLPUPS.LBX panel 5 has three open bands between metal dividers.
+                let row = resident.job as usize;
+                let top = [61., 91., 121.][row];
+                let scale = screen.size() / vec2(640., 480.);
+                let band = Rect::from_min_size(
+                    (vec2(375., top) * scale).to_pos2(),
+                    vec2(135., 25.) * scale,
+                );
+                assert!(
+                    band.contains_rect(icon) && clip.contains_rect(icon),
+                    "{width}×{height}: {:?} icon {icon:?} outside {band:?} or {clip:?}",
+                    resident.job
+                );
+                assert!(
+                    icon.left() >= right_edge[row],
+                    "overlapping portraits at {width}×{height}"
+                );
+                right_edge[row] = icon.right();
+                assert!(
+                    (icon.center().y - band.center().y).abs() <= 1.0,
+                    "{:?} icon off centre at {width}×{height}",
+                    resident.job
+                );
+            }
+        }
+    }
 }

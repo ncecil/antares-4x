@@ -59,8 +59,9 @@ cargo run -p antares-app -- --save saves/m2/developed.json
 ```
 
 1. Open **3 colonies** and sort by **Production**. Enter Naga 1 to inspect its orbital Star Base and ten ground buildings. **Auto Build · Sell…** lists each structure by name. Naga 2 is the former desert, now Gaia. Naga 5 was a gas giant and now supports a settlement with three fixed android specialties.
-2. At Naga 1 the **Galactic Cybernet** has 31 stored and 219 paid PP. End the turn. The reports show the Cybernet completed and Auto Build selected a **Recyclotron**. Follow the report back to Naga 1. Compare its **91 RP** with the prior **68 RP**.
-3. Switch off **Auto Build**. In **Change**, remove the Recyclotron, add a **Scout**, and confirm with **OK**. The stock carried forward covers its 40 PP. End the turn and open the launch report to return to the producing world. Resize the window and try the lists and portraits again.
+2. Before advancing, open Naga 1 at your display’s fullscreen resolution. Count **8 farmers, 8 workers and 2 scientists**. Each portrait, including the last in each row, should be fully visible between the metal dividers and centered vertically on its job label. Select the rightmost farmer and click **Worker**. Check for 7 farmers and 9 workers, then drag that resident back to **Farmer**. Resize the window smaller and check the portraits and selection outline again.
+3. At Naga 1 the **Galactic Cybernet** has 31 stored and 219 paid PP. End the turn. The reports show the Cybernet completed and Auto Build selected a **Recyclotron**. Follow the report back to Naga 1. Compare its **91 RP** with the prior **68 RP**.
+4. Switch off **Auto Build**. In **Change**, remove the Recyclotron, add a **Scout**, and confirm with **OK**. The stock carried forward covers its 40 PP. End the turn and open the launch report to return to the producing world. Resize the window and try the build list again.
 
 ### Reproduce from New Game
 
