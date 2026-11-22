@@ -2,6 +2,8 @@
 
 mod art;
 mod campaign;
+mod colony;
+mod construction;
 mod inspector;
 mod map;
 mod research;

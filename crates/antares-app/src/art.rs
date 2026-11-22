@@ -1,5 +1,8 @@
-use antares_assets::{AssetAtlas, RgbaImage};
+pub use antares_assets::PanelArt;
+use antares_assets::{AssetAtlas, RgbaImage, ShipIconKind};
+use antares_sim::{BuildItem, ContentRegistry, Hull};
 use eframe::egui::*;
+use std::collections::BTreeMap;
 
 pub const ACCENT: Color32 = Color32::from_rgb(112, 215, 202);
 pub const AMBER: Color32 = Color32::from_rgb(244, 191, 112);
@@ -7,12 +10,19 @@ pub const MUTED: Color32 = Color32::from_rgb(150, 170, 193);
 pub const UV: Rect = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
 
 pub struct Art {
+    pub panels: BTreeMap<PanelArt, TextureHandle>,
+    pub landscapes: Vec<TextureHandle>,
+    pub nebulae: Vec<TextureHandle>,
+    pub citizens: Vec<TextureHandle>,
+    pub housing: Vec<TextureHandle>,
+    pub structures: BTreeMap<usize, TextureHandle>,
+    pub ships: Vec<TextureHandle>,
     pub stars: Vec<TextureHandle>,
     pub suns: Vec<TextureHandle>,
     pub planets: Vec<TextureHandle>,
     fields: Vec<TextureHandle>,
     markers: Vec<TextureHandle>,
-    console: TextureHandle,
+    pub console: TextureHandle,
 }
 impl Art {
     pub fn new(ctx: &Context, a: &AssetAtlas) -> Self {
@@ -21,7 +31,59 @@ impl Art {
         };
         let upload =
             |name: String, i: &RgbaImage| ctx.load_texture(name, buffer(i), TextureOptions::LINEAR);
+        let cropped = |name: String, image: &RgbaImage| {
+            let mut bounds = Rect::NOTHING;
+            for (i, pixel) in image.pixels.as_chunks::<4>().0.iter().enumerate() {
+                if pixel[3] != 0 {
+                    let corner = pos2(
+                        (i % image.width as usize) as f32,
+                        (i / image.width as usize) as f32,
+                    );
+                    bounds.extend_with(corner);
+                    bounds.extend_with(corner + Vec2::splat(1.));
+                }
+            }
+            let full = buffer(image);
+            let image = if bounds.is_positive() {
+                full.region(&bounds, Some(1.))
+            } else {
+                full
+            };
+            ctx.load_texture(name, image, TextureOptions::LINEAR)
+        };
         Self {
+            panels: a
+                .panels
+                .iter()
+                .map(|(&id, i)| (id, upload(format!("{id:?}"), i)))
+                .collect(),
+            landscapes: (0..30)
+                .map(|i| upload(format!("landscape {i}"), a.planet_thumb(i / 3, i % 3)))
+                .collect(),
+            nebulae: (0..12)
+                .map(|i| upload(format!("nebula {i}"), a.nebula(i, 0)))
+                .collect(),
+            citizens: a
+                .workers
+                .iter()
+                .enumerate()
+                .map(|(i, w)| upload(format!("citizen {i}"), w))
+                .collect(),
+            housing: a
+                .housing
+                .iter()
+                .enumerate()
+                .map(|(i, b)| cropped(format!("habitat {i}"), b))
+                .collect(),
+            structures: a
+                .structures
+                .iter()
+                .map(|(&i, b)| (i, cropped(format!("structure {i}"), b)))
+                .collect(),
+            ships: ShipIconKind::ALL
+                .into_iter()
+                .map(|kind| cropped(format!("{kind:?}"), a.ship_icon(kind)))
+                .collect(),
             stars: (0..6)
                 .map(|i| upload(format!("star {i}"), a.galaxy_star(i)))
                 .collect(),
@@ -61,11 +123,43 @@ impl Art {
             p.image(t.id(), rect, uv, Color32::from_gray(195));
         }
     }
-    pub fn console_picture(&self, source: [f32; 4], size: Vec2) -> Image<'static> {
-        Image::new((self.console.id(), size)).uv(console_uv(source))
+    pub fn deck_button(&self, ui: &mut Ui, panel: Panel, rect: Rect, label: &str) -> Response {
+        // Reuse the beveled command key. Stretch the blank section of its face behind the new label.
+        let src = console_uv([163., 427., 233., 478.]);
+        ui.painter()
+            .image(self.console.id(), rect, src, Color32::WHITE);
+        let face = Rect::from_min_max(
+            rect.min + rect.size() * vec2(0.07, 0.23),
+            rect.min + rect.size() * vec2(0.94, 0.54),
+        );
+        ui.painter().image(
+            self.console.id(),
+            face,
+            console_uv([169., 439., 171., 455.]),
+            Color32::WHITE,
+        );
+        panel.text(ui, face.expand2(vec2(1., 4.)), label, 11., Color32::WHITE);
+        plate(ui, rect, label, label)
     }
-    pub fn hud_picture(&self, ui: &mut Ui, source: [f32; 4]) {
-        ui.add(self.console_picture(source, vec2(38., 36.)));
+    pub fn ship(&self, hull: &Hull) -> &TextureHandle {
+        let kind = if hull.can_colonize {
+            ShipIconKind::Colony
+        } else if hull.hull_class == "Destroyer" {
+            ShipIconKind::Destroyer
+        } else if hull.id == "scout" {
+            ShipIconKind::Scout
+        } else {
+            ShipIconKind::Frigate
+        };
+        &self.ships[kind as usize]
+    }
+    pub fn project(&self, content: &ContentRegistry, item: &BuildItem) -> Option<&TextureHandle> {
+        match item {
+            BuildItem::Building(id) => self
+                .structures
+                .get(&content.buildings().get(id)?.original_product?),
+            BuildItem::Ship(id) => Some(self.ship(content.hulls().get(id)?)),
+        }
     }
     // Keep the riveted corners and stretch the undecorated rails. All four
     // sides use the original bezel without painting any inactive DOS buttons.
@@ -170,4 +264,68 @@ impl Art {
 
 fn console_uv([x, y, right, bottom]: [f32; 4]) -> Rect {
     Rect::from_min_max(pos2(x / 640., y / 480.), pos2(right / 640., bottom / 480.))
+}
+
+// Place controls in the same coordinate space as the original illustrated panel.
+#[derive(Clone, Copy)]
+pub struct Panel {
+    pub rect: Rect,
+    native: Vec2,
+}
+impl Panel {
+    pub fn new(rect: Rect, native: Vec2) -> Self {
+        Self { rect, native }
+    }
+    pub fn scene(ui: &Ui) -> Self {
+        let space = ui.max_rect();
+        let size = vec2(
+            space.width().min(space.height() * 2.35),
+            space.height().min(space.width() * 0.78),
+        );
+        Self::new(
+            Rect::from_center_size(space.center(), size),
+            vec2(640., 480.),
+        )
+    }
+    pub fn area(self, x: f32, y: f32, w: f32, h: f32) -> Rect {
+        let scale = self.rect.size() / self.native;
+        Rect::from_min_size(self.rect.min + vec2(x, y) * scale, vec2(w, h) * scale)
+    }
+    pub fn text(self, ui: &Ui, rect: Rect, text: impl ToString, size: f32, color: Color32) {
+        let font = FontId::proportional(
+            (size * (self.rect.height() / self.native.y).min(self.rect.width() / self.native.x))
+                .clamp(12., 32.),
+        );
+        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+        painter.text(
+            rect.center() + vec2(1., 1.),
+            Align2::CENTER_CENTER,
+            text.to_string(),
+            font.clone(),
+            Color32::BLACK,
+        );
+        painter.text(rect.center(), Align2::CENTER_CENTER, text, font, color);
+    }
+}
+pub fn picture(ui: &Ui, texture: &TextureHandle, rect: Rect) {
+    ui.painter().image(texture.id(), rect, UV, Color32::WHITE);
+}
+pub fn fitted(ui: &Ui, texture: &TextureHandle, rect: Rect) {
+    let ratio = rect.size() / texture.size_vec2();
+    picture(
+        ui,
+        texture,
+        Rect::from_center_size(rect.center(), texture.size_vec2() * ratio.min_elem()),
+    );
+}
+pub fn plate(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash, label: &str) -> Response {
+    let response = ui
+        .interact(rect, ui.id().with(id), Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand);
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, label));
+    if response.hovered() {
+        ui.painter()
+            .rect_stroke(rect, 2., Stroke::new(1_f32, AMBER), StrokeKind::Inside);
+    }
+    response
 }

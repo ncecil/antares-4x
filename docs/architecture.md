@@ -84,7 +84,7 @@ An explicit path takes precedence over the environment and autodetection. Startu
 ## 6. Interactive Client (`antares-app`)
 
 - Built on **`eframe` / `egui`** (native Wayland & X11 support, instant widescreen/4K responsiveness, crisp tables/drawers/modals/tooltips for 4X management).
-- **Galaxy Map & Tactical Grid:** Rendered directly onto a full-viewport `egui::Painter` canvas using GPU-uploaded `egui::TextureHandle`s from `AssetAtlas`, with smooth floating-point camera pan/zoom and translucent docked HUD overlays.
+- **Galaxy Map & Tactical Grid:** Rendered directly onto a full-viewport `egui::Painter` canvas using GPU-uploaded `egui::TextureHandle`s from `AssetAtlas`, with floating-point pan and zoom. The strategic map keeps the original illustrated command rail and overlays for fleet selection, orbital inspection, and turn reports. Colony and production management have dedicated screens. Construction edits stay in a local draft until the player confirms the queue through `apply_command`.
 - **Future visual upgrades (Post-1.0):** `eframe`'s `wgpu` backend allows inserting custom GPU shader paint callbacks directly into tactical combat viewports without replacing the strategic UI.
 
 ## 7. Save Format

@@ -6,7 +6,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 
 | Milestone | Status | Playable Summary |
 | --- | --- | --- |
-| **M1 — Playable Widescreen Core Loop** | Ready for Playtest | Scout, colonize, manage jobs and production, research, and save or reload on the widescreen galaxy map. |
+| **M1 — Playable Widescreen Core Loop** | Ready for Playtest | Scout from the galaxy console, inspect fleets and orbits, manage a colony on its surface, queue construction and follow turn reports. |
 | **M2 — Full Colony Economy & Population** | Planned | Climates, gravity, richness, freighters, morale, pollution, tax, full buildings, colony view. |
 | **M3 — Tech Tree, Ship Designer & Refit** | Planned | Full 8-field tech tree, ship designer, custom loadouts, upgrades & refits. |
 | **M4 — Tactical Space Combat & Invasion** | Planned | Widescreen tactical grid, weapons/shields/specials, bombardment, ground invasion, auto-resolve. |
@@ -36,22 +36,24 @@ cargo run -p antares-app -- --save saves/quicksave.json
 
 | Input | Action |
 | --- | --- |
-| Left-click a star or fleet marker | Inspect the system or fleet. The inspector also lists orbiting fleets by ship name. |
-| Right-click a star with a friendly fleet selected | Set course. Alternatively, select the star and use the fleet’s **Move to** button. |
-| Middle-drag, WASD, or arrow keys | Pan. Right-drag also pans when a friendly fleet is unselected. |
-| Wheel, +, − | Zoom. The wheel keeps the point under the cursor in place. |
-| Home | Fit the galaxy to the viewport. |
-| R | Open research. Escape closes the picker. |
-| Space or Enter | End the turn. |
-| Click a linked turn report | Inspect and center its system. |
+| Left-click a star or fleet marker | Open the orbital window or fleet panel over the map. Click a planet to select it or a ship portrait to inspect it. |
+| Right-click a star with a friendly fleet selected | Set course. You can also left-click the destination and choose **Move fleet here**. The dashed fuel boundary extends from your colonies. |
+| Middle-drag, WASD or arrow keys | Pan. Right-drag also pans when a friendly fleet is unselected. |
+| Wheel, +, −, or the deck’s zoom buttons | Zoom. The wheel keeps the point under the cursor in place. |
+| Home or Fit | Fit the galaxy to the viewport. |
+| R or Research | Choose research. |
+| Space, Enter or Turn | End the turn from the map. |
+| Escape | Close the current panel or discard the construction draft. |
 
 ## Milestone 1 playtest · about 10 minutes
 
-- [ ] Launch with Steam detection. Choose **Small**, **4 empires**, **Human**, and seed **42** for this route. Start a game and inspect the home colony at **Sable Reach**.
-- [ ] Pan, zoom over a star near the edge, and press **Home**. Select the two-scout fleet. Try **Hazel Crown** outside the dashed fuel range, then order the fleet to nearby **Jasper Cross**. Advance a turn and inspect the newly revealed planets.
-- [ ] Select the colony ship at Sable Reach, send it to Jasper Cross, and advance until it arrives. Colonize the **Gaia planet in orbit 4**. Check that the ship is consumed and click the founding report to center the new colony. Select the scouts again and check the expanded fuel boundary. It follows the two colony systems as the scouts move.
-- [ ] At Sable Reach, increase Scientists by one. Verify the allocation changes from **4 / 3 / 1** to **4 / 2 / 2**, with **6 RP/turn**. Queue a Scout, open research with **R**, and choose **Automated Factories**.
-- [ ] Advance until the scout launches and the tech completes. Add the newly available **Automated Factory** at Sable Reach. Advance until it appears under Buildings and production increases.
-- [ ] **Save** and note the turn, treasury, and colonies. Advance twice, **Load**, compare those values, then advance again.
-- [ ] At a newly settled Terran world with a single farmer, queue Marine Barracks. Check the growth estimate, then press **Workers +** to trade local food for industry, or wait for growth to supply a worker.
-- [ ] Start a Medium or Large galaxy. Check the stars, planet thumbnails, and fleet markers, then resize the window and try the map controls.
+Start a **new** Small galaxy with **4 empires**, **Human**, and seed **42**. Existing saves keep the star names they were created with.
+
+1. Inspect the nebulae and stars around Sol. Zoom in over a star with the wheel, then use **Fit**. Select the scout marker at Sol, click a portrait, and read the fleet’s range. Right-click the nearby blue-white system to the northeast, about 2.1 pc away.
+2. End the turn. Open the arrival report to inspect the scouts. Click the destination star to see five orbits. Select orbit 1, a Tiny UltraRich Terran world. Close the window, send the colony ship from Sol to the same star, and advance until it arrives.
+3. In the orbital window select orbit 1 and **Colonize planet**. Click the founding report to open the new colony. Use **Change**, select **Marine Barracks**, **Add to build list**, then **OK**. With one farmer the project awaits industry. Press **Workers +** and check that production rises to **8 PP/turn** and the estimate becomes **8 turns**.
+4. Return to the map. Select the scouts and check the fuel boundary around both colonies. Advance eight turns. Quiet turns leave the map available. Click the barracks completion report to return to the colony and find its new structure.
+5. Use **Home colony** to open Sol. Assign another scientist, open **Change**, add a Scout, and **Cancel**. Reopen **Change** and verify the draft was discarded. Add the Scout again and confirm with **OK**. Open **Research** from the map and choose **Automated Factories**.
+6. **Save**, note the stardate and current projects, advance a turn, and **Load**. Verify those values and continue playing. Try a larger new galaxy and resize the window to check framing, zoom, and text readability.
+
+The [six original screen references](.local/references/moo2/strategic-sequence.jpg) show the visual targets for the playthrough.

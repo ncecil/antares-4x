@@ -17,7 +17,7 @@ Defines galaxy size presets (removing the 1996 72-star / 8-player limits):
 - `large`: `width = 2400.0`, `height = 1600.0`, `star_count = 72`, `min_star_spacing = 110.0`, `default_empires = 8`, `max_empires = 12`
 - `huge`: `width = 3400.0`, `height = 2200.0`, `star_count = 120`, `min_star_spacing = 110.0`, `default_empires = 8`, `max_empires = 16`
 
-Also defines `star_names: Vec<String>` (at least 140 clean astronomical/original star names so even Huge galaxies have unique names; fall back to `"Sector-{n}"` if exceeded).
+The installed `STARNAME.LBX` supplies race home systems (entry 0) and ordinary system names (entry 1). Each entry has a little-endian count and record width followed by NUL-padded records. Use the original pool without repeats, followed by the independent astronomical names in `galaxy.toml`, then unique sector numbers. Changing the name pool must preserve the seeded geography and simulation RNG. Assigned names are part of the save.
 
 ### 1.2 `data/vanilla/races.toml`
 Defines starter empire templates (at least 4 distinct presets for M1, e.g., `human`, `psilon`, `klackon`, `sakkra`):
@@ -246,43 +246,18 @@ When a valid MOO2 data directory is found (resolve filenames case-insensitively)
    - Controls: Galaxy Size dropdown (`Small`, `Medium`, `Large`, `Huge`), Empire Count slider (bounded by preset max), Race dropdown, optional Seed input (random if blank).
    - Buttons: **New Game**, **Load Save** (loads default `saves/quicksave.json` or path field).
 
-2. **Main Galaxy View (Widescreen Full-Viewport Canvas + Floating/Docked HUD):**
-   - **Top Bar:**
-     - Turn & Stardate (`Turn 1 | 3500.0`)
-     - Treasury (`50 BC (+8/turn)`)
-     - Empire Food Surplus (`+4 Food`)
-     - Research button showing active tech + progress (`Automated Factories: 12/80 RP (4t)` or `"Select Research!"` highlighted in amber when none selected)
-     - Right side: **Save** (`saves/quicksave.json` + status toast), **Load**, **New Game**, and prominent **End Turn** button (`Space` / `Enter` shortcut when not typing in a text field).
-   - **Center Viewport (Interactive 2D Star Map):**
-     - Pan: middle-drag, right-drag (when no fleet move targeted), or `WASD` / arrow keys.
-     - Zoom: mouse wheel centered on cursor (`0.35x .. 3.0x`), plus `+` / `-` and `Home` (fit galaxy / center homeworld).
-     - Renders:
-       - Tiled/stretched subtle deep-space starfield backdrop.
-       - A dashed outline of the combined fuel range from owned systems. Fleet selection sets the radius and highlights reachable destinations. Exploration alone does not establish a fuel base.
-       - Fleet transit lines (dashed lines from fleet position to destination star with ETA turn badge).
-       - Star sprites (`AssetAtlas::galaxy_star`), colored ownership rings around colonized stars, crisp star name labels below stars, dimmed/unexplored marker for unexplored stars.
-       - Orbiting and in-transit fleet markers colored by empire.
-     - Interactions:
-       - Left-click star -> select star (opens System/Colony Inspector on the right).
-       - Left-click fleet marker -> select fleet (opens Fleet bar/panel).
-       - With a friendly fleet selected: right-click any star (or click "Move to Selected Star") -> dispatch `PlayerCommand::MoveFleet`. Show inline toast if out of fuel range!
-   - **Right Side Drawer (Context Inspector, ~360px wide):**
-     - **When a Star is selected:**
-       - Star header (name, spectral class, LBX system sun sprite, explored/unexplored status).
-       - Orbiting fleets list (click to select fleet; shows ships inside).
-       - Planets list (for explored stars): LBX planet thumbnail, climate, size, richness, max pop.
-         - If uncolonized and a friendly fleet with a Colony Ship is orbiting -> **Colonize** button!
-         - If owned colony -> inline **Colony Controls**:
-           - Population readout (`8 / 8 Pop`) + growth progress bar.
-           - Farmer / Worker / Scientist `-` / `+` buttons (transfers from another job cleanly so sum stays `== population`).
-           - Net yields row: Food, Production, Research, Maintenance.
-           - Built buildings tags.
-           - Current Build Queue (with progress bar, turns remaining, remove button) + "Add to Queue" list of unlocked buildings and ships.
-   - **Research Modal / Drawer:**
-     - Opens when clicking the Research button in the top bar (or pressing `R`).
-     - Lists Known Techs (green check) and Available Techs with field, RP cost, turns remaining, and unlocks summary. Clicking an available tech dispatches `PlayerCommand::SelectResearch`.
-   - **Bottom-Left Compact Turn Event Feed (collapsible):**
-     - Shows recent `TurnEvent`s (colony founded, star explored, building/ship completed, tech unlocked). Clicking an event with a `StarId` smoothly centers the camera on that star.
+The six M1 presentation targets are in the [local reference gallery](../../.local/references/moo2/index.html). Compare each screen during ordinary play at widescreen dimensions. Keep the original artwork, screen composition, and primary action recognizable while adapting text size, camera framing, and controls to the window.
+
+| Target | Playable interaction |
+| --- | --- |
+| Galaxy | Start near the home system. Pan and zoom across LBX stars and world-anchored nebulae. Use the illustrated right rail for status and End Turn, and the bottom controls for zoom, fit, research, reports, Save/Load and New Game. |
+| Fleet | Select a marker to open a compact panel over the map. Inspect ship portraits, colony-based fuel range, location and destination. Right-click a star to order the fleet there. |
+| System | Click a star to open the orbital window over the map. Inspect planets, enter owned colonies, colonize an available planet with an orbiting colony ship, or select an orbiting fleet. |
+| Colony | Compose the planet’s original sky, climate terrain, habitats, and installed structures. Reassign workers using the job rows. Show food, industry, research, growth, and the current project’s progress and ETA. |
+| Construction | Open Change to compare available buildings and ships. Show the selected project, cost, estimated completion and draft queue. OK issues one build-queue command. Cancel or Escape discards the draft. |
+| Turn summary | Open a report over the map on exploration, arrival, founding or completion. Select a report to inspect its fleet, system, colony or research. Quiet turns return directly to the galaxy. |
+
+Research continues to use the M1 picker. Advanced colony and construction controls belong to the milestones that supply their game rules.
 
 ### 4.3 Verification & `PLAYTEST.md`
 - Verify `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`.
