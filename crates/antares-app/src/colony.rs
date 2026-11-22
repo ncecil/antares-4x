@@ -56,34 +56,40 @@ pub fn surface(
             p.area(x - width / 2., y - width * 0.8, width, width * 0.8),
         );
     }
-    let slots = [
-        (268., 292.),
-        (448., 320.),
-        (122., 354.),
-        (380., 380.),
-        (226., 415.),
-    ];
-    let mut slot = 0;
-    for id in &colony.buildings {
-        let Some(building) = c.buildings().get(id) else {
-            continue;
-        };
-        let Some(product) = building.original_product else {
-            continue;
-        };
-        let Some(tex) = a.structures.get(&product) else {
-            continue;
-        };
-        let (x, y, width, height) = if product == 40 {
-            (307., 193., 35., 35.)
+    let structures: Vec<_> = colony
+        .buildings
+        .iter()
+        .filter_map(|id| {
+            let b = c.buildings().get(id)?;
+            let product = b.original_product?;
+            Some((
+                b,
+                a.structures.get(&product)?,
+                matches!(product, 3 | 8 | 14 | 40 | 41),
+            ))
+        })
+        .collect();
+    let ground_count = structures.iter().filter(|(_, _, orbit)| !*orbit).count();
+    let rows = ground_count.div_ceil(5).clamp(2, 5);
+    let columns = ground_count.div_ceil(rows).max(3);
+    let width = (440. / columns as f32).min(94.);
+    let height = (170. / rows as f32).min(73.);
+    let mut ground = 0;
+    let mut satellite = 0;
+    for (building, tex, orbital) in structures {
+        let rect = if orbital {
+            satellite += 1;
+            p.area(210. + satellite as f32 * 40., 154., 39., 40.)
         } else {
-            let (x, y) = slots[slot % slots.len()];
-            slot += 1;
-            (x, y, 92., 72.)
+            let col = ground % columns;
+            let row = ground / columns;
+            ground += 1;
+            let x = 64. + (col as f32 + 0.5) * 440. / columns as f32;
+            let y = 266. + (row as f32 + 0.7) * 170. / rows as f32;
+            p.area(x - width / 2., y - height, width, height)
         };
-        let rect = p.area(x - width / 2., y - height, width, height);
         fitted(ui, tex, rect);
-        ui.interact(rect, ui.id().with(id), Sense::hover())
+        ui.interact(rect, ui.id().with(&building.id), Sense::hover())
             .on_hover_text(&building.name);
     }
     picture(ui, &a.panels[&PanelArt::Colony], p.rect);
@@ -167,7 +173,7 @@ pub fn surface(
         );
     }
     let growth = y.turns_to_growth.map_or_else(
-        || "No growth forecast".into(),
+        || format!("Growth {:+}k/turn", y.growth.values().sum::<i32>()),
         |t| format!("Next citizen in {t}t"),
     );
     p.text(

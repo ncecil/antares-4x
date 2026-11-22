@@ -114,6 +114,15 @@ fn installed_archives_decode_when_available() {
         Err(e) => panic!("{e}"),
     };
     let atlas = AssetAtlas::load(Some(&install.dir)).unwrap();
+    for (id, image) in &atlas.structures {
+        assert!(
+            image.pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 0),
+            "invisible product {id}"
+        );
+        valid(image);
+    }
+    assert_eq!(atlas.structures.len(), 48);
+    valid(atlas.ship_icon(ShipIconKind::Freighter));
     let palette = install
         .archive("FONTS.LBX")
         .unwrap()
@@ -158,4 +167,11 @@ fn name_records_ignore_padding_and_check_lengths() {
     let names = b"\x02\0\x05\0One\0xTwo \0";
     assert_eq!(lbx::read_names(names).unwrap(), ["One", "Two"]);
     assert!(lbx::read_names(&names[..13]).is_err());
+}
+
+#[test]
+fn technology_labels_require_the_complete_installed_table() {
+    let fixture = b"Example\0".repeat(560);
+    assert_eq!(lbx::technology_names(&fixture).unwrap().len(), 560);
+    assert!(lbx::technology_names(&fixture[8..]).is_err());
 }

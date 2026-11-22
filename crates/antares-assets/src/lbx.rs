@@ -60,6 +60,23 @@ impl LbxArchive {
 }
 
 /// Counted fixed-width names in STARNAME.LBX. Bytes after the first NUL are padding.
+/// English entry of TECHNAME.LBX contains consecutive NUL-terminated tables.
+pub(crate) fn technology_names(data: &[u8]) -> Result<Vec<String>> {
+    let names = data
+        .split(|&b| b == 0)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            std::str::from_utf8(s)
+                .map(str::to_owned)
+                .map_err(|_| DecodeError("invalid English technology label"))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    if names.len() != 560 {
+        return Err(DecodeError("expected 560 technology names"));
+    }
+    Ok(names)
+}
+
 pub fn read_names(mut data: &[u8]) -> Result<Vec<String>> {
     let count = word(&mut data)?;
     let width = word(&mut data)?;

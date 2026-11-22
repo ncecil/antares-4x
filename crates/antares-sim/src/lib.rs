@@ -17,7 +17,9 @@ pub use freight::*;
 mod galaxy;
 mod labor;
 mod model;
+mod research;
 mod save;
+pub use research::ResearchField;
 
 pub use commands::*;
 pub use content::*;

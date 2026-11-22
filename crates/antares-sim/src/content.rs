@@ -214,6 +214,8 @@ pub struct Project {
 }
 #[derive(Debug)]
 pub struct ContentRegistry {
+    pub(crate) fields: BTreeMap<String, crate::ResearchField>,
+    pub(crate) application_fields: BTreeMap<String, String>,
     pub(crate) projects: BTreeMap<String, Project>,
     pub(crate) worlds: WorldRules,
     pub(crate) sizes: BTreeMap<String, GalaxyPreset>,
@@ -266,8 +268,34 @@ fn index<T>(
 }
 
 impl ContentRegistry {
-    table_accessors!(projects:String=>Project,sizes: String => GalaxyPreset, races: String => Race,
+    table_accessors!(fields:String=>crate::ResearchField, projects:String=>Project,sizes: String => GalaxyPreset, races: String => Race,
         buildings: String => Building, techs: String => Tech, hulls: String => Hull);
+
+    pub fn set_technology_names(
+        &mut self,
+        fields: &[String],
+        applications: &[String],
+        buildings: &[String],
+    ) {
+        for field in self.fields.values_mut() {
+            if let Some(name) = fields.get(usize::from(field.original)) {
+                field.name.clone_from(name);
+            }
+        }
+        for tech in self.techs.values_mut() {
+            if let Some(name) = tech
+                .application
+                .and_then(|id| applications.get(usize::from(id)))
+            {
+                tech.name.clone_from(name);
+            }
+        }
+        for building in self.buildings.values_mut() {
+            if let Some(name) = building.original_product.and_then(|id| buildings.get(id)) {
+                building.name.clone_from(name);
+            }
+        }
+    }
 
     pub fn set_system_names(&mut self, homes: Vec<String>, systems: Vec<String>) {
         self.home_names = homes;
@@ -297,7 +325,9 @@ impl ContentRegistry {
                 index(file, catalog.$key, |entry| &entry.id)?
             }};
         }
-        let registry = Self {
+        let mut registry = Self {
+            fields: catalog!(fields, crate::ResearchField),
+            application_fields: BTreeMap::new(),
             projects: catalog!(projects, Project),
             worlds: parse(&dir.join("worlds.toml"), &read("worlds.toml")?)?,
             sizes: index("galaxy.toml", galaxy.sizes, |s| &s.id)?,
@@ -312,6 +342,7 @@ impl ContentRegistry {
             hulls: catalog!(hulls, Hull),
         };
         registry.validate()?;
+        registry.validate_fields()?;
         Ok(registry)
     }
 

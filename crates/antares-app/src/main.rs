@@ -65,6 +65,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let mut content = ContentRegistry::load(
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"),
             )?;
+            let names = &atlas.technology_names;
+            content.set_technology_names(&names[..83], &names[83..295], &names[295..344]);
             content.set_system_names(
                 std::mem::take(&mut atlas.home_names),
                 std::mem::take(&mut atlas.system_names),

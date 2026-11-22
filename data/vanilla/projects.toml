@@ -4,6 +4,7 @@ name = "Freighter Fleet"
 kind = "Freight"
 cost = 50
 units = 5
+requires_tech = "freighters"
 
 [[projects]]
 id = "housing"

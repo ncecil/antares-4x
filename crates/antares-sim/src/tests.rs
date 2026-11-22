@@ -503,6 +503,15 @@ fn research_unlocks_building_and_production_completes_queue_in_order() {
             scientists: 1,
         },
     );
+    run(
+        &mut g,
+        PlayerCommand::SelectResearch {
+            tech_id: "reinforced_hull".into(),
+        },
+    );
+    while !g.empires[&player].known_techs.contains("reinforced_hull") {
+        run(&mut g, PlayerCommand::EndTurn);
+    }
     run(&mut g, research.clone());
     assert_eq!(
         g.empire_summary(pack(), player)
@@ -1200,6 +1209,27 @@ fn migrate_v1_with_partial_project_and_continue() {
         }
     }
     legacy["state"]["planets"][p.0.to_string()]["climate"] = "Ocean".into();
+    let empire = &mut legacy["state"]["empires"]["0"];
+    empire.as_object_mut().unwrap().remove("research_fields");
+    empire.as_object_mut().unwrap().remove("research_seed");
+    empire["known_techs"] = serde_json::json!(["automated_factories"]);
+    empire["research_progress"] = 71.into();
+    for active in [None, Some("fusion_drives")] {
+        legacy["state"]["empires"]["0"]["active_research"] = serde_json::json!(active);
+        let migrated = GameState::load_from_json(&legacy.to_string()).unwrap();
+        let e = &migrated.empires[&migrated.player_empire];
+        assert_eq!(e.active_research.as_deref(), active);
+        assert_eq!(e.research_progress, 71);
+        assert!(e.known_techs.contains("automated_factories"));
+        assert!(!e.can_research(pack(), &pack().techs["reinforced_hull"]));
+        assert!(e.can_research(pack(), &pack().techs["fusion_drives"]));
+        assert!(
+            migrated
+                .offers(pack(), &migrated.colonies[&id])
+                .contains(&BuildItem::Building("automated_factory".into()))
+        );
+        assert_eq!(migrated.rng, g.rng);
+    }
     let json = legacy.to_string();
     g = GameState::load_from_json(&json).unwrap();
     let mut other = GameState::load_from_json(&json).unwrap();
@@ -1818,4 +1848,143 @@ fn indexed_products_have_the_reference_price_consumer_and_completion() {
         g.forecast(c, owner).unwrap();
     }
     assert_eq!(checked.len(), 49);
+}
+
+#[test]
+fn field_choices_and_foundations_persist_for_each_creativity_trait() {
+    let c = pack();
+    for (race, offered, granted) in [("human", 2, 1), ("psilon", 2, 2), ("klackon", 1, 1)] {
+        let mut settings = config("small", 1, 17);
+        settings.player_race_id = race.into();
+        let mut g = GameState::new_game(c, settings).unwrap();
+        let owner = g.player_empire;
+        for field in c.fields.values().filter(|f| f.starting) {
+            assert!(
+                field
+                    .members
+                    .iter()
+                    .all(|key| g.empires[&owner].known_techs.contains(key))
+            );
+        }
+        let choices = |g: &GameState| {
+            c.fields["astro_biology"]
+                .members
+                .iter()
+                .filter(|id| g.empires[&owner].can_research(c, &c.techs[*id]))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let available = choices(&g);
+        assert_eq!(available.len(), offered);
+        assert_eq!(
+            available,
+            choices(&GameState::load_from_json(&g.save_to_json().unwrap()).unwrap())
+        );
+        run(
+            &mut g,
+            PlayerCommand::SelectResearch {
+                tech_id: available[0].clone(),
+            },
+        );
+        while g.empires[&owner].active_research.is_some() {
+            run(&mut g, PlayerCommand::EndTurn);
+        }
+        assert_eq!(
+            c.fields["astro_biology"]
+                .members
+                .iter()
+                .filter(|id| g.empires[&owner].known_techs.contains(*id))
+                .count(),
+            granted
+        );
+        assert!(choices(&g).is_empty());
+        assert!(
+            c.fields["advanced_biology"]
+                .members
+                .iter()
+                .any(|id| g.empires[&owner].can_research(c, &c.techs[id]))
+        );
+    }
+}
+
+#[test]
+fn huge_accounts_and_passengers_are_isolated_by_owner() {
+    let c = pack();
+    let mut g = GameState::new_game(c, config("huge", 16, 1551)).unwrap();
+    let owner = g.player_empire;
+    let sites: Vec<_> = g
+        .planets
+        .values()
+        .filter(|p| p.body == Body::Planet && p.colony_id.is_none())
+        .step_by(7)
+        .take(20)
+        .map(|p| p.id)
+        .collect();
+    for id in sites {
+        let p = g.planets.get_mut(&id).unwrap();
+        p.climate = PlanetClimate::Terran;
+        p.size = PlanetSize::Large;
+        p.special = Special::None;
+        let col = g.found_colony(c, owner, id).unwrap();
+        g.colonies.get_mut(&col).unwrap().residents[0].job = Job::Worker;
+    }
+    let source = *g.colonies.keys().next_back().unwrap();
+    let person = crate::galaxy::make_resident(
+        &mut g.next_resident_id,
+        owner,
+        Species::Stock("human".into()),
+        Job::Scientist,
+    )
+    .unwrap();
+    let resident = person.id;
+    g.colonies.get_mut(&source).unwrap().residents.push(person);
+    g.empires.get_mut(&owner).unwrap().freight = 8;
+    let other_accounts = |g: &GameState| {
+        g.empires
+            .keys()
+            .filter(|&&id| id != owner)
+            .map(|&id| {
+                (
+                    g.empire_summary(c, id).unwrap(),
+                    g.forecast(c, id).unwrap(),
+                    g.colonies
+                        .values()
+                        .filter(|w| w.owner == id)
+                        .cloned()
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = other_accounts(&g);
+    assert_eq!(before.len(), 15);
+    run(
+        &mut g,
+        PlayerCommand::Transfer {
+            source,
+            resident,
+            destination: ColonyId(0),
+            accept_loss: false,
+        },
+    );
+    assert_eq!(before, other_accounts(&g));
+    let f = g.forecast(c, owner).unwrap();
+    assert_eq!((f.colonies.len(), f.reserved), (21, 5));
+    let e = g.empire_summary(c, owner).unwrap();
+    assert_eq!(
+        e.net_income,
+        f.colonies
+            .values()
+            .map(|y| y.gross_income - y.maintenance)
+            .sum::<i32>()
+            + e.food_sale
+            - e.command_cost
+            - f.upkeep
+    );
+    let mut loaded = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+    assert_eq!(
+        run(&mut g, PlayerCommand::EndTurn),
+        run(&mut loaded, PlayerCommand::EndTurn)
+    );
+    assert_eq!(g, loaded);
 }

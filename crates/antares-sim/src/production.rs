@@ -294,7 +294,7 @@ impl GameState {
             let planet = &self.planets[&col.planet_id];
             let summary = self.empire_summary(c, owner)?;
             let wealth = if empire.treasury >= 1500 {
-                ((summary.net_income / 64) as u32).isqrt().min(10) as usize
+                ((summary.net_income.max(0) / 64) as u32).isqrt().min(10) as usize
             } else {
                 0
             };

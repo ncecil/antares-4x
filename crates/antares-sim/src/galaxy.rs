@@ -306,20 +306,19 @@ impl GameState {
                     treasury: race.starting_treasury,
                     freight: 0,
                     tax_percent: 0,
-                    known_techs: content
-                        .buildings
-                        .values()
-                        .filter(|b| {
-                            content.starting_buildings.contains(&b.id)
-                                || b.kind == BuildingKind::ColonyBase
-                        })
-                        .filter_map(|b| b.requires_tech.clone())
-                        .collect(),
+                    known_techs: BTreeSet::new(),
+                    research_fields: None,
+                    research_seed: config.seed ^ u64::from(owner.0),
                     active_research: None,
                     research_progress: 0,
                     explored_stars: BTreeSet::from([home]),
                 },
             );
+            state
+                .empires
+                .get_mut(&owner)
+                .unwrap()
+                .initialize_fields(&content.fields);
             let colony_id = state.found_colony(content, owner, planet_id)?;
             let colony = state.colonies.get_mut(&colony_id).unwrap();
             colony.residents[0].job = Job::Scientist;

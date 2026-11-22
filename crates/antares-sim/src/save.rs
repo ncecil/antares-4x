@@ -41,11 +41,36 @@ impl GameState {
         if header.save_version != 1 && header.save_version != SAVE_VERSION {
             return Err(SaveError::UnsupportedVersion(header.save_version));
         }
-        let save: SaveFile = if header.save_version == 1 {
+        let mut save: SaveFile = if header.save_version == 1 {
             migrate_v1(json)?
         } else {
             serde_json::from_str(json)?
         };
+        if save
+            .state
+            .empires
+            .values()
+            .any(|e| e.research_fields.is_none())
+        {
+            // Legacy saves used Pack 0 application IDs and predate field progression.
+            #[derive(Deserialize)]
+            struct LegacyTree {
+                fields: Vec<ResearchField>,
+            }
+            let tree: LegacyTree =
+                toml::from_str(include_str!("../../../data/vanilla/fields.toml"))
+                    .map_err(|e| SaveError::InvalidState(e.to_string()))?;
+            let fields = tree.fields.into_iter().map(|f| (f.id.clone(), f)).collect();
+            for e in save
+                .state
+                .empires
+                .values_mut()
+                .filter(|e| e.research_fields.is_none())
+            {
+                e.research_seed = u64::from(e.id.0);
+                e.initialize_fields(&fields);
+            }
+        }
         save.state.validate_links()?;
         Ok(save.state)
     }

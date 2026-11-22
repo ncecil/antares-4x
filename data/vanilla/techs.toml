@@ -667,3 +667,1273 @@ field = "Macro Genetics"
 cost = 1500
 requires = []
 effects = { unlocks = ["weather_controller"] }
+
+[[techs]]
+id = "achilles_targeting_unit"
+application = 1
+category = 27
+name = "Achilles Targeting Unit"
+field = "Moleculatronics"
+cost = 6000
+requires = []
+effects = {}
+
+[[techs]]
+id = "adamantium_armor"
+application = 2
+category = 32
+name = "Adamantium Armor"
+field = "Molecular Control"
+cost = 10000
+requires = []
+effects = {}
+
+[[techs]]
+id = "advanced_damage_control"
+application = 4
+category = 17
+name = "Advanced Damage Control"
+field = "Servo Mechanics"
+cost = 900
+requires = []
+effects = {}
+
+[[techs]]
+id = "anti_grav_harness"
+application = 9
+category = 15
+name = "Anti-Grav Harness"
+field = "Gravitic Fields"
+cost = 650
+requires = []
+effects = {}
+
+[[techs]]
+id = "anti_matter_bomb"
+application = 10
+category = 19
+name = "Anti-Matter Bomb"
+field = "Anti-Matter Fission"
+cost = 2000
+requires = []
+effects = {}
+
+[[techs]]
+id = "anti_matter_drive"
+application = 11
+category = 18
+name = "Anti-Matter Drive"
+field = "Anti-Matter Fission"
+cost = 2000
+requires = []
+effects = {}
+
+[[techs]]
+id = "anti_matter_torpedoes"
+application = 12
+category = 21
+name = "Anti-Matter Torpedoes"
+field = "Anti-Matter Fission"
+cost = 2000
+requires = []
+effects = {}
+
+[[techs]]
+id = "anti_missile_rockets"
+application = 13
+category = 28
+name = "Anti-Missile Rockets"
+field = "Advanced Engineering"
+cost = 80
+requires = []
+effects = {}
+
+[[techs]]
+id = "assault_shuttles"
+application = 17
+category = 35
+name = "Assault Shuttles"
+field = "Servo Mechanics"
+cost = 900
+requires = []
+effects = {}
+
+[[techs]]
+id = "augmented_engines"
+application = 20
+category = 23
+name = "Augmented Engines"
+field = "Advanced Fusion"
+cost = 250
+requires = []
+effects = {}
+
+[[techs]]
+id = "automated_repair_unit"
+application = 23
+category = 31
+name = "Automated Repair Unit"
+field = "Advanced Manufacturing"
+cost = 1500
+requires = []
+effects = {}
+
+[[techs]]
+id = "battleoids"
+application = 24
+category = 15
+name = "Battleoids"
+field = "Astro Construction"
+cost = 1150
+requires = []
+effects = {}
+
+[[techs]]
+id = "battle_pods"
+application = 25
+category = 17
+name = "Battle Pods"
+field = "Capsule Construction"
+cost = 250
+requires = []
+effects = {}
+
+[[techs]]
+id = "battle_scanner"
+application = 26
+category = 27
+name = "Battle Scanner"
+field = "Tachyon Physics"
+cost = 250
+requires = []
+effects = {}
+
+[[techs]]
+id = "bio_terminator"
+application = 28
+category = 20
+name = "Bio-Terminator"
+field = "Artificial Life"
+cost = 4500
+requires = []
+effects = {}
+
+[[techs]]
+id = "bomber_bays"
+application = 31
+category = 30
+name = "Bomber Bays"
+field = "Advanced Robotics"
+cost = 2000
+requires = []
+effects = {}
+
+[[techs]]
+id = "class_i_shield"
+application = 33
+category = 33
+name = "Class I Shield"
+field = "Advanced Magnetism"
+cost = 250
+requires = []
+effects = {}
+
+[[techs]]
+id = "class_iii_shield"
+application = 34
+category = 33
+name = "Class III Shield"
+field = "Magneto Gravitics"
+cost = 900
+requires = []
+effects = {}
+
+[[techs]]
+id = "class_v_shield"
+application = 35
+category = 33
+name = "Class V Shield"
+field = "Subspace Fields"
+cost = 2750
+requires = []
+effects = {}
+
+[[techs]]
+id = "class_vii_shield"
+application = 36
+category = 33
+name = "Class VII Shield"
+field = "Quantum Fields"
+cost = 4500
+requires = []
+effects = {}
+
+[[techs]]
+id = "class_x_shield"
+application = 37
+category = 33
+name = "Class X Shield"
+field = "Temporal Fields"
+cost = 15000
+requires = []
+effects = {}
+
+[[techs]]
+id = "cloaking_device"
+application = 38
+category = 37
+name = "Cloaking Device"
+field = "Distortion Fields"
+cost = 3500
+requires = []
+effects = {}
+
+[[techs]]
+id = "colony_ship"
+application = 41
+category = 22
+name = "Colony Ship"
+field = "Cold Fusion"
+cost = 80
+requires = []
+effects = {}
+
+[[techs]]
+id = "cyber_security_link"
+application = 43
+category = 12
+name = "Cyber-Security Link"
+field = "Artificial Consciousness"
+cost = 1500
+requires = []
+effects = {}
+
+[[techs]]
+id = "cybertronic_computer"
+application = 44
+category = 25
+name = "Cybertronic Computer"
+field = "Cybertronics"
+cost = 2750
+requires = []
+effects = {}
+
+[[techs]]
+id = "dauntless_guidance_system"
+application = 46
+category = 29
+name = "Dauntless Guidance System"
+field = "Optronics"
+cost = 150
+requires = []
+effects = {}
+
+[[techs]]
+id = "death_spores"
+application = 48
+category = 20
+name = "Death Spores"
+field = "Advanced Biology"
+cost = 400
+requires = []
+effects = {}
+
+[[techs]]
+id = "displacement_device"
+application = 53
+category = 37
+name = "Displacement Device"
+field = "Transwarp Fields"
+cost = 7500
+requires = []
+effects = {}
+
+[[techs]]
+id = "disrupter_cannon"
+application = 54
+category = 26
+name = "Disrupter Cannon"
+field = "Multi-Dimensional Physics"
+cost = 4500
+requires = []
+effects = {}
+
+[[techs]]
+id = "doom_star_construction"
+application = 55
+category = 22
+name = "Doom Star Construction"
+field = "Planetoid Construction"
+cost = 7500
+requires = []
+effects = {}
+
+[[techs]]
+id = "reinforced_hull"
+application = 56
+category = 31
+name = "Reinforced Hull"
+field = "Advanced Engineering"
+cost = 80
+requires = []
+effects = {}
+
+[[techs]]
+id = "ecm_jammer"
+application = 57
+category = 28
+name = "Ecm Jammer"
+field = "Advanced Magnetism"
+cost = 250
+requires = []
+effects = {}
+
+[[techs]]
+id = "electronic_computer"
+application = 58
+category = 25
+name = "Electronic Computer"
+field = "Electronics"
+cost = 50
+requires = []
+effects = {}
+
+[[techs]]
+id = "emissions_guidance_system"
+application = 59
+category = 29
+name = "Emissions Guidance System"
+field = "Artificial Consciousness"
+cost = 1500
+requires = []
+effects = {}
+
+[[techs]]
+id = "energy_absorber"
+application = 60
+category = 38
+name = "Energy Absorber"
+field = "High Energy Distribution"
+cost = 3500
+requires = []
+effects = {}
+
+[[techs]]
+id = "evolutionary_mutation"
+application = 62
+category = 11
+name = "Evolutionary Mutation"
+field = "Trans Genetics"
+cost = 7500
+requires = []
+effects = {}
+
+[[techs]]
+id = "extended_fuel_tanks"
+application = 63
+category = 36
+name = "Extended Fuel Tanks"
+field = "Chemistry"
+cost = 50
+requires = []
+effects = {}
+
+[[techs]]
+id = "fast_missile_racks"
+application = 64
+category = 29
+name = "Fast Missile Racks"
+field = "Servo Mechanics"
+cost = 900
+requires = []
+effects = {}
+
+[[techs]]
+id = "fighter_bays"
+application = 66
+category = 30
+name = "Fighter Bays"
+field = "Advanced Engineering"
+cost = 80
+requires = []
+effects = {}
+
+[[techs]]
+id = "freighters"
+application = 69
+category = 22
+name = "Freighters"
+field = "Nuclear Fission"
+cost = 50
+requires = []
+effects = {}
+
+[[techs]]
+id = "fusion_beam"
+application = 70
+category = 26
+name = "Fusion Beam"
+field = "Fusion Physics"
+cost = 150
+requires = []
+effects = {}
+
+[[techs]]
+id = "fusion_bomb"
+application = 71
+category = 19
+name = "Fusion Bomb"
+field = "Advanced Fusion"
+cost = 250
+requires = []
+effects = {}
+
+[[techs]]
+id = "fusion_rifle"
+application = 73
+category = 16
+name = "Fusion Rifle"
+field = "Fusion Physics"
+cost = 150
+requires = []
+effects = {}
+
+[[techs]]
+id = "gauss_cannon"
+application = 78
+category = 26
+name = "Gauss Cannon"
+field = "Subspace Fields"
+cost = 2750
+requires = []
+effects = {}
+
+[[techs]]
+id = "graviton_beam"
+application = 79
+category = 26
+name = "Graviton Beam"
+field = "Artificial Gravity"
+cost = 1150
+requires = []
+effects = {}
+
+[[techs]]
+id = "gyro_destabilizer"
+application = 80
+category = 38
+name = "Gyro Destabilizer"
+field = "Gravitic Fields"
+cost = 650
+requires = []
+effects = {}
+
+[[techs]]
+id = "hard_shields"
+application = 81
+category = 34
+name = "Hard Shields"
+field = "Distortion Fields"
+cost = 3500
+requires = []
+effects = {}
+
+[[techs]]
+id = "heavy_armor"
+application = 82
+category = 31
+name = "Heavy Armor"
+field = "Advanced Construction"
+cost = 150
+requires = []
+effects = {}
+
+[[techs]]
+id = "heavy_fighter_bays"
+application = 83
+category = 30
+name = "Heavy Fighter Bays"
+field = "Superscalar Construction"
+cost = 6000
+requires = []
+effects = {}
+
+[[techs]]
+id = "heightened_intelligence"
+application = 84
+category = 2
+name = "Heightened Intelligence"
+field = "Evolutionary Genetics"
+cost = 2750
+requires = []
+effects = {}
+
+[[techs]]
+id = "high_energy_focus"
+application = 85
+category = 27
+name = "High Energy Focus"
+field = "High Energy Distribution"
+cost = 3500
+requires = []
+effects = {}
+
+[[techs]]
+id = "hyper_drive"
+application = 88
+category = 18
+name = "Hyper Drive"
+field = "Hyper Dimensional Fission"
+cost = 4500
+requires = []
+effects = {}
+
+[[techs]]
+id = "megafluxers"
+application = 89
+category = 17
+name = "Megafluxers"
+field = "High Energy Distribution"
+cost = 3500
+requires = []
+effects = {}
+
+[[techs]]
+id = "hyper_x_capacitors"
+application = 90
+category = 27
+name = "Hyper-X Capacitors"
+field = "Hyper Dimensional Fission"
+cost = 4500
+requires = []
+effects = {}
+
+[[techs]]
+id = "inertial_nullifier"
+application = 93
+category = 23
+name = "Inertial Nullifier"
+field = "Transwarp Fields"
+cost = 7500
+requires = []
+effects = {}
+
+[[techs]]
+id = "inertial_stabilizer"
+application = 94
+category = 23
+name = "Inertial Stabilizer"
+field = "Gravitic Fields"
+cost = 650
+requires = []
+effects = {}
+
+[[techs]]
+id = "interphased_drive"
+application = 95
+category = 18
+name = "Interphased Drive"
+field = "Interphased Fission"
+cost = 10000
+requires = []
+effects = {}
+
+[[techs]]
+id = "ion_drive"
+application = 96
+category = 18
+name = "Ion Drive"
+field = "Ion Fission"
+cost = 900
+requires = []
+effects = {}
+
+[[techs]]
+id = "ion_pulse_cannon"
+application = 97
+category = 26
+name = "Ion Pulse Cannon"
+field = "Ion Fission"
+cost = 900
+requires = []
+effects = {}
+
+[[techs]]
+id = "iridium_fuel_cells"
+application = 98
+category = 39
+name = "Iridium Fuel Cells"
+field = "Molecular Compression"
+cost = 1150
+requires = []
+effects = {}
+
+[[techs]]
+id = "jump_gate"
+application = 99
+category = 17
+name = "Jump Gate"
+field = "Subspace Physics"
+cost = 1500
+requires = []
+effects = {}
+
+[[techs]]
+id = "laser_cannon"
+application = 100
+category = 26
+name = "Laser Cannon"
+field = "Physics"
+cost = 50
+requires = []
+effects = {}
+
+[[techs]]
+id = "laser_rifle"
+application = 101
+category = 16
+name = "Laser Rifle"
+field = "Physics"
+cost = 50
+requires = []
+effects = {}
+
+[[techs]]
+id = "lightning_field"
+application = 102
+category = 28
+name = "Lightning Field"
+field = "Warp Fields"
+cost = 2000
+requires = []
+effects = {}
+
+[[techs]]
+id = "mass_driver"
+application = 104
+category = 26
+name = "Mass Driver"
+field = "Advanced Magnetism"
+cost = 250
+requires = []
+effects = {}
+
+[[techs]]
+id = "mauler_device"
+application = 105
+category = 38
+name = "Mauler Device"
+field = "Hyper Dimensional Physics"
+cost = 6000
+requires = []
+effects = {}
+
+[[techs]]
+id = "merculite_missile"
+application = 106
+category = 21
+name = "Merculite Missile"
+field = "Advanced Chemistry"
+cost = 650
+requires = []
+effects = {}
+
+[[techs]]
+id = "microlite_construction"
+application = 108
+category = 17
+name = "Microlite Construction"
+field = "Nano Technology"
+cost = 2000
+requires = []
+effects = {}
+
+[[techs]]
+id = "outpost_ship"
+application = 109
+category = 9
+name = "Outpost Ship"
+field = "Cold Fusion"
+cost = 80
+requires = []
+effects = {}
+
+[[techs]]
+id = "moleculartronic_computer"
+application = 110
+category = 25
+name = "Moleculartronic Computer"
+field = "Moleculatronics"
+cost = 6000
+requires = []
+effects = {}
+
+[[techs]]
+id = "multi_wave_ecm_jammer"
+application = 111
+category = 28
+name = "Multi-Wave Ecm Jammer"
+field = "Subspace Fields"
+cost = 2750
+requires = []
+effects = {}
+
+[[techs]]
+id = "multi_phased_shields"
+application = 112
+category = 34
+name = "Multi-Phased Shields"
+field = "Multi-Phased Physics"
+cost = 2000
+requires = []
+effects = {}
+
+[[techs]]
+id = "neural_scanner"
+application = 114
+category = 12
+name = "Neural Scanner"
+field = "Artificial Intelligence"
+cost = 400
+requires = []
+effects = {}
+
+[[techs]]
+id = "neutron_blaster"
+application = 115
+category = 26
+name = "Neutron Blaster"
+field = "Neutrino Physics"
+cost = 900
+requires = []
+effects = {}
+
+[[techs]]
+id = "neutron_scanner"
+application = 116
+category = 24
+name = "Neutron Scanner"
+field = "Neutrino Physics"
+cost = 900
+requires = []
+effects = {}
+
+[[techs]]
+id = "neutronium_armor"
+application = 117
+category = 32
+name = "Neutronium Armor"
+field = "Molecular Manipulation"
+cost = 4500
+requires = []
+effects = {}
+
+[[techs]]
+id = "neutronium_bomb"
+application = 118
+category = 19
+name = "Neutronium Bomb"
+field = "Interphased Fission"
+cost = 10000
+requires = []
+effects = {}
+
+[[techs]]
+id = "nuclear_bomb"
+application = 119
+category = 19
+name = "Nuclear Bomb"
+field = "Nuclear Fission"
+cost = 50
+requires = []
+effects = {}
+
+[[techs]]
+id = "nuclear_drive"
+application = 120
+category = 18
+name = "Nuclear Drive"
+field = "Nuclear Fission"
+cost = 50
+requires = []
+effects = {}
+
+[[techs]]
+id = "nuclear_missile"
+application = 121
+category = 21
+name = "Nuclear Missile"
+field = "Chemistry"
+cost = 50
+requires = []
+effects = {}
+
+[[techs]]
+id = "optronic_computer"
+application = 122
+category = 25
+name = "Optronic Computer"
+field = "Optronics"
+cost = 150
+requires = []
+effects = {}
+
+[[techs]]
+id = "personal_shield"
+application = 124
+category = 15
+name = "Personal Shield"
+field = "Electromagnetic Refraction"
+cost = 1500
+requires = []
+effects = {}
+
+[[techs]]
+id = "phasing_cloak"
+application = 126
+category = 37
+name = "Phasing Cloak"
+field = "Temporal Fields"
+cost = 15000
+requires = []
+effects = {}
+
+[[techs]]
+id = "phasor"
+application = 127
+category = 26
+name = "Phasor"
+field = "Multi-Phased Physics"
+cost = 2000
+requires = []
+effects = {}
+
+[[techs]]
+id = "phasor_rifle"
+application = 128
+category = 16
+name = "Phasor Rifle"
+field = "Multi-Phased Physics"
+cost = 2000
+requires = []
+effects = {}
+
+[[techs]]
+id = "plasma_cannon"
+application = 137
+category = 26
+name = "Plasma Cannon"
+field = "Plasma Physics"
+cost = 3500
+requires = []
+effects = {}
+
+[[techs]]
+id = "plasma_rifle"
+application = 138
+category = 16
+name = "Plasma Rifle"
+field = "Plasma Physics"
+cost = 3500
+requires = []
+effects = {}
+
+[[techs]]
+id = "plasma_torpedoes"
+application = 139
+category = 21
+name = "Plasma Torpedoes"
+field = "Interphased Fission"
+cost = 10000
+requires = []
+effects = {}
+
+[[techs]]
+id = "plasma_web"
+application = 140
+category = 38
+name = "Plasma Web"
+field = "Plasma Physics"
+cost = 3500
+requires = []
+effects = {}
+
+[[techs]]
+id = "positronic_computer"
+application = 143
+category = 25
+name = "Positronic Computer"
+field = "Positronics"
+cost = 900
+requires = []
+effects = {}
+
+[[techs]]
+id = "powered_armor"
+application = 144
+category = 15
+name = "Powered Armor"
+field = "Robotics"
+cost = 650
+requires = []
+effects = {}
+
+[[techs]]
+id = "pulse_rifle"
+application = 145
+category = 16
+name = "Pulse Rifle"
+field = "Starting Tech"
+cost = 1
+requires = []
+effects = {}
+
+[[techs]]
+id = "proton_torpedoes"
+application = 146
+category = 21
+name = "Proton Torpedoes"
+field = "Hyper Dimensional Fission"
+cost = 4500
+requires = []
+effects = {}
+
+[[techs]]
+id = "pulsar"
+application = 148
+category = 28
+name = "Pulsar"
+field = "Warp Fields"
+cost = 2000
+requires = []
+effects = {}
+
+[[techs]]
+id = "pulson_missile"
+application = 149
+category = 21
+name = "Pulson Missile"
+field = "Molecular Compression"
+cost = 1150
+requires = []
+effects = {}
+
+[[techs]]
+id = "rangemaster_unit"
+application = 151
+category = 27
+name = "Rangemaster Unit"
+field = "Artificial Consciousness"
+cost = 1500
+requires = []
+effects = {}
+
+[[techs]]
+id = "space_scanner"
+application = 157
+category = 24
+name = "Space Scanner"
+field = "Physics"
+cost = 50
+requires = []
+effects = {}
+
+[[techs]]
+id = "scout_lab"
+application = 158
+category = 36
+name = "Scout Lab"
+field = "Artificial Intelligence"
+cost = 400
+requires = []
+effects = {}
+
+[[techs]]
+id = "security_stations"
+application = 159
+category = 36
+name = "Security Stations"
+field = "Artificial Intelligence"
+cost = 400
+requires = []
+effects = {}
+
+[[techs]]
+id = "sensors"
+application = 160
+category = 24
+name = "Sensors"
+field = "Hyper Dimensional Physics"
+cost = 6000
+requires = []
+effects = {}
+
+[[techs]]
+id = "shield_capacitors"
+application = 161
+category = 34
+name = "Shield Capacitors"
+field = "Ion Fission"
+cost = 900
+requires = []
+effects = {}
+
+[[techs]]
+id = "spy_network"
+application = 166
+category = 12
+name = "Spy Network"
+field = "Starting Tech"
+cost = 1
+requires = []
+effects = {}
+
+[[techs]]
+id = "standard_fuel_cells"
+application = 167
+category = 39
+name = "Standard Fuel Cells"
+field = "Chemistry"
+cost = 50
+requires = []
+effects = {}
+
+[[techs]]
+id = "star_gate"
+application = 170
+category = 17
+name = "Star Gate"
+field = "Temporal Physics"
+cost = 15000
+requires = []
+effects = {}
+
+[[techs]]
+id = "stasis_field"
+application = 171
+category = 38
+name = "Stasis Field"
+field = "Distortion Fields"
+cost = 3500
+requires = []
+effects = {}
+
+[[techs]]
+id = "stealth_field"
+application = 172
+category = 37
+name = "Stealth Field"
+field = "Electromagnetic Refraction"
+cost = 1500
+requires = []
+effects = {}
+
+[[techs]]
+id = "stealth_suit"
+application = 173
+category = 12
+name = "Stealth Suit"
+field = "Electromagnetic Refraction"
+cost = 1500
+requires = []
+effects = {}
+
+[[techs]]
+id = "structural_analyzer"
+application = 175
+category = 27
+name = "Structural Analyzer"
+field = "Cybertronics"
+cost = 2750
+requires = []
+effects = {}
+
+[[techs]]
+id = "sub_space_teleporter"
+application = 177
+category = 36
+name = "Sub-Space Teleporter"
+field = "Transwarp Fields"
+cost = 7500
+requires = []
+effects = {}
+
+[[techs]]
+id = "survival_pods"
+application = 179
+category = 17
+name = "Survival Pods"
+field = "Capsule Construction"
+cost = 250
+requires = []
+effects = {}
+
+[[techs]]
+id = "tachyon_scanner"
+application = 181
+category = 24
+name = "Tachyon Scanner"
+field = "Tachyon Physics"
+cost = 250
+requires = []
+effects = {}
+
+[[techs]]
+id = "telepathic_training"
+application = 182
+category = 12
+name = "Telepathic Training"
+field = "Genetic Engineering"
+cost = 900
+requires = []
+effects = {}
+
+[[techs]]
+id = "thorium_fuel_cells"
+application = 184
+category = 39
+name = "Thorium Fuel Cells"
+field = "Molecular Control"
+cost = 10000
+requires = []
+effects = {}
+
+[[techs]]
+id = "time_warp_facilitator"
+application = 185
+category = 17
+name = "Time Warp Facilitator"
+field = "Temporal Physics"
+cost = 15000
+requires = []
+effects = {}
+
+[[techs]]
+id = "titan_construction"
+application = 186
+category = 22
+name = "Titan Construction"
+field = "Astro Construction"
+cost = 1150
+requires = []
+effects = {}
+
+[[techs]]
+id = "titanium_armor"
+application = 187
+category = 32
+name = "Titanium Armor"
+field = "Chemistry"
+cost = 50
+requires = []
+effects = {}
+
+[[techs]]
+id = "tractor_beam"
+application = 188
+category = 35
+name = "Tractor Beam"
+field = "Artificial Gravity"
+cost = 1150
+requires = []
+effects = {}
+
+[[techs]]
+id = "transport"
+application = 189
+category = 22
+name = "Transport"
+field = "Cold Fusion"
+cost = 80
+requires = []
+effects = {}
+
+[[techs]]
+id = "transporters"
+application = 190
+category = 35
+name = "Transporters"
+field = "Matter Energy Conversion"
+cost = 2750
+requires = []
+effects = {}
+
+[[techs]]
+id = "tritanium_armor"
+application = 191
+category = 32
+name = "Tritanium Armor"
+field = "Advanced Metallurgy"
+cost = 250
+requires = []
+effects = {}
+
+[[techs]]
+id = "troop_pods"
+application = 192
+category = 35
+name = "Troop Pods"
+field = "Capsule Construction"
+cost = 250
+requires = []
+effects = {}
+
+[[techs]]
+id = "urridium_fuel_cells"
+application = 194
+category = 39
+name = "Urridium Fuel Cells"
+field = "Molecular Manipulation"
+cost = 4500
+requires = []
+effects = {}
+
+[[techs]]
+id = "warp_dissipater"
+application = 196
+category = 36
+name = "Warp Dissipater"
+field = "Magneto Gravitics"
+cost = 900
+requires = []
+effects = {}
+
+[[techs]]
+id = "wide_area_jammer"
+application = 199
+category = 28
+name = "Wide Area Jammer"
+field = "Quantum Fields"
+cost = 4500
+requires = []
+effects = {}
+
+[[techs]]
+id = "xeno_psychology"
+application = 200
+category = 11
+name = "Xeno Psychology"
+field = "Xeno Relations"
+cost = 650
+requires = []
+effects = {}
+
+[[techs]]
+id = "zeon_missile"
+application = 202
+category = 21
+name = "Zeon Missile"
+field = "Molecular Manipulation"
+cost = 4500
+requires = []
+effects = {}
+
+[[techs]]
+id = "zortrium_armor"
+application = 203
+category = 32
+name = "Zortrium Armor"
+field = "Nano Technology"
+cost = 2000
+requires = []
+effects = {}

@@ -96,6 +96,8 @@ pub enum TurnEvent {
     },
     ShipBuilt {
         #[serde(default)]
+        colony_id: Option<ColonyId>,
+        #[serde(default)]
         turn: u32,
         ship_id: ShipId,
         fleet_id: FleetId,
@@ -493,6 +495,11 @@ impl GameState {
                     .find(|id| !actor.known_techs.contains(*id))
                 {
                     return Err(CommandError::MissingTech(id.clone()));
+                }
+                if !actor.can_research(content, tech) {
+                    return Err(CommandError::Order(
+                        "This research field or application is unavailable",
+                    ));
                 }
                 self.empires.get_mut(&empire).unwrap().active_research = Some(tech_id);
             }

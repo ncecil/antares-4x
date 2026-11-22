@@ -337,6 +337,10 @@ pub struct Empire {
     pub treasury: i32,
     pub freight: u32,
     pub tax_percent: u8,
+    #[serde(default)]
+    pub research_fields: Option<BTreeSet<String>>,
+    #[serde(default)]
+    pub research_seed: u64,
     pub known_techs: BTreeSet<String>,
     pub active_research: Option<String>,
     pub research_progress: i32,

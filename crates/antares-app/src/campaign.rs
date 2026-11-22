@@ -495,7 +495,10 @@ fn rail(ui: &mut Ui, g: &GameState, c: &ContentRegistry, a: &Art) -> Option<Rail
             ),
             (
                 format!("{:+} food", s.food_net),
-                "Empire food balance".into(),
+                format!(
+                    "{} food delivered · {} unmet · {} reserved freight · {} free",
+                    s.freight_used, s.unmet_food, s.freight_reserved, s.freight_free
+                ),
             ),
             (
                 format!("{}/{} CP", s.command_used, s.command_capacity),
@@ -513,6 +516,18 @@ fn rail(ui: &mut Ui, g: &GameState, c: &ContentRegistry, a: &Art) -> Option<Rail
             ui.painter()
                 .rect_filled(rect, 0., Color32::from_black_alpha(185));
             p.text(ui, rect, value, 11., Color32::WHITE);
+            if i == 2 {
+                let freight = p.area(10., 119. + i as f32 * 74., 78., 14.);
+                ui.painter()
+                    .rect_filled(freight, 0., Color32::from_black_alpha(185));
+                p.text(
+                    ui,
+                    freight,
+                    format!("{} unmet · {} free", s.unmet_food, s.freight_free),
+                    9.,
+                    AMBER,
+                );
+            }
             let hit = p.area(12., 47. + i as f32 * 74., 75., 72.);
             if i == 4 {
                 if plate(ui, hit, "research", &research)
@@ -613,15 +628,23 @@ impl Report {
                 building_id,
                 turn,
                 ..
-            } if g.colonies().get(colony_id)?.owner == player => (
-                format!(
-                    "Turn {turn} · {} finished construction of {}.",
-                    g.colonies()[colony_id].name,
-                    c.buildings().get(building_id)?.name
-                ),
-                Destination::Colony(*colony_id),
-            ),
+            } if g.colonies().get(colony_id)?.owner == player => {
+                let col = &g.colonies()[colony_id];
+                let next = col.build_queue.first().map_or_else(
+                    || "Queue is empty.".to_owned(),
+                    |item| format!("Next up is {}.", item.label(c)),
+                );
+                (
+                    format!(
+                        "Turn {turn} · {} finished construction of {}. {next}",
+                        col.name,
+                        c.buildings().get(building_id)?.name
+                    ),
+                    Destination::Colony(*colony_id),
+                )
+            }
             TurnEvent::ShipBuilt {
+                colony_id,
                 turn,
                 ship_id,
                 star_id,
@@ -630,10 +653,13 @@ impl Report {
             } if g.ships().get(ship_id)?.owner == player => (
                 format!(
                     "Turn {turn} · {} launched a {}.",
-                    g.stars().get(star_id)?.name,
+                    colony_id
+                        .and_then(|id| g.colonies().get(&id))
+                        .map(|world| world.name.as_str())
+                        .unwrap_or(&g.stars().get(star_id)?.name),
                     c.hulls().get(hull_id)?.name
                 ),
-                Destination::Fleet(*fleet_id, *star_id),
+                colony_id.map_or(Destination::Fleet(*fleet_id, *star_id), Destination::Colony),
             ),
             TurnEvent::TechResearched { empire, tech_id } if *empire == player => (
                 format!("Research completed on {}.", c.techs().get(tech_id)?.name),

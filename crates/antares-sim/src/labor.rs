@@ -355,6 +355,7 @@ impl GameState {
             .transpose()?;
         let value = crate::economy::amount;
         Ok(ColonyYields {
+            gross_income: 0,
             food_produced: food,
             food_demand: value(food_demand)?,
             food_net,

@@ -1,0 +1,663 @@
+[[fields]]
+id = "astro_biology"
+name = "Astro Biology"
+discipline = "Biology"
+original = 18
+cost = 80
+members = ["biospheres", "hydroponic_farms"]
+
+[[fields]]
+id = "advanced_biology"
+name = "Advanced Biology"
+discipline = "Biology"
+original = 1
+cost = 400
+members = ["cloning_center", "death_spores", "soil_enrichment"]
+previous = "astro_biology"
+
+[[fields]]
+id = "genetic_engineering"
+name = "Genetic Engineering"
+discipline = "Biology"
+original = 34
+cost = 900
+members = ["microbiotics", "telepathic_training"]
+previous = "advanced_biology"
+
+[[fields]]
+id = "genetic_mutations"
+name = "Genetic Mutations"
+discipline = "Biology"
+original = 35
+cost = 1150
+members = ["terraforming"]
+previous = "genetic_engineering"
+
+[[fields]]
+id = "macro_genetics"
+name = "Macro Genetics"
+discipline = "Biology"
+original = 44
+cost = 1500
+members = ["subterranean_farms", "weather_control_system"]
+previous = "genetic_mutations"
+
+[[fields]]
+id = "evolutionary_genetics"
+name = "Evolutionary Genetics"
+discipline = "Biology"
+original = 30
+cost = 2750
+members = ["heightened_intelligence", "psionics"]
+previous = "macro_genetics"
+
+[[fields]]
+id = "artificial_life"
+name = "Artificial Life"
+discipline = "Biology"
+original = 17
+cost = 4500
+members = ["bio_terminator", "universal_antidote"]
+previous = "evolutionary_genetics"
+
+[[fields]]
+id = "trans_genetics"
+name = "Trans Genetics"
+discipline = "Biology"
+original = 70
+cost = 7500
+members = ["biomorphic_fungi", "evolutionary_mutation", "gaia_transformation"]
+previous = "artificial_life"
+
+[[fields]]
+id = "nuclear_fission"
+name = "Nuclear Fission"
+discipline = "Power"
+original = 55
+cost = 50
+members = ["freighters", "nuclear_bomb", "nuclear_drive"]
+starting = true
+
+[[fields]]
+id = "cold_fusion"
+name = "Cold Fusion"
+discipline = "Power"
+original = 23
+cost = 80
+members = ["colony_ship", "outpost_ship", "transport"]
+previous = "nuclear_fission"
+starting = true
+
+[[fields]]
+id = "advanced_fusion"
+name = "Advanced Fusion"
+discipline = "Power"
+original = 5
+cost = 250
+members = ["augmented_engines", "fusion_bomb", "fusion_drives"]
+previous = "cold_fusion"
+
+[[fields]]
+id = "ion_fission"
+name = "Ion Fission"
+discipline = "Power"
+original = 41
+cost = 900
+members = ["ion_drive", "ion_pulse_cannon", "shield_capacitors"]
+previous = "advanced_fusion"
+
+[[fields]]
+id = "anti_matter_fission"
+name = "Anti-Matter Fission"
+discipline = "Power"
+original = 13
+cost = 2000
+members = ["anti_matter_bomb", "anti_matter_drive", "anti_matter_torpedoes"]
+previous = "ion_fission"
+
+[[fields]]
+id = "matter_energy_conversion"
+name = "Matter Energy Conversion"
+discipline = "Power"
+original = 46
+cost = 2750
+members = ["food_replicators", "transporters"]
+previous = "anti_matter_fission"
+
+[[fields]]
+id = "high_energy_distribution"
+name = "High Energy Distribution"
+discipline = "Power"
+original = 37
+cost = 3500
+members = ["energy_absorber", "high_energy_focus", "megafluxers"]
+previous = "matter_energy_conversion"
+
+[[fields]]
+id = "hyper_dimensional_fission"
+name = "Hyper Dimensional Fission"
+discipline = "Power"
+original = 38
+cost = 4500
+members = ["hyper_drive", "hyper_x_capacitors", "proton_torpedoes"]
+previous = "high_energy_distribution"
+
+[[fields]]
+id = "interphased_fission"
+name = "Interphased Fission"
+discipline = "Power"
+original = 40
+cost = 10000
+members = ["interphased_drive", "neutronium_bomb", "plasma_torpedoes"]
+previous = "hyper_dimensional_fission"
+
+[[fields]]
+id = "physics"
+name = "Physics"
+discipline = "Physics"
+original = 57
+cost = 50
+members = ["laser_cannon", "laser_rifle", "space_scanner"]
+starting = true
+
+[[fields]]
+id = "fusion_physics"
+name = "Fusion Physics"
+discipline = "Physics"
+original = 31
+cost = 150
+members = ["fusion_beam", "fusion_rifle"]
+previous = "physics"
+
+[[fields]]
+id = "tachyon_physics"
+name = "Tachyon Physics"
+discipline = "Physics"
+original = 66
+cost = 250
+members = ["battle_scanner", "tachyon_communications", "tachyon_scanner"]
+previous = "fusion_physics"
+
+[[fields]]
+id = "neutrino_physics"
+name = "Neutrino Physics"
+discipline = "Physics"
+original = 54
+cost = 900
+members = ["neutron_blaster", "neutron_scanner"]
+previous = "tachyon_physics"
+
+[[fields]]
+id = "artificial_gravity"
+name = "Artificial Gravity"
+discipline = "Physics"
+original = 16
+cost = 1150
+members = ["graviton_beam", "planetary_gravity_generator", "tractor_beam"]
+previous = "neutrino_physics"
+
+[[fields]]
+id = "subspace_physics"
+name = "Subspace Physics"
+discipline = "Physics"
+original = 65
+cost = 1500
+members = ["jump_gate", "sub_space_communications"]
+previous = "artificial_gravity"
+
+[[fields]]
+id = "multi_phased_physics"
+name = "Multi-Phased Physics"
+discipline = "Physics"
+original = 52
+cost = 2000
+members = ["multi_phased_shields", "phasor", "phasor_rifle"]
+previous = "subspace_physics"
+
+[[fields]]
+id = "plasma_physics"
+name = "Plasma Physics"
+discipline = "Physics"
+original = 59
+cost = 3500
+members = ["plasma_cannon", "plasma_rifle", "plasma_web"]
+previous = "multi_phased_physics"
+
+[[fields]]
+id = "multi_dimensional_physics"
+name = "Multi-Dimensional Physics"
+discipline = "Physics"
+original = 51
+cost = 4500
+members = ["dimensional_portal", "disrupter_cannon"]
+previous = "plasma_physics"
+
+[[fields]]
+id = "hyper_dimensional_physics"
+name = "Hyper Dimensional Physics"
+discipline = "Physics"
+original = 39
+cost = 6000
+members = ["hyperspace_communications", "mauler_device", "sensors"]
+previous = "multi_dimensional_physics"
+
+[[fields]]
+id = "temporal_physics"
+name = "Temporal Physics"
+discipline = "Physics"
+original = 69
+cost = 15000
+members = ["star_gate", "stellar_converter", "time_warp_facilitator"]
+previous = "hyper_dimensional_physics"
+
+[[fields]]
+id = "engineering"
+name = "Engineering"
+discipline = "Construction"
+original = 29
+cost = 50
+members = ["colony_base", "marine_barracks", "star_base"]
+starting = true
+
+[[fields]]
+id = "advanced_engineering"
+name = "Advanced Engineering"
+discipline = "Construction"
+original = 4
+cost = 80
+members = ["anti_missile_rockets", "reinforced_hull", "fighter_bays"]
+previous = "engineering"
+
+[[fields]]
+id = "advanced_construction"
+name = "Advanced Construction"
+discipline = "Construction"
+original = 3
+cost = 150
+members = ["automated_factories", "heavy_armor", "planetary_missile_base"]
+previous = "advanced_engineering"
+
+[[fields]]
+id = "capsule_construction"
+name = "Capsule Construction"
+discipline = "Construction"
+original = 21
+cost = 250
+members = ["battle_pods", "survival_pods", "troop_pods"]
+previous = "advanced_construction"
+
+[[fields]]
+id = "astro_engineering"
+name = "Astro Engineering"
+discipline = "Construction"
+original = 20
+cost = 400
+members = ["armor_barracks", "fighter_garrison", "spaceport"]
+previous = "capsule_construction"
+
+[[fields]]
+id = "robotics"
+name = "Robotics"
+discipline = "Construction"
+original = 62
+cost = 650
+members = ["battlestation", "powered_armor", "robo_miners"]
+previous = "astro_engineering"
+
+[[fields]]
+id = "servo_mechanics"
+name = "Servo Mechanics"
+discipline = "Construction"
+original = 63
+cost = 900
+members = ["advanced_damage_control", "assault_shuttles", "fast_missile_racks"]
+previous = "robotics"
+
+[[fields]]
+id = "astro_construction"
+name = "Astro Construction"
+discipline = "Construction"
+original = 19
+cost = 1150
+members = ["battleoids", "ground_batteries", "titan_construction"]
+previous = "servo_mechanics"
+
+[[fields]]
+id = "advanced_manufacturing"
+name = "Advanced Manufacturing"
+discipline = "Construction"
+original = 8
+cost = 1500
+members = ["planet_construction", "automated_repair_unit", "recyclotron"]
+previous = "astro_construction"
+
+[[fields]]
+id = "advanced_robotics"
+name = "Advanced Robotics"
+discipline = "Construction"
+original = 11
+cost = 2000
+members = ["bomber_bays", "robotic_factory"]
+previous = "advanced_manufacturing"
+
+[[fields]]
+id = "tectonic_engineering"
+name = "Tectonic Engineering"
+discipline = "Construction"
+original = 67
+cost = 3500
+members = ["deep_core_mining", "core_waste_dumps"]
+previous = "advanced_robotics"
+
+[[fields]]
+id = "superscalar_construction"
+name = "Superscalar Construction"
+discipline = "Construction"
+original = 42
+cost = 6000
+members = ["advanced_city_planning", "heavy_fighter_bays", "star_fortress"]
+previous = "tectonic_engineering"
+
+[[fields]]
+id = "planetoid_construction"
+name = "Planetoid Construction"
+discipline = "Construction"
+original = 58
+cost = 7500
+members = ["artemis_system_net", "doom_star_construction"]
+previous = "superscalar_construction"
+
+[[fields]]
+id = "advanced_magnetism"
+name = "Advanced Magnetism"
+discipline = "Force Fields"
+original = 7
+cost = 250
+members = ["class_i_shield", "ecm_jammer", "mass_driver"]
+
+[[fields]]
+id = "gravitic_fields"
+name = "Gravitic Fields"
+discipline = "Force Fields"
+original = 36
+cost = 650
+members = ["anti_grav_harness", "gyro_destabilizer", "inertial_stabilizer"]
+previous = "advanced_magnetism"
+
+[[fields]]
+id = "magneto_gravitics"
+name = "Magneto Gravitics"
+discipline = "Force Fields"
+original = 45
+cost = 900
+members = ["class_iii_shield", "planetary_radiation_shield", "warp_dissipater"]
+previous = "gravitic_fields"
+
+[[fields]]
+id = "electromagnetic_refraction"
+name = "Electromagnetic Refraction"
+discipline = "Force Fields"
+original = 27
+cost = 1500
+members = ["personal_shield", "stealth_field", "stealth_suit"]
+previous = "magneto_gravitics"
+
+[[fields]]
+id = "warp_fields"
+name = "Warp Fields"
+discipline = "Force Fields"
+original = 72
+cost = 2000
+members = ["lightning_field", "pulsar", "warp_interdictor"]
+previous = "electromagnetic_refraction"
+
+[[fields]]
+id = "subspace_fields"
+name = "Subspace Fields"
+discipline = "Force Fields"
+original = 64
+cost = 2750
+members = ["class_v_shield", "gauss_cannon", "multi_wave_ecm_jammer"]
+previous = "warp_fields"
+
+[[fields]]
+id = "distortion_fields"
+name = "Distortion Fields"
+discipline = "Force Fields"
+original = 26
+cost = 3500
+members = ["cloaking_device", "hard_shields", "stasis_field"]
+previous = "subspace_fields"
+
+[[fields]]
+id = "quantum_fields"
+name = "Quantum Fields"
+discipline = "Force Fields"
+original = 61
+cost = 4500
+members = ["class_vii_shield", "planetary_flux_shield", "wide_area_jammer"]
+previous = "distortion_fields"
+
+[[fields]]
+id = "transwarp_fields"
+name = "Transwarp Fields"
+discipline = "Force Fields"
+original = 71
+cost = 7500
+members = ["displacement_device", "inertial_nullifier", "sub_space_teleporter"]
+previous = "quantum_fields"
+
+[[fields]]
+id = "temporal_fields"
+name = "Temporal Fields"
+discipline = "Force Fields"
+original = 68
+cost = 15000
+members = ["class_x_shield", "phasing_cloak", "planetary_barrier_shield"]
+previous = "transwarp_fields"
+
+[[fields]]
+id = "chemistry"
+name = "Chemistry"
+discipline = "Chemistry"
+original = 22
+cost = 50
+members = ["extended_fuel_tanks", "nuclear_missile", "standard_fuel_cells", "titanium_armor"]
+starting = true
+
+[[fields]]
+id = "advanced_metallurgy"
+name = "Advanced Metallurgy"
+discipline = "Chemistry"
+original = 9
+cost = 250
+members = ["deuterium_fuel_cells", "tritanium_armor"]
+previous = "chemistry"
+
+[[fields]]
+id = "advanced_chemistry"
+name = "Advanced Chemistry"
+discipline = "Chemistry"
+original = 2
+cost = 650
+members = ["merculite_missile", "pollution_processor"]
+previous = "advanced_metallurgy"
+
+[[fields]]
+id = "molecular_compression"
+name = "Molecular Compression"
+discipline = "Chemistry"
+original = 47
+cost = 1150
+members = ["atmospheric_renewer", "iridium_fuel_cells", "pulson_missile"]
+previous = "advanced_chemistry"
+
+[[fields]]
+id = "nano_technology"
+name = "Nano Technology"
+discipline = "Chemistry"
+original = 53
+cost = 2000
+members = ["microlite_construction", "nano_disassemblers", "zortrium_armor"]
+previous = "molecular_compression"
+
+[[fields]]
+id = "molecular_manipulation"
+name = "Molecular Manipulation"
+discipline = "Chemistry"
+original = 50
+cost = 4500
+members = ["neutronium_armor", "urridium_fuel_cells", "zeon_missile"]
+previous = "nano_technology"
+
+[[fields]]
+id = "molecular_control"
+name = "Molecular Control"
+discipline = "Chemistry"
+original = 48
+cost = 10000
+members = ["adamantium_armor", "thorium_fuel_cells"]
+previous = "molecular_manipulation"
+
+[[fields]]
+id = "electronics"
+name = "Electronics"
+discipline = "Computers"
+original = 28
+cost = 50
+members = ["electronic_computer"]
+starting = true
+
+[[fields]]
+id = "optronics"
+name = "Optronics"
+discipline = "Computers"
+original = 56
+cost = 150
+members = ["dauntless_guidance_system", "optronic_computer", "research_laboratory"]
+previous = "electronics"
+
+[[fields]]
+id = "artificial_intelligence"
+name = "Artificial Intelligence"
+discipline = "Computers"
+original = 15
+cost = 400
+members = ["neural_scanner", "scout_lab", "security_stations"]
+previous = "optronics"
+
+[[fields]]
+id = "positronics"
+name = "Positronics"
+discipline = "Computers"
+original = 60
+cost = 900
+members = ["holo_simulator", "planetary_supercomputer", "positronic_computer"]
+previous = "artificial_intelligence"
+
+[[fields]]
+id = "artificial_consciousness"
+name = "Artificial Consciousness"
+discipline = "Computers"
+original = 14
+cost = 1500
+members = ["cyber_security_link", "emissions_guidance_system", "rangemaster_unit"]
+previous = "positronics"
+
+[[fields]]
+id = "cybertronics"
+name = "Cybertronics"
+discipline = "Computers"
+original = 25
+cost = 2750
+members = ["autolab", "cybertronic_computer", "structural_analyzer"]
+previous = "artificial_consciousness"
+
+[[fields]]
+id = "cybertechnics"
+name = "Cybertechnics"
+discipline = "Computers"
+original = 24
+cost = 3500
+members = ["android_farmers", "android_scientists", "android_workers"]
+previous = "cybertronics"
+
+[[fields]]
+id = "galactic_networking"
+name = "Galactic Networking"
+discipline = "Computers"
+original = 33
+cost = 4500
+members = ["galactic_cybernet", "virtual_reality_network"]
+previous = "cybertechnics"
+
+[[fields]]
+id = "moleculatronics"
+name = "Moleculatronics"
+discipline = "Computers"
+original = 49
+cost = 6000
+members = ["achilles_targeting_unit", "moleculartronic_computer", "pleasure_dome"]
+previous = "galactic_networking"
+
+[[fields]]
+id = "military_tactics"
+name = "Military Tactics"
+discipline = "Sociology"
+original = 10
+cost = 150
+members = ["space_academy"]
+
+[[fields]]
+id = "xeno_relations"
+name = "Xeno Relations"
+discipline = "Sociology"
+original = 73
+cost = 650
+members = ["alien_management_center", "xeno_psychology"]
+previous = "military_tactics"
+
+[[fields]]
+id = "macro_economics"
+name = "Macro Economics"
+discipline = "Sociology"
+original = 43
+cost = 1150
+members = ["planetary_stock_exchange"]
+previous = "xeno_relations"
+
+[[fields]]
+id = "teaching_methods"
+name = "Teaching Methods"
+discipline = "Sociology"
+original = 12
+cost = 2000
+members = ["astro_university"]
+previous = "macro_economics"
+
+[[fields]]
+id = "advanced_governments"
+name = "Advanced Governments"
+discipline = "Sociology"
+original = 6
+cost = 4500
+members = ["confederation", "federation", "galactic_unification", "imperium"]
+previous = "teaching_methods"
+
+[[fields]]
+id = "galactic_economics"
+name = "Galactic Economics"
+discipline = "Sociology"
+original = 32
+cost = 6000
+members = ["galactic_currency_exchange"]
+previous = "advanced_governments"
+
+[[fields]]
+id = "starting_tech"
+name = "Starting technology"
+discipline = "Starting"
+original = 0
+cost = 0
+members = ["capitol", "pulse_rifle", "spy_network"]
+starting = true

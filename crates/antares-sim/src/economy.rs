@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ColonyYields {
+    pub gross_income: i32,
     pub local_net: i32,
     pub imports: i32,
     pub exports: i32,
@@ -42,6 +43,8 @@ pub struct EmpireSummary {
     pub command_cost: i32,
     pub freight_reserved: u32,
     pub freight_used: u32,
+    pub food_sale: i32,
+    pub unmet_food: i32,
     pub freight_free: u32,
     pub freight_upkeep: i32,
     pub treasury: i32,
@@ -134,8 +137,8 @@ impl GameState {
             .ok_or(CommandError::UnknownEmpire(id))?;
         let mut income = Income::default();
         let forecast = self.forecast(content, id)?;
-        for (id, y) in &forecast.colonies {
-            income.add(self.colony_income(content, &self.colonies[id], y)?, y)?;
+        for y in forecast.colonies.values() {
+            income.add(y.gross_income, y)?;
         }
         let (command_capacity, command_used) = self.command_account(content, id)?;
         let command_cost = amount(10 * i64::from((command_used - command_capacity).max(0)))?;
@@ -173,6 +176,14 @@ impl GameState {
             command_cost,
             freight_reserved: forecast.reserved,
             freight_used: forecast.shipped,
+            food_sale: amount(food_sale)?,
+            unmet_food: amount(
+                forecast
+                    .colonies
+                    .values()
+                    .map(|y| (-i64::from(y.food_net)).max(0))
+                    .sum(),
+            )?,
             freight_free: forecast.free,
             freight_upkeep: forecast.upkeep,
             treasury: empire.treasury,
@@ -301,6 +312,7 @@ impl GameState {
                         };
                         let ship_id = self.add_ship(fleet_id, &content.hulls[&hull_id])?;
                         events.push(TurnEvent::ShipBuilt {
+                            colony_id: Some(id),
                             turn: self.turn,
                             ship_id,
                             fleet_id,
@@ -322,11 +334,13 @@ impl GameState {
                 let roll = self.rng.index(100) + 1;
                 if roll <= usize::from(chance) {
                     empire.research_progress = 0;
-                    empire.known_techs.insert(id.clone());
-                    events.push(TurnEvent::TechResearched {
-                        empire: empire.id,
-                        tech_id: id.clone(),
-                    });
+                    let selected = id.clone();
+                    for tech_id in empire.grant_selected(content, selected) {
+                        events.push(TurnEvent::TechResearched {
+                            empire: empire.id,
+                            tech_id,
+                        });
+                    }
                     empire.active_research = None;
                 } else {
                     empire.research_progress = sum(empire.research_progress, income.research)?;

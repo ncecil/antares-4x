@@ -1,6 +1,7 @@
 use super::art::*;
 use antares_sim::*;
 use eframe::egui::*;
+use std::collections::BTreeMap;
 
 pub fn show(
     ctx: &Context,
@@ -8,81 +9,103 @@ pub fn show(
     c: &ContentRegistry,
     command: &mut Option<PlayerCommand>,
 ) -> bool {
-    let e = &g.empires()[&g.player_empire()];
-    let rate = g.empire_summary(c, e.id).map_or(0, |s| s.research_per_turn);
+    let empire = &g.empires()[&g.player_empire()];
+    let race = &c.races()[&empire.race_id];
+    let rate = g
+        .empire_summary(c, empire.id)
+        .map_or(0, |s| s.research_per_turn);
+    let mut groups = BTreeMap::new();
+    for tech in c.techs().values().filter(|t| empire.can_research(c, t)) {
+        let field = c.research_field(&tech.id);
+        let heading = field.map_or(tech.field.as_str(), |f| f.name.as_str());
+        let discipline = field.map_or("", |f| f.discipline.as_str());
+        groups
+            .entry((discipline, heading, tech.cost))
+            .or_insert_with(Vec::new)
+            .push(tech);
+    }
     let response = Modal::new("research".into())
-        .frame(Frame::window(&ctx.style()).inner_margin(20))
+        .frame(Frame::window(&ctx.style()).inner_margin(16))
         .show(ctx, |ui| {
-            ui.set_width(420.);
+            ui.set_width(465.);
             let mut close = false;
             ui.horizontal(|ui| {
                 ui.heading("Research");
                 ui.label(format!(
                     "{} RP stored · {rate} RP/turn",
-                    e.research_progress
+                    empire.research_progress
                 ));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    close = ui.button("Close").clicked();
+                    close = ui.button("Close").clicked()
                 });
+            });
+            ui.label(if race.creative {
+                "Creative · Discover every eligible application in the chosen field."
+            } else if race.uncreative {
+                "Uncreative · Each field offers a predetermined application."
+            } else {
+                "Choose one application. Completing its field closes the other domestic choices."
             });
             ui.separator();
             ScrollArea::vertical()
-                .max_height(ctx.screen_rect().height() * 0.7)
+                .max_height(ctx.screen_rect().height() * 0.66)
                 .show(ui, |ui| {
-                    for t in c.techs().values() {
-                        if e.known_techs.contains(&t.id) {
-                            ui.colored_label(ACCENT, format!("{} · Researched", t.name));
-                            continue;
-                        }
-                        if !t.requires.iter().all(|id| e.known_techs.contains(id)) {
-                            continue;
-                        }
-                        let chance = breakthrough_chance(t.cost, e.research_progress, rate);
+                    for ((discipline, field, cost), choices) in groups {
+                        ui.strong(format!("{discipline} · {field}"));
+                        let chance = breakthrough_chance(cost, empire.research_progress, rate);
                         let forecast = if chance > 0 {
                             format!("{chance}% chance next turn")
-                        } else if let Some(n) =
-                            first_research_chance_in(t.cost, e.research_progress, rate)
+                        } else if let Some(t) =
+                            first_research_chance_in(cost, empire.research_progress, rate)
                         {
-                            format!("First chance in {n} turns")
+                            format!("first chance in {t} turns")
                         } else {
-                            "Awaiting research output".into()
+                            "awaiting research output".into()
                         };
-                        let active = e.active_research.as_ref() == Some(&t.id);
-                        if ui
-                            .selectable_label(active, RichText::new(&t.name).strong())
-                            .clicked()
-                        {
-                            *command = Some(PlayerCommand::SelectResearch {
-                                tech_id: t.id.clone(),
-                            });
-                            close = true;
+                        ui.small(format!("{cost} RP · {forecast}"));
+                        for tech in choices {
+                            let active = empire.active_research.as_ref() == Some(&tech.id);
+                            if ui.selectable_label(active, &tech.name).clicked() {
+                                *command = Some(PlayerCommand::SelectResearch {
+                                    tech_id: tech.id.clone(),
+                                });
+                                close = true;
+                            }
+                            let mut effects = tech
+                                .effects
+                                .unlocks
+                                .iter()
+                                .filter_map(|id| c.buildings().get(id))
+                                .map(|b| format!("Unlocks {}", b.name))
+                                .collect::<Vec<_>>();
+                            if tech.effects.fuel_range_bonus > 0. {
+                                effects.push(format!(
+                                    "+{} pc fuel range",
+                                    tech.effects.fuel_range_bonus
+                                ));
+                            }
+                            if tech.effects.fleet_speed_bonus > 0. {
+                                effects.push(format!(
+                                    "+{} pc/turn fleet speed",
+                                    tech.effects.fleet_speed_bonus
+                                ));
+                            }
+                            if !effects.is_empty() {
+                                ui.colored_label(MUTED, effects.join(" · "));
+                            }
                         }
-                        ui.small(format!(
-                            "{}   ·   {} RP   ·   {}",
-                            t.field, t.cost, forecast
-                        ));
-                        let mut effects: Vec<_> = t
-                            .effects
-                            .unlocks
-                            .iter()
-                            .filter_map(|id| c.buildings().get(id))
-                            .map(|b| format!("Unlocks {}", b.name))
-                            .collect();
-                        if t.effects.fuel_range_bonus > 0. {
-                            effects.push(format!(
-                                "+{} pc base fuel range",
-                                t.effects.fuel_range_bonus
-                            ));
-                        }
-                        if t.effects.fleet_speed_bonus > 0. {
-                            effects.push(format!(
-                                "+{} pc/turn fleet speed",
-                                t.effects.fleet_speed_bonus
-                            ));
-                        }
-                        ui.colored_label(MUTED, effects.join(" · "));
                         ui.separator();
                     }
+                    ui.collapsing(
+                        format!("Known applications ({})", empire.known_techs.len()),
+                        |ui| {
+                            for key in &empire.known_techs {
+                                if let Some(tech) = c.techs().get(key) {
+                                    ui.colored_label(ACCENT, &tech.name);
+                                }
+                            }
+                        },
+                    );
                 });
             close
         });

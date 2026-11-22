@@ -23,9 +23,16 @@ pub enum ShipIconKind {
     Colony,
     Frigate,
     Destroyer,
+    Freighter,
 }
 impl ShipIconKind {
-    pub const ALL: [Self; 4] = [Self::Scout, Self::Colony, Self::Frigate, Self::Destroyer];
+    pub const ALL: [Self; 5] = [
+        Self::Scout,
+        Self::Colony,
+        Self::Frigate,
+        Self::Destroyer,
+        Self::Freighter,
+    ];
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -156,6 +163,7 @@ pub enum PanelArt {
 
 pub struct AssetAtlas {
     data_dir: PathBuf,
+    pub technology_names: Vec<String>,
     pub home_names: Vec<String>,
     pub system_names: Vec<String>,
     pub panels: BTreeMap<PanelArt, RgbaImage>,
@@ -218,7 +226,12 @@ impl AssetAtlas {
             panels.insert(panel, picture(name, index, pal)?);
         }
         let mut structures = BTreeMap::new();
-        for product in [7, 15, 21, 22, 32, 35] {
+        let orbitals = [(3, 16), (8, 10), (14, 12), (40, 11), (41, 9)];
+        for product in 1..=48 {
+            if let Some((_, entry)) = orbitals.iter().find(|(id, _)| *id == product) {
+                structures.insert(product, picture("COLONY.LBX", *entry, &colony_palette)?);
+                continue;
+            }
             let archive = format!("BLDG{}.LBX", (product - 1) / 10);
             let index = (product - 1) % 10 * 36 + 21;
             structures.insert(
@@ -228,8 +241,11 @@ impl AssetAtlas {
                     .decode(index, |e| decode_sprite(e, &ground_palette))?,
             );
         }
-        structures.insert(40, picture("COLONY.LBX", 11, &colony_palette)?);
+
         Ok(Self {
+            technology_names: install
+                .archive("TECHNAME.LBX")?
+                .decode(0, lbx::technology_names)?,
             home_names: names.decode(0, lbx::read_names)?,
             system_names: names.decode(1, lbx::read_names)?,
             panels,
@@ -264,7 +280,7 @@ impl AssetAtlas {
             planets: install
                 .archive("PLANETS.LBX")?
                 .sprites(&colony_palette, 0..30)?,
-            ships: ships.sprites(&ship_palette, [200, 245, 201, 206].into_iter())?,
+            ships: ships.sprites(&ship_palette, [200, 245, 201, 206, 248].into_iter())?,
             backgrounds: starbg.sprites(&palette, 0..3)?,
             nebulae: starbg.sprites(&palette, 6..54)?,
             data_dir: install.dir,

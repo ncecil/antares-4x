@@ -76,7 +76,7 @@ fn play_to_checkpoint(content: &ContentRegistry, game: &mut GameState) {
             scientists: 4,
         },
         PlayerCommand::SelectResearch {
-            tech_id: "automated_factories".into(),
+            tech_id: "reinforced_hull".into(),
         },
     ] {
         game.apply_command(content, player, cmd).unwrap();
@@ -101,6 +101,20 @@ fn play_to_checkpoint(content: &ContentRegistry, game: &mut GameState) {
                 )
                 .unwrap(),
             );
+        }
+        let empire = &game.empires()[&player];
+        if empire.active_research.is_none()
+            && empire.known_techs.contains("reinforced_hull")
+            && !empire.known_techs.contains("automated_factories")
+        {
+            game.apply_command(
+                content,
+                player,
+                PlayerCommand::SelectResearch {
+                    tech_id: "automated_factories".into(),
+                },
+            )
+            .unwrap();
         }
         if !started_construction
             && game.empires()[&player]

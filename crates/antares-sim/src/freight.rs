@@ -97,6 +97,7 @@ impl GameState {
         }
         for (&id, y) in &mut rows {
             y.food_net = y.local_net + y.imports - y.exports;
+            y.gross_income = self.colony_income(content, &self.colonies[&id], y)?;
             self.forecast_growth(content, &self.colonies[&id], y)?;
         }
         let free = spare - shipped;

@@ -164,7 +164,14 @@ impl Art {
     }
     pub fn project(&self, content: &ContentRegistry, item: &BuildItem) -> Option<&TextureHandle> {
         match item {
-            BuildItem::Project(_) => None,
+            BuildItem::Project(id) => match content.projects().get(id)?.kind {
+                antares_sim::ProjectKind::Android(_) => self.citizens.get(39),
+                antares_sim::ProjectKind::Freight => {
+                    self.ships.get(ShipIconKind::Freighter as usize)
+                }
+                antares_sim::ProjectKind::Housing => self.housing.get(1),
+                _ => None,
+            },
             BuildItem::Building(id) | BuildItem::Site(id, _) => self
                 .structures
                 .get(&content.buildings().get(id)?.original_product?),
