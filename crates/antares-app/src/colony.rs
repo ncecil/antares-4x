@@ -5,9 +5,11 @@ use eframe::egui::*;
 pub enum ColonyAction {
     Return,
     Change,
+    Transport,
 }
 pub fn details<'a>(c: &'a ContentRegistry, item: &'a BuildItem) -> (&'a str, i32) {
     match item {
+        BuildItem::Project(id) => c.projects().get(id).map(|p| (p.name.as_str(), p.cost)),
         BuildItem::Building(id) => c.buildings().get(id).map(|b| (b.name.as_str(), b.cost)),
         BuildItem::Ship(id) => c.hulls().get(id).map(|h| (h.name.as_str(), h.cost)),
     }
@@ -315,6 +317,12 @@ pub fn surface(
             12.,
             Color32::WHITE,
         );
+        if ui
+            .put(p.area(500., 151., 110., 26.), Button::new("Transport…"))
+            .clicked()
+        {
+            return Some(ColonyAction::Transport);
+        }
         if released && ui.ctx().drag_stopped_id().is_some() && !dropped {
             *selected = None;
         }

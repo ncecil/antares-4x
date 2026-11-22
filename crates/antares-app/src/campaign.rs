@@ -1,3 +1,4 @@
+use super::colonies::{self, Colonies};
 use super::{art::*, colony, construction::Construction, inspector, map::StarMap, research};
 use antares_sim::*;
 use eframe::egui::*;
@@ -10,6 +11,7 @@ pub enum MenuAction {
     Notice(String),
 }
 enum Screen {
+    Colonies,
     Galaxy,
     Colony(ColonyId),
     Build(Construction),
@@ -17,6 +19,9 @@ enum Screen {
 pub struct Campaign {
     pub game: GameState,
     map: StarMap,
+    colonies: Colonies,
+    from_list: bool,
+    queue_from_list: bool,
     planet: Option<PlanetId>,
     screen: Screen,
     research: bool,
@@ -57,6 +62,9 @@ impl Campaign {
         Self {
             game,
             map,
+            colonies: Colonies::default(),
+            from_list: false,
+            queue_from_list: false,
             planet: None,
             screen: Screen::Galaxy,
             research: false,
@@ -92,14 +100,17 @@ impl Campaign {
         let mut command = None;
         let mut action = None;
         let key = |key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key));
-        if !self.research && !ctx.memory(|m| m.any_popup_open()) {
+        if self.colonies.dialog.is_none() && !self.research && !ctx.memory(|m| m.any_popup_open()) {
             if key(Key::Escape) {
                 if self.resident.take().is_some() {
                     return None;
                 }
                 if self.summary.take().is_none() {
                     self.screen = match &self.screen {
+                        Screen::Build(_) if self.queue_from_list => Screen::Colonies,
                         Screen::Build(d) => Screen::Colony(d.colony),
+                        Screen::Colony(_) if self.from_list => Screen::Colonies,
+                        Screen::Colonies => Screen::Galaxy,
                         Screen::Colony(_) => Screen::Galaxy,
                         Screen::Galaxy => {
                             self.map.fleet = None;
@@ -119,8 +130,34 @@ impl Campaign {
             }
         }
         let mut visit = None;
+        let mut open_list = None;
         match &mut self.screen {
+            Screen::Colonies => {
+                self.from_list = true;
+                let nav = CentralPanel::default()
+                    .show(ctx, |ui| {
+                        self.colonies.show(ui, &self.game, c, a, &mut command)
+                    })
+                    .inner;
+                match nav {
+                    Some(colonies::Action::Back) => {
+                        self.from_list = false;
+                        self.screen = Screen::Galaxy;
+                    }
+                    Some(colonies::Action::Surface(id)) => {
+                        self.resident = None;
+                        self.screen = Screen::Colony(id);
+                    }
+                    Some(colonies::Action::Queue(id)) => {
+                        self.queue_from_list = true;
+                        self.screen = Screen::Build(Construction::new(&self.game.colonies()[&id]));
+                    }
+                    None => {}
+                }
+            }
             Screen::Galaxy => {
+                self.from_list = false;
+                self.queue_from_list = false;
                 let active = self.summary.is_none() && !self.research;
                 let (w, h) = (ctx.screen_rect().width(), ctx.screen_rect().height());
                 SidePanel::right("command rail")
@@ -132,6 +169,7 @@ impl Campaign {
                             if let Some(order) = rail(ui, &self.game, c, a) {
                                 match order {
                                     RailAction::Turn => command = Some(PlayerCommand::EndTurn),
+                                    RailAction::Colonies(food) => open_list = Some(food),
                                     RailAction::Research => self.research = true,
                                 }
                             }
@@ -221,13 +259,23 @@ impl Campaign {
                     })
                     .inner;
                 match next {
+                    Some(colony::ColonyAction::Transport) => {
+                        if let Some(r) = self.resident {
+                            self.colonies.transport(id, r, None);
+                        }
+                    }
                     Some(colony::ColonyAction::Return) => {
                         self.resident = None;
                         self.map.star = None;
                         self.map.course_fleet = None;
-                        self.screen = Screen::Galaxy;
+                        self.screen = if self.from_list {
+                            Screen::Colonies
+                        } else {
+                            Screen::Galaxy
+                        };
                     }
                     Some(colony::ColonyAction::Change) => {
+                        self.queue_from_list = false;
                         self.resident = None;
                         self.screen = Screen::Build(Construction::new(&self.game.colonies()[&id]))
                     }
@@ -240,10 +288,21 @@ impl Campaign {
                     .show(ctx, |ui| draft.show(ui, &self.game, c, a, &mut command))
                     .inner
                 {
-                    self.screen = Screen::Colony(draft.colony);
+                    self.screen = if self.queue_from_list {
+                        Screen::Colonies
+                    } else {
+                        Screen::Colony(draft.colony)
+                    };
                 }
             }
         }
+        if let Some(food) = open_list {
+            self.screen = Screen::Colonies;
+            if food {
+                self.colonies.focus_food();
+            }
+        }
+        self.colonies.confirm(ctx, &self.game, c, &mut command);
         if let Some(target) = visit {
             self.visit(target);
         }
@@ -321,7 +380,11 @@ impl Campaign {
                         self.map.course_fleet = None;
                     }
                     if let Some(id) = build {
-                        self.screen = Screen::Colony(id);
+                        self.screen = if self.queue_from_list {
+                            Screen::Colonies
+                        } else {
+                            Screen::Colony(id)
+                        };
                     }
                     let mut count = 0;
                     for e in &events {
@@ -354,6 +417,7 @@ impl Campaign {
 }
 
 enum RailAction {
+    Colonies(bool),
     Turn,
     Research,
 }
@@ -436,6 +500,13 @@ fn rail(ui: &mut Ui, g: &GameState, c: &ContentRegistry, a: &Art) -> Option<Rail
                 {
                     return Some(RailAction::Research);
                 }
+            } else if i == 1 || i == 2 {
+                if plate(ui, hit, ("colonies", i), &tip)
+                    .on_hover_text(&tip)
+                    .clicked()
+                {
+                    return Some(RailAction::Colonies(i == 2));
+                }
             } else {
                 ui.interact(hit, ui.id().with(i), Sense::hover())
                     .on_hover_text(tip);
@@ -458,6 +529,29 @@ impl Report {
     fn from_event(g: &GameState, c: &ContentRegistry, event: &TurnEvent) -> Option<Self> {
         let player = g.player_empire();
         let (message, target) = match event {
+            TurnEvent::ColonyReport {
+                turn,
+                owner,
+                colony,
+                report,
+            } if *owner == player => {
+                let name = &g.colonies().get(colony)?.name;
+                let detail = match report {
+                    ColonyReport::Birth(r) => format!("resident #{} born", r.0),
+                    ColonyReport::Loss(r) => format!("resident #{} lost to deprivation", r.0),
+                    ColonyReport::Arrival(r) => format!("resident #{} arrived", r.0),
+                    ColonyReport::TransitLoss(r) => format!("settler #{} lost on arrival", r.0),
+                    ColonyReport::Freight(n) => format!("completed {n} freight units"),
+                    ColonyReport::HousingEnded => "Housing finished at capacity".into(),
+                    ColonyReport::Shortage { food, industry } => {
+                        format!("unmet demand · {food} food, {industry} PP")
+                    }
+                };
+                (
+                    format!("Turn {turn} · {name} · {detail}"),
+                    Destination::Colony(*colony),
+                )
+            }
             TurnEvent::StarExplored { empire, star_id } if *empire == player => (
                 format!("Survey complete at {}.", g.stars().get(star_id)?.name),
                 Destination::System(*star_id),
@@ -485,23 +579,25 @@ impl Report {
             TurnEvent::BuildingCompleted {
                 colony_id,
                 building_id,
+                turn,
                 ..
             } if g.colonies().get(colony_id)?.owner == player => (
                 format!(
-                    "{} finished construction of {}.",
+                    "Turn {turn} · {} finished construction of {}.",
                     g.colonies()[colony_id].name,
                     c.buildings().get(building_id)?.name
                 ),
                 Destination::Colony(*colony_id),
             ),
             TurnEvent::ShipBuilt {
+                turn,
                 ship_id,
                 star_id,
                 hull_id,
                 fleet_id,
             } if g.ships().get(ship_id)?.owner == player => (
                 format!(
-                    "{} launched a {}.",
+                    "Turn {turn} · {} launched a {}.",
                     g.stars().get(star_id)?.name,
                     c.hulls().get(hull_id)?.name
                 ),

@@ -3,6 +3,11 @@ use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ColonyYields {
+    pub local_net: i32,
+    pub imports: i32,
+    pub exports: i32,
+    pub(crate) food_half: [i32; 4],
+    pub(crate) industry_half: [i32; 4],
     pub food_produced: i32,
     pub growth: BTreeMap<String, i32>,
     pub morale: i32,
@@ -32,6 +37,10 @@ impl ColonyYields {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct EmpireSummary {
+    pub freight_reserved: u32,
+    pub freight_used: u32,
+    pub freight_free: u32,
+    pub freight_upkeep: i32,
     pub treasury: i32,
     pub net_income: i32,
     pub food_net: i32,
@@ -123,9 +132,11 @@ impl GameState {
             .get(&id)
             .ok_or(CommandError::UnknownEmpire(id))?;
         let mut income = Income::default();
-        for colony in self.colonies.values().filter(|c| c.owner == id) {
-            income.add(colony, &self.colony_yields(content, colony.id)?)?;
+        let forecast = self.forecast(content, id)?;
+        for (id, y) in &forecast.colonies {
+            income.add(&self.colonies[id], y)?;
         }
+        income.tax = sum(income.tax, -forecast.upkeep)?;
         let mut range = 0.0f32;
         for fleet in self.fleets.values().filter(|f| f.owner == id) {
             range = range.max(self.fleet_stats(content, fleet)?.1);
@@ -138,6 +149,10 @@ impl GameState {
             None => None,
         };
         Ok(EmpireSummary {
+            freight_reserved: forecast.reserved,
+            freight_used: forecast.shipped,
+            freight_free: forecast.free,
+            freight_upkeep: forecast.upkeep,
             treasury: empire.treasury,
             net_income: income.tax,
             food_net: income.food,
@@ -154,34 +169,30 @@ impl GameState {
         events: &mut Vec<TurnEvent>,
     ) -> Result<(), CommandError> {
         let mut incomes = BTreeMap::<EmpireId, Income>::new();
-        for id in self.colonies.keys().copied().collect::<Vec<_>>() {
-            let yields = self.colony_yields(content, id)?;
+        let mut forecasts = BTreeMap::new();
+        for owner in self.empires.keys().copied() {
+            let forecast = self.forecast(content, owner)?;
+            let income = incomes.entry(owner).or_default();
+            income.tax = -forecast.upkeep;
+            for (id, y) in forecast.colonies {
+                income.add(&self.colonies[&id], &y)?;
+                forecasts.insert(id, y);
+            }
+        }
+        for (id, yields) in forecasts {
+            self.apply_growth(content, id, &yields, events)?;
             let colony = self.colonies.get_mut(&id).unwrap();
-            incomes
-                .entry(colony.owner)
-                .or_default()
-                .add(colony, &yields)?;
-            for (species, delta) in &yields.growth {
-                let progress = colony.growth.entry(species.clone()).or_default();
-                *progress = sum(*progress, *delta)?;
-                if *progress >= 1000 {
-                    *progress -= 1000;
-                    let race = &content.races[species];
-                    let job = if yields.food_net == 0
-                        && self.planets[&colony.planet_id].climate.supports_farming()
-                        && race.diet == Diet::Organic
-                    {
-                        Job::Farmer
-                    } else {
-                        Job::Worker
-                    };
-                    colony.residents.push(crate::galaxy::make_resident(
-                        &mut self.next_resident_id,
-                        colony.owner,
-                        Species::Stock(species.clone()),
-                        job,
-                    )?);
+            if colony.is_housing(content) {
+                if colony.population() >= yields.max_population {
+                    colony.build_queue.remove(0);
+                    events.push(TurnEvent::ColonyReport {
+                        turn: self.turn,
+                        owner: colony.owner,
+                        colony: id,
+                        report: ColonyReport::HousingEnded,
+                    });
                 }
+                continue;
             }
             let Some(front) = colony.build_queue.first() else {
                 // Idle industry is unused. Work carried from a previous project is retained.
@@ -195,6 +206,20 @@ impl GameState {
                 let star_id = colony.star_id;
                 let item = colony.build_queue.remove(0);
                 match item {
+                    BuildItem::Project(key) => {
+                        let project = &content.projects[&key];
+                        let empire = self.empires.get_mut(&owner).unwrap();
+                        empire.freight = empire
+                            .freight
+                            .checked_add(project.units)
+                            .ok_or(CommandError::LimitReached)?;
+                        events.push(TurnEvent::ColonyReport {
+                            turn: self.turn,
+                            owner,
+                            colony: id,
+                            report: ColonyReport::Freight(project.units),
+                        });
+                    }
                     BuildItem::Building(building_id) => {
                         self.colonies
                             .get_mut(&id)
@@ -202,6 +227,7 @@ impl GameState {
                             .buildings
                             .insert(building_id.clone());
                         events.push(TurnEvent::BuildingCompleted {
+                            turn: self.turn,
                             colony_id: id,
                             star_id,
                             building_id,
@@ -216,6 +242,7 @@ impl GameState {
                         };
                         let ship_id = self.add_ship(fleet_id, &content.hulls[&hull_id])?;
                         events.push(TurnEvent::ShipBuilt {
+                            turn: self.turn,
                             ship_id,
                             fleet_id,
                             star_id,

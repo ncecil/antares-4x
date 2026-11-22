@@ -1,0 +1,12 @@
+[[projects]]
+id = "freighter_fleet"
+name = "Freighter Fleet"
+kind = "Freight"
+cost = 50
+units = 5
+
+[[projects]]
+id = "housing"
+name = "Housing"
+kind = "Housing"
+cost = 0

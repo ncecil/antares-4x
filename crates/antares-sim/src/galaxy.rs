@@ -199,6 +199,7 @@ impl GameState {
         let homes = home_stars(&stars, first, config.empire_count);
         let mut state = Self {
             turn: 1,
+            settlers: vec![],
             galaxy_width: size.width,
             galaxy_height: size.height,
             rng,
@@ -341,7 +342,7 @@ impl GameState {
         let mut person = 0;
         for (phase, job) in [(0, Job::Worker), (1, Job::Farmer), (2, Job::Worker)] {
             while person < self.colonies[&id].residents.len() {
-                let y = self.colony_yields(content, id)?;
+                let y = self.local_yields(content, id)?;
                 let needed = match phase {
                     0 => y.gross_production - y.cleanup < y.industry_demand,
                     1 => y.food_net < 0,
@@ -354,7 +355,7 @@ impl GameState {
                 person += 1;
             }
         }
-        let y = self.colony_yields(content, id)?;
+        let y = self.local_yields(content, id)?;
         if person > 0 && y.research <= y.gross_production - y.cleanup {
             self.colonies.get_mut(&id).unwrap().residents[person - 1].job = Job::Scientist;
         }
@@ -417,6 +418,7 @@ impl GameState {
                 growth: BTreeMap::new(),
                 paid_work: 0,
                 blockaded: false,
+                outpost: false,
                 buildings: BTreeSet::new(),
                 build_queue: vec![],
                 production_stored: 0,

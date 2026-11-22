@@ -5,6 +5,15 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerCommand {
+    Transfer {
+        source: ColonyId,
+        resident: ResidentId,
+        destination: ColonyId,
+        accept_loss: bool,
+    },
+    ScrapFreight {
+        units: u32,
+    },
     MoveFleet {
         fleet_id: FleetId,
         destination: StarId,
@@ -36,6 +45,12 @@ pub enum PlayerCommand {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TurnEvent {
+    ColonyReport {
+        turn: u32,
+        owner: EmpireId,
+        colony: ColonyId,
+        report: ColonyReport,
+    },
     StarExplored {
         empire: EmpireId,
         star_id: StarId,
@@ -50,11 +65,15 @@ pub enum TurnEvent {
         star_id: StarId,
     },
     BuildingCompleted {
+        #[serde(default)]
+        turn: u32,
         colony_id: ColonyId,
         star_id: StarId,
         building_id: String,
     },
     ShipBuilt {
+        #[serde(default)]
+        turn: u32,
         ship_id: ShipId,
         fleet_id: FleetId,
         star_id: StarId,
@@ -66,6 +85,16 @@ pub enum TurnEvent {
     },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ColonyReport {
+    Shortage { food: i32, industry: i32 },
+    Loss(ResidentId),
+    Birth(ResidentId),
+    Arrival(ResidentId),
+    TransitLoss(ResidentId),
+    Freight(u32),
+    HousingEnded,
+}
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum CommandError {
     #[error("unknown empire {0:?}")]
@@ -104,6 +133,18 @@ pub enum CommandError {
     UnknownResident,
     #[error("this resident has a fixed specialty")]
     FixedSpecialty,
+    #[error("select another owned colony")]
+    SameColony,
+    #[error("a colony must retain at least one resident")]
+    LastResident,
+    #[error("this resident cannot be transported")]
+    CannotTransport,
+    #[error("the source is blockaded")]
+    Blockaded,
+    #[error("insufficient unreserved freight")]
+    InsufficientFreight,
+    #[error("the destination may lose this settler; explicit confirmation is required")]
+    ArrivalRisk,
     #[error("Lithovores cannot farm")]
     LithovoreFarmer,
     #[error("unknown {kind} ID {id} in content pack")]
@@ -131,6 +172,11 @@ impl BuildItem {
         content: &'a ContentRegistry,
     ) -> Result<(i32, Option<&'a str>), CommandError> {
         match self {
+            BuildItem::Project(id) => content
+                .projects
+                .get(id)
+                .map(|p| (p.cost, None))
+                .ok_or_else(|| missing("project", id)),
             BuildItem::Building(id) => content
                 .buildings
                 .get(id)
@@ -158,6 +204,40 @@ impl GameState {
             .ok_or(CommandError::UnknownEmpire(empire))?;
         let mut events = vec![];
         match cmd {
+            PlayerCommand::Transfer {
+                source,
+                resident,
+                destination,
+                accept_loss,
+            } => {
+                let terms = self.transfer_terms(content, empire, source, resident, destination)?;
+                if terms.at_risk && !accept_loss {
+                    return Err(CommandError::ArrivalRisk);
+                }
+                let c = self.colonies.get_mut(&source).unwrap();
+                let person = c
+                    .residents
+                    .remove(c.residents.iter().position(|r| r.id == resident).unwrap());
+                let trip = Settler {
+                    source,
+                    destination,
+                    owner: empire,
+                    resident: person,
+                    eta: terms.eta,
+                };
+                if trip.eta == 0 {
+                    self.land_settler(content, trip, &mut events)?;
+                } else {
+                    self.settlers.push(trip);
+                }
+            }
+            PlayerCommand::ScrapFreight { units } => {
+                if units == 0 || units > actor.freight.saturating_sub(self.reserved_freight(empire))
+                {
+                    return Err(CommandError::InsufficientFreight);
+                }
+                self.empires.get_mut(&empire).unwrap().freight -= units;
+            }
             PlayerCommand::MoveFleet {
                 fleet_id,
                 destination,
@@ -328,6 +408,7 @@ impl GameState {
                 let mut next = self.clone();
                 next.advance_fleets(content, &mut events)?;
                 next.resolve_economy(content, &mut events)?;
+                next.advance_settlers(content, &mut events)?;
                 next.turn = self.turn.checked_add(1).ok_or(CommandError::LimitReached)?;
                 next.event_log.clone_from(&events);
                 *self = next;
@@ -348,7 +429,11 @@ impl GameState {
         }
         Ok(fleet)
     }
-    fn owned_colony(&self, empire: EmpireId, id: ColonyId) -> Result<&Colony, CommandError> {
+    pub(crate) fn owned_colony(
+        &self,
+        empire: EmpireId,
+        id: ColonyId,
+    ) -> Result<&Colony, CommandError> {
         let colony = self
             .colonies
             .get(&id)

@@ -1150,6 +1150,12 @@ fn resident_limits_cleanup_and_refusals() {
         (y.cleanup, y.production, y.turns_to_build_front),
         (1, 7, Some(6))
     );
+    // Keep the selected worker alive through this deliberately unfed turn.
+    g.colonies
+        .get_mut(&id)
+        .unwrap()
+        .growth
+        .insert("klackon".into(), 500);
     run(&mut g, PlayerCommand::EndTurn);
     assert_eq!(g.colonies[&id].production_stored, 7);
     let r = &mut g.colonies.get_mut(&id).unwrap().residents[1];
@@ -1220,4 +1226,258 @@ fn migrate_v1_with_partial_project_and_continue() {
         g.colonies[&id].build_queue,
         [BuildItem::Ship("frigate".into())]
     );
+}
+
+// Authored logistics boundary: one breadbasket supplies five nonfarmers;
+// the source, destination, totals, and pending resident use real commands.
+fn two_colony_freight() -> (GameState, ColonyId, ColonyId, ResidentId) {
+    let (mut g, _, dest, _) = navigation_fixture();
+    let source = ColonyId(0);
+    let actor = g.player_empire;
+    let pid = g.stars[&dest].planets[0];
+    let p = g.planets.get_mut(&pid).unwrap();
+    p.climate = PlanetClimate::Terran;
+    p.size = PlanetSize::Medium;
+    p.gravity = Gravity::Normal;
+    let target = g.found_colony(pack(), actor, pid).unwrap();
+    let c = g.colonies.get_mut(&target).unwrap();
+    c.residents[0].job = Job::Worker;
+    for _ in 1..5 {
+        c.residents.push(
+            crate::galaxy::make_resident(
+                &mut g.next_resident_id,
+                actor,
+                Species::Stock("human".into()),
+                Job::Worker,
+            )
+            .unwrap(),
+        );
+    }
+    run(
+        &mut g,
+        PlayerCommand::SetPopulationJobs {
+            colony_id: source,
+            farmers: 7,
+            workers: 1,
+            scientists: 0,
+        },
+    );
+    g.empires.get_mut(&actor).unwrap().freight = 5;
+    let mover = g.colonies[&source]
+        .residents
+        .iter()
+        .find(|r| r.job == Job::Worker)
+        .unwrap()
+        .id;
+    (g, source, target, mover)
+}
+
+#[test]
+fn food_routes_displaced_by_passenger_and_restored_once_after_reload() {
+    let (mut g, source, target, resident) = two_colony_freight();
+    let owner = g.player_empire;
+    let before = g.save_to_json().unwrap();
+    let f = g.forecast(pack(), owner).unwrap();
+    assert_eq!((f.shipped, f.reserved, f.free, f.upkeep), (5, 0, 0, 2));
+    assert_eq!(
+        (f.colonies[&source].exports, f.colonies[&target].imports),
+        (5, 5)
+    );
+    let terms = g
+        .transfer_terms(pack(), owner, source, resident, target)
+        .unwrap();
+    assert_eq!((terms.eta, terms.at_risk), (3, false));
+    assert_eq!(g.save_to_json().unwrap(), before);
+    let transfer = PlayerCommand::Transfer {
+        source,
+        resident,
+        destination: target,
+        accept_loss: false,
+    };
+    let mut preview = g.clone();
+    run(&mut preview, transfer.clone());
+    assert_eq!(g.forecast(pack(), owner).unwrap(), f);
+    run(&mut g, transfer);
+    assert_eq!(g, preview);
+    let f = g.forecast(pack(), owner).unwrap();
+    assert_eq!(
+        (f.shipped, f.reserved, f.colonies[&target].food_net),
+        (0, 5, -5)
+    );
+    let next = g.colonies[&source].residents[0].id;
+    rejected(
+        &mut g,
+        owner,
+        PlayerCommand::Transfer {
+            source,
+            resident: next,
+            destination: target,
+            accept_loss: false,
+        },
+        CommandError::InsufficientFreight,
+    );
+    rejected(
+        &mut g,
+        owner,
+        PlayerCommand::ScrapFreight { units: 1 },
+        CommandError::InsufficientFreight,
+    );
+    let mut loaded = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+    let mut arrivals = 0;
+    for i in 0..4 {
+        let events = run(&mut g, PlayerCommand::EndTurn);
+        assert_eq!(events, run(&mut loaded, PlayerCommand::EndTurn));
+        if i == 0 {
+            assert!(events.iter().any(|e|matches!(e,TurnEvent::ColonyReport{colony,report:ColonyReport::Loss(_),..} if *colony==target)));
+        }
+        arrivals+=events.iter().filter(|e|matches!(e,TurnEvent::ColonyReport{report:ColonyReport::Arrival(id),..} if *id==resident)).count();
+        assert_eq!(g.save_to_json().unwrap(), loaded.save_to_json().unwrap());
+    }
+    assert_eq!(arrivals, 1);
+    assert_eq!(g.reserved_freight(owner), 0);
+    assert!(
+        g.colonies[&target]
+            .residents
+            .iter()
+            .any(|r| r.id == resident)
+    );
+    assert!(g.forecast(pack(), owner).unwrap().shipped > 0);
+}
+
+#[test]
+fn local_settlement_blockade_and_accepted_capacity_loss() {
+    let (mut g, source, target, resident) = two_colony_freight();
+    let owner = g.player_empire;
+    let dest = g.colonies[&target].planet_id;
+    g.planets.get_mut(&dest).unwrap().size = PlanetSize::Tiny;
+    let cmd = PlayerCommand::Transfer {
+        source,
+        resident,
+        destination: target,
+        accept_loss: false,
+    };
+    rejected(&mut g, owner, cmd.clone(), CommandError::ArrivalRisk);
+    g.colonies.get_mut(&source).unwrap().blockaded = true;
+    rejected(&mut g, owner, cmd.clone(), CommandError::Blockaded);
+    g.colonies.get_mut(&source).unwrap().blockaded = false;
+    let mut blocked = g.clone();
+    g.colonies
+        .get_mut(&target)
+        .unwrap()
+        .growth
+        .insert("human".into(), 950);
+    run(
+        &mut g,
+        PlayerCommand::Transfer {
+            source,
+            resident,
+            destination: target,
+            accept_loss: true,
+        },
+    );
+    for _ in 0..2 {
+        run(&mut g, PlayerCommand::EndTurn);
+    }
+    assert!(run(&mut g,PlayerCommand::EndTurn).iter().any(|e|matches!(e,TurnEvent::ColonyReport{report:ColonyReport::TransitLoss(r),..} if *r==resident)));
+    blocked.planets.get_mut(&dest).unwrap().size = PlanetSize::Medium;
+    run(&mut blocked, cmd.clone());
+    blocked.colonies.get_mut(&target).unwrap().blockaded = true;
+    for _ in 0..2 {
+        run(&mut blocked, PlayerCommand::EndTurn);
+    }
+    assert!(run(&mut blocked,PlayerCommand::EndTurn).iter().any(|e|matches!(e,TurnEvent::ColonyReport{report:ColonyReport::TransitLoss(r),..} if *r==resident)));
+    let (mut g, source, _, resident) = two_colony_freight();
+    let home = g.colonies[&source].star_id;
+    let pid = PlanetId(g.next_planet_id);
+    g.next_planet_id += 1;
+    let mut orbit = g.planets[&g.colonies[&source].planet_id].clone();
+    orbit.id = pid;
+    orbit.orbit = 1;
+    orbit.colony_id = None;
+    g.planets.insert(pid, orbit);
+    g.stars.get_mut(&home).unwrap().planets.push(pid);
+    let p = g.planets.get_mut(&pid).unwrap();
+    p.body = Body::Planet;
+    p.size = PlanetSize::Large;
+    p.climate = PlanetClimate::Terran;
+    p.special = Special::None;
+    let local = g.found_colony(pack(), owner, pid).unwrap();
+    assert_eq!(
+        g.transfer_terms(pack(), owner, source, resident, local)
+            .unwrap()
+            .eta,
+        0
+    );
+    run(
+        &mut g,
+        PlayerCommand::Transfer {
+            source,
+            resident,
+            destination: local,
+            accept_loss: false,
+        },
+    );
+    assert!(g.settlers.is_empty());
+    assert!(
+        g.colonies[&local]
+            .residents
+            .iter()
+            .any(|r| r.id == resident)
+    );
+}
+
+#[test]
+fn freight_charge_scrapping_housing_and_protected_resident() {
+    let (mut g, source, target, _) = two_colony_freight();
+    let owner = g.player_empire;
+    let c = g.colonies.get_mut(&target).unwrap();
+    c.residents.push(
+        crate::galaxy::make_resident(
+            &mut g.next_resident_id,
+            owner,
+            Species::Stock("human".into()),
+            Job::Worker,
+        )
+        .unwrap(),
+    );
+    g.empires.get_mut(&owner).unwrap().freight = 8;
+    let f = g.forecast(pack(), owner).unwrap();
+    assert_eq!((f.free, f.upkeep), (2, 3));
+    run(&mut g, PlayerCommand::ScrapFreight { units: 4 });
+    assert_eq!(g.colony_yields(pack(), target).unwrap().imports, 4);
+    let c = g.colonies.get_mut(&target).unwrap();
+    c.residents.truncate(1);
+    c.residents[0].job = Job::Farmer;
+    assert_eq!(g.colony_yields(pack(), target).unwrap().growth["human"], 42);
+    let c = g.colonies.get_mut(&target).unwrap();
+    c.residents[0].job = Job::Worker;
+    c.blockaded = true;
+    run(&mut g, PlayerCommand::EndTurn);
+    assert_eq!(g.colonies[&target].population(), 1);
+    assert_eq!(g.colonies[&target].growth["human"], 0);
+    let mover = g.colonies[&target].residents[0].id;
+    g.colonies.get_mut(&target).unwrap().blockaded = false;
+    rejected(
+        &mut g,
+        owner,
+        PlayerCommand::Transfer {
+            source: target,
+            resident: mover,
+            destination: source,
+            accept_loss: false,
+        },
+        CommandError::LastResident,
+    );
+    let base = g.colony_yields(pack(), source).unwrap().growth["human"];
+    run(
+        &mut g,
+        PlayerCommand::SetBuildQueue {
+            colony_id: source,
+            queue: vec![BuildItem::Project("housing".into())],
+        },
+    );
+    let y = g.colony_yields(pack(), source).unwrap();
+    assert!(y.growth["human"] > base);
+    run(&mut g, PlayerCommand::EndTurn);
+    assert_eq!(g.colonies[&source].production_stored, 0);
 }

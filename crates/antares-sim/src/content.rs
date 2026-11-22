@@ -170,8 +170,23 @@ pub(crate) struct WorldRules {
     pub special_weights: [usize; 12],
     pub no_special_percent: usize,
 }
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+pub enum ProjectKind {
+    Freight,
+    Housing,
+}
+#[derive(Debug, Deserialize)]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub cost: i32,
+    pub kind: ProjectKind,
+    #[serde(default)]
+    pub units: u32,
+}
 #[derive(Debug)]
 pub struct ContentRegistry {
+    pub(crate) projects: BTreeMap<String, Project>,
     pub(crate) worlds: WorldRules,
     pub(crate) sizes: BTreeMap<String, GalaxyPreset>,
     pub(crate) races: BTreeMap<String, Race>,
@@ -223,7 +238,7 @@ fn index<T>(
 }
 
 impl ContentRegistry {
-    table_accessors!(sizes: String => GalaxyPreset, races: String => Race,
+    table_accessors!(projects:String=>Project,sizes: String => GalaxyPreset, races: String => Race,
         buildings: String => Building, techs: String => Tech, hulls: String => Hull);
 
     pub fn set_system_names(&mut self, homes: Vec<String>, systems: Vec<String>) {
@@ -255,6 +270,7 @@ impl ContentRegistry {
             }};
         }
         let registry = Self {
+            projects: catalog!(projects, Project),
             worlds: parse(&dir.join("worlds.toml"), &read("worlds.toml")?)?,
             sizes: index("galaxy.toml", galaxy.sizes, |s| &s.id)?,
             star_names: galaxy.star_names,
@@ -273,6 +289,13 @@ impl ContentRegistry {
 
     fn validate(&self) -> Result<(), ContentError> {
         use ContentError::Invalid;
+        for p in self.projects.values() {
+            if p.kind == ProjectKind::Freight && (p.cost <= 0 || p.units == 0)
+                || p.kind == ProjectKind::Housing && p.cost != 0
+            {
+                return Err(Invalid(format!("invalid project {}", p.id)));
+            }
+        }
         let w = &self.worlds;
         if w.size_threshold[4] != 10
             || !w.size_threshold.is_sorted()

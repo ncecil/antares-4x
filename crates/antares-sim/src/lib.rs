@@ -10,6 +10,8 @@ macro_rules! table_accessors {
 mod commands;
 mod content;
 mod economy;
+mod freight;
+pub use freight::*;
 mod galaxy;
 mod labor;
 mod model;

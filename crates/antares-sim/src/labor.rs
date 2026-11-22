@@ -113,7 +113,7 @@ impl GameState {
         }))
     }
 
-    pub fn colony_yields(
+    pub(crate) fn local_yields(
         &self,
         content: &ContentRegistry,
         id: ColonyId,
@@ -170,16 +170,18 @@ impl GameState {
             morale = 0;
         }
         let mut labor = [0i64; 3];
+        let mut food_categories = [0; 4];
+        let mut industry_categories = [0; 4];
         let mut food_half = 0;
         let mut industry_half = 0;
         let mut immune = 0;
         let mut limits = BTreeMap::new();
-        let mut counts = BTreeMap::new();
+
         for r in &c.residents {
             let race = r.species.race(content)?;
             let limit = self.species_limit(content, p, c.owner, &r.species)?;
             limits.insert(&r.species, limit);
-            *counts.entry(&r.species).or_insert(0u32) += 1;
+
             let android = r.species == Species::Android;
             let native = r.species == Species::Native;
             let diet = race.map_or(Diet::Organic, |r| r.diet);
@@ -189,6 +191,26 @@ impl GameState {
                 (_, Diet::Lithovore) => (0, 0),
                 _ => (2, 0),
             };
+            let owner_species = matches!(&r.species,Species::Stock(s) if *s==empire.race_id);
+            let category = if native {
+                3
+            } else if owner_species {
+                0
+            } else if r.conquered {
+                2
+            } else {
+                1
+            };
+            food_categories[category] += food as i32;
+            industry_categories[if android {
+                1
+            } else if owner_species {
+                0
+            } else if r.conquered {
+                3
+            } else {
+                2
+            }] += industry as i32;
             food_half += food;
             industry_half += industry;
             immune += i64::from(android || race.is_some_and(|r| r.tolerant));
@@ -285,43 +307,33 @@ impl GameState {
         let food_demand = (food_half + 1) / 2;
         let industry_demand = (industry_half + 1) / 2;
         let pre_rep = flat[0] + farm;
-        let surplus = (gross - cleanup - industry_demand).max(0);
         let replicated = if installed("food_replicators") {
-            (surplus / 2).min((food_demand - pre_rep).max(0))
+            let mut budget = 2 * (gross - cleanup);
+            let mut reserved = i64::from(industry_categories[0]);
+            let mut target = 0i64;
+            let mut made = 0;
+            for (group, need) in food_categories.iter().enumerate() {
+                match group {
+                    1 => reserved += i64::from(industry_categories[1] + industry_categories[2]),
+                    2 => reserved += i64::from(industry_categories[3]),
+                    _ => {}
+                }
+                target += i64::from(*need);
+                let missing = ((target + 1) / 2 - pre_rep - made).max(0);
+                let batch = missing.min((budget - reserved).max(0) / 4);
+                made += batch;
+                budget -= batch;
+            }
+            made
         } else {
             0
         };
         maintenance += replicated;
-        let tax = (surplus - 2 * replicated) * i64::from(empire.tax_percent) / 100;
-        let production = crate::economy::amount(surplus - 2 * replicated - tax)?;
+        let surplus = (gross - cleanup - industry_demand - 2 * replicated).max(0);
+        let tax = surplus * i64::from(empire.tax_percent) / 100;
+        let production = crate::economy::amount(surplus - tax)?;
         let food = crate::economy::amount(pre_rep + replicated)?;
         let food_net = food - crate::economy::amount(food_demand)?;
-        let mut growth = BTreeMap::new();
-        let mut turns_to_growth = None;
-        for (species, count) in counts {
-            let limit = limits[species];
-            if let Species::Stock(name) = species {
-                let race = &content.races[name];
-                let rad = 2000 * u64::from(limit.saturating_sub(c.population())) * u64::from(count)
-                    / u64::from(limit.max(1));
-                let increment = if food_net >= 0
-                    && gross - cleanup >= industry_demand
-                    && self.population_room(content, c, species)?
-                {
-                    crate::economy::amount(
-                        rad.isqrt() as i64 * (100 + i64::from(race.growth_bonus_pct)) / 100,
-                    )?
-                } else {
-                    0
-                };
-                growth.insert(name.clone(), increment);
-                if increment > 0 {
-                    let left = 1000 - c.growth.get(name).copied().unwrap_or(0);
-                    let turns = (left as u32).div_ceil(increment as u32);
-                    turns_to_growth = Some(turns_to_growth.map_or(turns, |t: u32| t.min(turns)));
-                }
-            }
-        }
         let front = c
             .build_queue
             .first()
@@ -344,9 +356,15 @@ impl GameState {
             maintenance: value(climate.building_upkeep(maintenance))?,
             morale,
             max_population: limits.values().copied().max().unwrap_or(0),
-            growth,
-            turns_to_growth,
+            growth: BTreeMap::new(),
+            turns_to_growth: None,
+            local_net: food_net,
+            imports: 0,
+            exports: 0,
+            food_half: food_categories,
+            industry_half: industry_categories,
             turns_to_build_front: front
+                .filter(|(cost, _)| *cost > 0)
                 .and_then(|(cost, _)| {
                     construction_turns(
                         [cost],

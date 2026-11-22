@@ -163,7 +163,7 @@ impl GameState {
                 .get(&c.planet_id)
                 .is_none_or(|p| p.colony_id != Some(c.id) || p.star_id != c.star_id)
                 || !self.empires.contains_key(&c.owner)
-                || c.residents.is_empty()
+                || c.residents.is_empty() != c.outpost
                 || !c.residents.iter().all(|r| {
                     r.id.0 < self.next_resident_id
                         && residents.insert(r.id)
@@ -184,6 +184,22 @@ impl GameState {
                     "invalid colony links or population/production at {:?}",
                     c.id
                 )));
+            }
+        }
+        for s in &self.settlers {
+            if s.eta == 0
+                || !self.empires.contains_key(&s.owner)
+                || !self.empires.contains_key(&s.resident.allegiance)
+                || !self.colonies.contains_key(&s.destination)
+                || s.resident.id.0 >= self.next_resident_id
+                || !residents.insert(s.resident.id)
+            {
+                return Err(InvalidState("invalid settler in transit".into()));
+            }
+        }
+        for e in self.empires.values() {
+            if self.reserved_freight(e.id) > e.freight {
+                return Err(InvalidState("settlers exceed freight pool".into()));
             }
         }
         let mut seen_ships = BTreeSet::new();

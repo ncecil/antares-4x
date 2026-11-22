@@ -43,7 +43,12 @@ impl Construction {
             .buildings()
             .values()
             .filter(|b| unlocked(&b.requires_tech) && !colony.buildings.contains(&b.id))
-            .map(|b| BuildItem::Building(b.id.clone()));
+            .map(|b| BuildItem::Building(b.id.clone()))
+            .chain(
+                c.projects()
+                    .values()
+                    .map(|p| BuildItem::Project(p.id.clone())),
+            );
         let ships = c
             .hulls()
             .values()
@@ -102,7 +107,7 @@ impl Construction {
             );
             let queued_row = self.row.or_else(|| match &item {
                 BuildItem::Building(_) => self.queue.iter().position(|entry| entry == &item),
-                BuildItem::Ship(_) => None,
+                BuildItem::Ship(_) | BuildItem::Project(_) => None,
             });
             let before = queued_row.unwrap_or(self.queue.len());
             let costs_ahead = self
@@ -113,14 +118,18 @@ impl Construction {
             let cost_ahead: i64 = costs_ahead.clone().map(i64::from).sum();
             let credited =
                 (i64::from(colony.production_stored) - cost_ahead).clamp(0, i64::from(cost));
-            let eta = match construction_turns(
-                costs_ahead.chain([cost]),
-                colony.production_stored,
-                production,
-            ) {
-                Some(1) => "1 turn".into(),
-                Some(n) => format!("{n} turns"),
-                None => "Awaiting industry".into(),
+            let eta = if cost == 0 {
+                "Ongoing".into()
+            } else {
+                match construction_turns(
+                    costs_ahead.chain([cost]),
+                    colony.production_stored,
+                    production,
+                ) {
+                    Some(1) => "1 turn".into(),
+                    Some(n) => format!("{n} turns"),
+                    None => "Awaiting industry".into(),
+                }
             };
             p.text(ui, p.area(299., 65., 163., 25.), eta, 13., Color32::WHITE);
             p.text(
@@ -131,6 +140,10 @@ impl Construction {
                 Color32::WHITE,
             );
             let info = match &item {
+                BuildItem::Project(id) => match c.projects()[id].kind {
+                    ProjectKind::Freight => format!("Adds {} freighters", c.projects()[id].units),
+                    ProjectKind::Housing => "Industry accelerates population growth".into(),
+                },
                 BuildItem::Building(id) => c
                     .buildings()
                     .get(id)

@@ -226,6 +226,7 @@ impl PlanetClimate {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BuildItem {
+    Project(String),
     Building(String),
     Ship(String),
 }
@@ -265,11 +266,21 @@ pub struct Colony {
     pub growth: BTreeMap<String, i32>,
     pub paid_work: i32,
     pub blockaded: bool,
+    #[serde(default)]
+    pub outpost: bool,
     pub buildings: BTreeSet<String>,
     pub build_queue: Vec<BuildItem>,
     pub production_stored: i32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Settler {
+    pub source: ColonyId,
+    pub destination: ColonyId,
+    pub owner: EmpireId,
+    pub resident: Resident,
+    pub eta: u32,
+}
 impl Colony {
     pub fn population(&self) -> u32 {
         self.residents.len() as u32
@@ -326,6 +337,8 @@ pub struct Empire {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameState {
     pub(crate) turn: u32,
+    #[serde(default)]
+    pub(crate) settlers: Vec<Settler>,
     pub(crate) galaxy_width: f32,
     pub(crate) galaxy_height: f32,
     pub(crate) rng: SimRng,
