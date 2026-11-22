@@ -37,6 +37,33 @@ fn turns_left(cost: i32, stored: i32, rate: i32) -> Option<u32> {
     }
 }
 
+/// Estimate completion of the last listed project at today's output. Even a fully
+/// funded project occupies the head of the queue for one End Turn.
+pub fn construction_turns(
+    costs: impl IntoIterator<Item = i32>,
+    stored: i32,
+    rate: i32,
+) -> Option<u64> {
+    let mut work = stored.max(0) as u64;
+    let rate = rate.max(0) as u64;
+    let mut elapsed = 0u64;
+    for cost in costs {
+        let cost = u64::try_from(cost).ok()?;
+        let needed = cost.saturating_sub(work);
+        let turns = if needed == 0 {
+            1
+        } else {
+            if rate == 0 {
+                return None;
+            }
+            needed.div_ceil(rate)
+        };
+        work = work + turns * rate - cost;
+        elapsed += turns;
+    }
+    Some(elapsed)
+}
+
 fn amount(value: i64) -> Result<i32, CommandError> {
     i32::try_from(value).map_err(|_| CommandError::LimitReached)
 }
@@ -130,7 +157,10 @@ impl GameState {
             max_population,
             turns_to_growth,
             turns_to_build_front: front
-                .and_then(|(cost, _)| turns_left(cost, colony.production_stored, production)),
+                .and_then(|(cost, _)| {
+                    construction_turns([cost], colony.production_stored, production)
+                })
+                .map(|turns| turns as u32),
         })
     }
 
@@ -184,20 +214,17 @@ impl GameState {
                 .add(colony, &yields)?;
             let race = &content.races[&self.empires[&colony.owner].race_id];
             grow(colony, &yields, race.growth_bonus_pct);
+            let Some(front) = colony.build_queue.first() else {
+                // Idle industry is unused. Work carried from a previous project is retained.
+                continue;
+            };
             colony.production_stored = sum(colony.production_stored, yields.production)?;
-            let mut completed = 0;
-            for item in &colony.build_queue {
-                let (cost, _) = item.definition(content)?;
-                if colony.production_stored < cost {
-                    break;
-                }
+            let (cost, _) = front.definition(content)?;
+            if colony.production_stored >= cost {
                 colony.production_stored -= cost;
-                completed += 1;
-            }
-            let owner = colony.owner;
-            let star_id = colony.star_id;
-            let finished: Vec<_> = colony.build_queue.drain(..completed).collect();
-            for item in finished {
+                let owner = colony.owner;
+                let star_id = colony.star_id;
+                let item = colony.build_queue.remove(0);
                 match item {
                     BuildItem::Building(building_id) => {
                         self.colonies

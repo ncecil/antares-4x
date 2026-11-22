@@ -78,6 +78,7 @@ impl Construction {
                 });
             });
         }
+        let control_size = (p.rect.height() / 54.).clamp(13., 23.);
         let production = g.colony_yields(c, colony.id).map_or(0, |y| y.production);
         if let Some(item) = self.selected.clone() {
             let (name, cost) = details(c, &item);
@@ -92,23 +93,36 @@ impl Construction {
                 13.,
                 Color32::WHITE,
             );
-            let before = self.row.unwrap_or(self.queue.len());
-            let total = self
+            let queued_row = self.row.or_else(|| match &item {
+                BuildItem::Building(_) => self.queue.iter().position(|entry| entry == &item),
+                BuildItem::Ship(_) => None,
+            });
+            let before = queued_row.unwrap_or(self.queue.len());
+            let costs_ahead = self
                 .queue
                 .iter()
                 .take(before)
-                .map(|item| i64::from(details(c, item).1))
-                .sum::<i64>()
-                + i64::from(cost);
-            let remaining = (total - i64::from(colony.production_stored)).max(0) as u64;
-            let eta = if remaining == 0 {
-                "1 turn".into()
-            } else if production > 0 {
-                format!("{} turns", remaining.div_ceil(production as u64))
-            } else {
-                "Assign industry".into()
+                .map(|item| details(c, item).1);
+            let cost_ahead: i64 = costs_ahead.clone().map(i64::from).sum();
+            let credited =
+                (i64::from(colony.production_stored) - cost_ahead).clamp(0, i64::from(cost));
+            let eta = match construction_turns(
+                costs_ahead.chain([cost]),
+                colony.production_stored,
+                production,
+            ) {
+                Some(1) => "1 turn".into(),
+                Some(n) => format!("{n} turns"),
+                None => "Awaiting industry".into(),
             };
             p.text(ui, p.area(299., 65., 163., 25.), eta, 13., Color32::WHITE);
+            p.text(
+                ui,
+                p.area(202., 112., 261., 24.),
+                format!("Work credited   {credited} / {cost} PP"),
+                13.,
+                Color32::WHITE,
+            );
             let info = match &item {
                 BuildItem::Building(id) => c
                     .buildings()
@@ -139,18 +153,18 @@ impl Construction {
                 && ui
                     .put(
                         p.area(233., 212., 196., 32.),
-                        Button::new("Add to build list"),
+                        Button::new(RichText::new("Add to build list").size(control_size)),
                     )
                     .clicked()
             {
                 self.queue.push(item);
                 self.row = Some(self.queue.len() - 1);
             }
-            if let Some(i) = self.row
+            if let Some(i) = queued_row
                 && ui
                     .put(
                         p.area(233., 254., 196., 28.),
-                        Button::new("Remove from build list"),
+                        Button::new(RichText::new("Remove from build list").size(control_size)),
                     )
                     .clicked()
             {
@@ -183,7 +197,8 @@ impl Construction {
                         if ui
                             .selectable_label(
                                 self.row == Some(i),
-                                format!("{}.  {}", i + 1, details(c, item).0),
+                                RichText::new(format!("{}.  {}", i + 1, details(c, item).0))
+                                    .size(control_size),
                             )
                             .clicked()
                         {

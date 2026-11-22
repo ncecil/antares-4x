@@ -143,9 +143,11 @@ impl InstalledArchive {
 pub enum PanelArt {
     FleetHeader,
     FleetCells,
+    FleetSelection,
     FleetStatus,
     FleetClose,
     System,
+    OrbitSelector,
     Colony,
     ColonySky,
     Construction,
@@ -164,6 +166,7 @@ pub struct AssetAtlas {
     suns: Vec<RgbaImage>,
     planets: Vec<RgbaImage>,
     ships: Vec<RgbaImage>,
+    pub colony_planets: Vec<RgbaImage>,
     orbital_planets: Vec<RgbaImage>,
     fleet_markers: Vec<RgbaImage>,
     console: RgbaImage,
@@ -196,11 +199,13 @@ impl AssetAtlas {
         use PanelArt::*;
         let mut panels = BTreeMap::new();
         for (panel, index) in [
-            (FleetHeader, 51),
-            (FleetCells, 53),
-            (FleetStatus, 55),
-            (FleetClose, 66),
+            (FleetHeader, 52),
+            (FleetCells, 54),
+            (FleetSelection, 11),
+            (FleetStatus, 56),
+            (FleetClose, 72),
             (System, 73),
+            (OrbitSelector, 75),
         ] {
             panels.insert(panel, buffer.decode(index, |e| decode_sprite(e, &palette))?);
         }
@@ -248,6 +253,9 @@ impl AssetAtlas {
             console,
             // The main map uses a bank of six sizes per spectral class.
             stars: buffer.sprites(&palette, (148..184).step_by(6))?,
+            colony_planets: install
+                .archive("COLSYSDI.LBX")?
+                .sprites(&colony_palette, 11..61)?,
             orbital_planets: buffer.sprites(&palette, 92..142)?,
             fleet_markers: buffer.sprites(&palette, (208..240).step_by(4))?,
             suns: buffer.sprites(&palette, 83..89)?,

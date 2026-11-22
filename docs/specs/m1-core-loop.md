@@ -145,7 +145,7 @@ Input: `GalaxyConfig { seed: u64, size_id: String, empire_count: usize, player_r
   - Resolves all colonies in deterministic `ColonyId` order:
     - Computes `food_produced`, `food_consumed = population`, `production`, `research`, `maintenance_cost`.
     - Updates `growth_progress` & increments `population` (assigning new pop to Farmer if colony food net < 0, else Worker).
-    - Adds `production` to `production_stored`. While `build_queue` is non-empty and `production_stored >= cost`: pop front item, deduct cost, apply completion (insert building into `colony.buildings` or spawn ship into an orbiting fleet at `colony.star_id`), emit `TurnEvent::BuildingCompleted` or `TurnEvent::ShipBuilt`.
+    - An idle colony retains previously earned work and earns no new construction credit. With an active queue, add this turn's industry and check the head once. When funded, deduct its cost, complete that building or ship, and carry the excess forward. Queue edits retain earned work. The next project can finish on a subsequent turn.
   - Resolves empire treasury (`+ 1 BC per population` base tax minus building maintenance) and empire research (`research_progress += total_empire_research`; if `active_research` cost reached, unlock tech, deduct cost, clear `active_research`, emit `TurnEvent::TechResearched`).
   - Increments `turn += 1`.
 

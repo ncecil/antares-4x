@@ -19,6 +19,7 @@ pub struct Art {
     pub ships: Vec<TextureHandle>,
     pub stars: Vec<TextureHandle>,
     pub suns: Vec<TextureHandle>,
+    pub colony_planets: Vec<TextureHandle>,
     pub planets: Vec<TextureHandle>,
     fields: Vec<TextureHandle>,
     markers: Vec<TextureHandle>,
@@ -31,6 +32,8 @@ impl Art {
         };
         let upload =
             |name: String, i: &RgbaImage| ctx.load_texture(name, buffer(i), TextureOptions::LINEAR);
+        let pixel_art =
+            |name, i: &RgbaImage| ctx.load_texture(name, buffer(i), TextureOptions::NEAREST);
         let cropped = |name: String, image: &RgbaImage| {
             let mut bounds = Rect::NOTHING;
             for (i, pixel) in image.pixels.as_chunks::<4>().0.iter().enumerate() {
@@ -49,7 +52,7 @@ impl Art {
             } else {
                 full
             };
-            ctx.load_texture(name, image, TextureOptions::LINEAR)
+            ctx.load_texture(name, image, TextureOptions::NEAREST)
         };
         Self {
             panels: a
@@ -82,7 +85,7 @@ impl Art {
                 .collect(),
             ships: ShipIconKind::ALL
                 .into_iter()
-                .map(|kind| cropped(format!("{kind:?}"), a.ship_icon(kind)))
+                .map(|kind| pixel_art(format!("{kind:?}"), a.ship_icon(kind)))
                 .collect(),
             stars: (0..6)
                 .map(|i| upload(format!("star {i}"), a.galaxy_star(i)))
@@ -90,8 +93,14 @@ impl Art {
             suns: (0..6)
                 .map(|i| upload(format!("sun {i}"), a.system_sun(i)))
                 .collect(),
+            colony_planets: a
+                .colony_planets
+                .iter()
+                .enumerate()
+                .map(|(i, p)| pixel_art(format!("colony planet {i}"), p))
+                .collect(),
             planets: (0..50)
-                .map(|i| upload(format!("planet {i}"), a.orbital_planet(i / 5, i % 5)))
+                .map(|i| cropped(format!("planet {i}"), a.orbital_planet(i / 5, i % 5)))
                 .collect(),
             markers: a
                 .fleet_markers()

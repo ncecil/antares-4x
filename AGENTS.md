@@ -55,7 +55,7 @@ Verify **gameplay correctness, determinism, and playable UX** — not DOS memory
   3. `cargo test --workspace`
 - **Simulation testing (`antares-sim`):** Write focused unit tests for rules/edge cases **plus** multi-turn headless integration tests that exercise real player workflows (colonize, build, research, move, combat, save, reload, continue) and verify seed determinism (saving and reloading mid-run must produce identical state to an uninterrupted run).
 - **Asset testing (`antares-assets`):** Unit tests must construct synthetic in-memory LBX fixtures so CI and asset-free machines run the full test suite. Local Steam-install tests must skip gracefully when no MOO2 installation is found.
-- **Client testing (`antares-app`):** Verify startup with installed LBX assets and an actionable error when required assets are missing or invalid.
+- **Client testing (`antares-app`):** Verify startup with installed LBX assets and an actionable error when required assets are missing or invalid. Before handing off a player-facing change, play the affected interaction in the running client and inspect its artwork and controls at full window resolution.
 - **What we do NOT build:** No DOSBox automation, no x86 register comparators, no shadow C/Rust lockstep harnesses, no memory-byte parity tests.
 - **Human playtest gate:** Every milestone ends with Nick playtesting the running binary for ~10 minutes using `PLAYTEST.md`. Always update `PLAYTEST.md` on the final UI/integration ticket of a milestone with exact launch commands and what to try.
 

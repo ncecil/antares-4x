@@ -96,29 +96,37 @@ pub fn surface(
         14.,
         Color32::from_rgb(190, 183, 225),
     );
-    let orbit = p.area(18., 25., 88., 55.);
+    let globe = &a.colony_planets[planet.climate as usize * 5 + planet.size as usize];
+    let size = globe.size_vec2();
     fitted(
         ui,
-        &a.planets[planet.climate as usize * 5 + planet.size as usize],
-        orbit,
+        globe,
+        p.area(23. - size.x / 2., 43. - size.y / 2., size.x, size.y),
     );
     p.text(
         ui,
-        p.area(4., 78., 110., 19.),
+        p.area(37., 28., 72., 27.),
+        format!("Orbit {}", planet.orbit + 1),
+        13.,
+        MUTED,
+    );
+    p.text(
+        ui,
+        p.area(7., 57., 106., 23.),
         format!("{:?}", planet.climate),
-        14.,
+        15.,
         AMBER,
     );
     p.text(
         ui,
-        p.area(4., 98., 110., 18.),
+        p.area(6., 85., 107., 19.),
         format!("{:?} · {:?}", planet.size, planet.richness),
         10.,
         MUTED,
     );
     p.text(
         ui,
-        p.area(4., 120., 110., 20.),
+        p.area(6., 115., 107., 22.),
         format!("Pop {} / {}", colony.population, y.max_population),
         13.,
         Color32::WHITE,

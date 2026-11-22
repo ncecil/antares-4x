@@ -12,12 +12,13 @@ pub fn fleet(
 ) {
     let r = ui.max_rect();
     let unit = (r.height() / 600.).clamp(1., 1.55);
-    let width = 230. * unit;
-    let origin = pos2(r.left() + 20., r.bottom() - 22. - 196. * unit);
-    let panel = Panel::new(
-        Rect::from_min_size(origin, vec2(width, 196. * unit)),
-        vec2(230., 196.),
-    );
+    let rows = f.ships.len().div_ceil(3).max(1);
+    let visible_rows = rows.min(if r.height() / unit < 390. { 1 } else { 3 });
+    let grid_height = 56. * visible_rows as f32;
+    let footer = 35. + grid_height;
+    let native = vec2(198., footer + 123.);
+    let origin = pos2(r.left() + 16., r.bottom() - 12. - native.y * unit);
+    let panel = Panel::new(Rect::from_min_size(origin, native * unit), native);
     ui.interact(
         panel.rect,
         ui.id().with("fleet panel"),
@@ -27,57 +28,83 @@ pub fn fleet(
     picture(
         ui,
         &a.panels[&PanelArt::FleetHeader],
-        area(0., 0., 230., 32.),
+        area(0., 0., 198., 35.),
     );
     panel.text(
         ui,
-        area(7., 4., 216., 22.),
+        area(7., 5., 184., 24.),
         format!("{} Fleet {}", g.empires()[&f.owner].name, f.id.0),
         15.,
         Color32::LIGHT_GREEN,
     );
-    let cells = area(0., 31., 230., 74.);
-    ui.painter().image(
-        a.panels[&PanelArt::FleetCells].id(),
-        cells,
-        Rect::from_min_max(Pos2::ZERO, pos2(0.855, 0.36)),
-        Color32::WHITE,
-    );
-    ui.scope_builder(UiBuilder::new().max_rect(cells.shrink(6.)), |ui| {
-        ScrollArea::horizontal().show(ui, |ui| {
-            ui.horizontal(|ui| {
-                for id in &f.ships {
-                    let ship = &g.ships()[id];
-                    let Some(hull) = c.hulls().get(&ship.hull_id) else {
-                        continue;
-                    };
-                    let tex = a.ship(hull);
-                    let (rect, response) =
-                        ui.allocate_exact_size(vec2(62., 51.) * unit, Sense::click());
-                    ui.painter()
-                        .rect_filled(rect, 2., Color32::from_rgb(12, 23, 60));
-                    fitted(ui, tex, rect.shrink(6.));
-                    if map.ship == Some(*id) {
-                        ui.painter().rect_stroke(
-                            rect,
-                            2.,
-                            Stroke::new(2_f32, AMBER),
-                            StrokeKind::Inside,
+    let selected_ship = map
+        .ship
+        .filter(|id| f.ships.contains(id))
+        .and_then(|id| g.ships().get(&id));
+    let cells = area(0., 35., 198., grid_height);
+    ui.scope_builder(UiBuilder::new().max_rect(cells), |ui| {
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        ScrollArea::vertical()
+            .id_salt(("fleet rows", f.id))
+            .max_height(cells.height())
+            .show(ui, |ui| {
+                for group in f.ships.chunks(3) {
+                    let (row, _) =
+                        ui.allocate_exact_size(vec2(cells.width(), 56. * unit), Sense::hover());
+                    ui.painter().image(
+                        a.panels[&PanelArt::FleetCells].id(),
+                        row,
+                        Rect::from_min_max(Pos2::ZERO, pos2(1., 56. / 169.)),
+                        Color32::WHITE,
+                    );
+                    // The small fleet sheet has three 58-pixel bays beginning at x=13.
+                    for (col, id) in group.iter().enumerate() {
+                        let ship = &g.ships()[id];
+                        let Some(hull) = c.hulls().get(&ship.hull_id) else {
+                            continue;
+                        };
+                        let center = row.min + vec2(42. + 58. * col as f32, 28.) * unit;
+                        let slot = Rect::from_center_size(center, vec2(54., 50.) * unit);
+                        if selected_ship.is_none_or(|selected| selected.id == *id) {
+                            let field = &a.panels[&PanelArt::FleetSelection];
+                            picture(
+                                ui,
+                                field,
+                                Rect::from_center_size(center, field.size_vec2() * unit),
+                            );
+                        }
+                        let tex = a.ship(hull);
+                        picture(
+                            ui,
+                            tex,
+                            Rect::from_center_size(center, tex.size_vec2() * unit),
                         );
-                    }
-                    if response
-                        .on_hover_text(format!("{} · {} pc/turn", ship.name, hull.speed))
-                        .clicked()
-                    {
-                        map.ship = Some(*id);
+                        if map.ship == Some(*id) {
+                            ui.painter().rect_stroke(
+                                slot,
+                                1.,
+                                Stroke::new(1_f32, AMBER),
+                                StrokeKind::Inside,
+                            );
+                        }
+                        if plate(ui, slot, id, &ship.name)
+                            .on_hover_text(format!("{} · {} pc/turn", ship.name, hull.speed))
+                            .clicked()
+                        {
+                            map.ship = Some(*id);
+                        }
                     }
                 }
             });
-        });
     });
+    picture(
+        ui,
+        &a.panels[&PanelArt::FleetStatus],
+        area(0., footer, 198., 37.),
+    );
     if plate(
         ui,
-        area(8., 106., 46., 22.),
+        area(10., footer + 3., 46., 20.),
         "all ships",
         "Show whole fleet",
     )
@@ -85,10 +112,6 @@ pub fn fleet(
     {
         map.ship = None;
     }
-    let selected_ship = map
-        .ship
-        .filter(|id| f.ships.contains(id))
-        .and_then(|id| g.ships().get(&id));
     let status = match f.location {
         FleetLocation::Orbiting(id) => format!("Orbiting {}", g.stars()[&id].name),
         FleetLocation::InTransit { destination, .. } => format!(
@@ -97,44 +120,50 @@ pub fn fleet(
             turns(g.fleet_eta_turns(c, f.id, destination))
         ),
     };
-    let status_rect = area(0., 104., 230., 28.);
-    picture(ui, &a.panels[&PanelArt::FleetStatus], status_rect);
     panel.text(
         ui,
-        area(55., 105., 165., 23.),
+        area(55., footer + 2., 132., 20.),
         status,
-        13.,
+        12.,
         Color32::LIGHT_GREEN,
     );
-    let info = area(1., 131., 228., 37.);
-    ui.painter()
-        .rect_filled(info, 1., Color32::from_rgb(17, 19, 31));
+    ui.painter().rect_filled(
+        area(2., footer + 34., 194., 58.),
+        1.,
+        Color32::from_rgb(17, 19, 31),
+    );
     if f.owner == g.player_empire()
         && let Ok(range) = g.fleet_fuel_range_pc(c, f.id)
     {
         panel.text(
             ui,
-            area(1., 132., 228., 16.),
+            area(2., footer + 34., 194., 16.),
             format!("Fuel range   {range:.1} pc from colonies"),
             11.,
             ACCENT,
         );
         panel.text(
             ui,
-            area(1., 149., 228., 16.),
+            area(2., footer + 50., 194., 16.),
             selected_ship.map_or("Right-click a star to set course", |s| s.name.as_str()),
             11.,
             MUTED,
         );
     }
     if let FleetLocation::Orbiting(id) = f.location {
-        let inspect = area(1., 166., 141., 29.);
-        if ui.put(inspect, Button::new("Inspect system")).clicked() {
+        let inspect = area(6., footer + 67., 186., 22.);
+        if ui
+            .put(
+                inspect,
+                Button::new(RichText::new("Inspect system").size(12. * unit)),
+            )
+            .clicked()
+        {
             map.fleet = None;
             map.star = Some(id);
         }
     }
-    let close = area(145., 166., 83., 29.);
+    let close = area(1., footer + 91., 195., 32.);
     picture(ui, &a.panels[&PanelArt::FleetClose], close);
     if plate(ui, close, "close fleet", "Close fleet").clicked() {
         map.fleet = None;
@@ -180,6 +209,7 @@ pub fn system(
         map.star = None;
         map.course_fleet = None;
     }
+    let action_text = |label| RichText::new(label).size((12. * scale).max(12.));
     if let Some(fleet_id) = map.course_fleet {
         let button = p.area(8., 239., 245., 25.);
         let label = format!(
@@ -187,7 +217,7 @@ pub fn system(
             fleet_id.0,
             turns(g.fleet_eta_turns(c, fleet_id, id))
         );
-        if ui.put(button, Button::new(label)).clicked() {
+        if ui.put(button, Button::new(action_text(label))).clicked() {
             *cmd = Some(PlayerCommand::MoveFleet {
                 fleet_id,
                 destination: id,
@@ -209,12 +239,7 @@ pub fn system(
         *selected = star.planets.first().copied();
     }
     let center = p.area(171., 125., 0., 0.).min;
-    fitted(
-        ui,
-        &a.suns[star.class as usize],
-        Rect::from_center_size(center, Vec2::splat(38. * scale)),
-    );
-    let radii = |orbit: usize| vec2(30. + 25. * orbit as f32, 16. + 11. * orbit as f32) * scale;
+    let radii = |orbit: usize| vec2(46. + 22. * orbit as f32, 23. + 9. * orbit as f32) * scale;
     for orbit in 0..star.planets.len().max(5) {
         ui.painter().add(Shape::ellipse_stroke(
             center,
@@ -222,6 +247,11 @@ pub fn system(
             Stroke::new(1_f32, Color32::from_rgb(79, 77, 128)),
         ));
     }
+    fitted(
+        ui,
+        &a.suns[star.class as usize],
+        Rect::from_center_size(center, Vec2::splat(38. * scale)),
+    );
     for (i, pid) in star.planets.iter().enumerate() {
         let planet = &g.planets()[pid];
         let radii = radii(i);
@@ -234,9 +264,12 @@ pub fn system(
             &a.planets[planet.climate as usize * 5 + planet.size as usize],
             area,
         );
-        if *selected == Some(*pid) {
-            ui.painter()
-                .circle_stroke(point, size * 0.55, Stroke::new(1_f32, AMBER));
+        if star.planets.len() > 1 && *selected == Some(*pid) {
+            fitted(
+                ui,
+                &a.panels[&PanelArt::OrbitSelector],
+                area.expand(3. * scale),
+            );
         }
         let label = format!(
             "Orbit {} · {:?} · {:?} · {:?}",
@@ -271,7 +304,10 @@ pub fn system(
     if let Some(colony) = planet.colony_id.map(|id| &g.colonies()[&id]) {
         if colony.owner == g.player_empire() {
             if ui
-                .put(info, Button::new(format!("Enter {}   ›", colony.name)))
+                .put(
+                    info,
+                    Button::new(action_text(format!("Enter {}   ›", colony.name))),
+                )
                 .clicked()
             {
                 return Some(colony.id);
@@ -294,7 +330,10 @@ pub fn system(
                     .is_some_and(|h| h.can_colonize)
             })
     }) {
-        if ui.put(info, Button::new("Colonize planet")).clicked() {
+        if ui
+            .put(info, Button::new(action_text("Colonize planet".into())))
+            .clicked()
+        {
             *cmd = Some(PlayerCommand::ColonizePlanet {
                 fleet_id: f.id,
                 planet_id: pid,
@@ -321,7 +360,10 @@ pub fn system(
                     .values()
                     .filter(|f| f.location == FleetLocation::Orbiting(id))
                 {
-                    if ui.small_button(format!("Fleet {}", f.id.0)).clicked() {
+                    if ui
+                        .button(action_text(format!("Fleet {}", f.id.0)))
+                        .clicked()
+                    {
                         map.fleet = Some(f.id);
                     }
                 }

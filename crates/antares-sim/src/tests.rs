@@ -525,32 +525,79 @@ fn research_unlocks_building_and_production_completes_queue_in_order() {
             BuildItem::Ship("colony_ship".into()),
         ]),
     );
+    assert_eq!(g.colonies[&id].production_stored, 0);
     assert_eq!(
         g.colony_yields(pack(), id).unwrap().turns_to_build_front,
-        Some(1)
+        Some(7)
     );
     let old_ships = g.ships.len();
+    for _ in 0..6 {
+        run(&mut g, PlayerCommand::EndTurn);
+    }
+    assert_eq!(g.colonies[&id].production_stored, 54);
     let events = run(&mut g, PlayerCommand::EndTurn);
-    assert!(
-        matches!(&events[events.len()-2..],[TurnEvent::BuildingCompleted {building_id,..},TurnEvent::ShipBuilt {hull_id,..}] if building_id == "automated_factory" && hull_id == "scout")
-    );
-    assert_eq!(g.ships.len(), old_ships + 1);
-    assert_eq!(
-        g.fleets[&FleetId(2)].location,
-        FleetLocation::Orbiting(home)
-    );
-    assert_eq!(g.colonies[&id].production_stored, 28 * 9 - 60 - 40);
+    assert!(events.iter().any(|e| matches!(e, TurnEvent::BuildingCompleted { building_id, .. } if building_id == "automated_factory")));
+    assert_eq!(g.colonies[&id].production_stored, 3);
+    // The factory starts producing and costing maintenance the following turn.
+    assert_eq!(g.empires[&player].treasury, 50 + 34 * 5);
     let y = g.colony_yields(pack(), id).unwrap();
     assert_eq!(
         (y.food_net, y.maintenance, y.production, y.research),
         (0, 4, 17, 3)
     );
-    assert_eq!(y.turns_to_build_front, Some(6));
-    // The new factory starts costing maintenance and producing on the following turn.
-    assert_eq!(g.empires[&player].treasury, 50 + 28 * 5);
+    assert_eq!(y.turns_to_build_front, Some(3));
+    for _ in 0..3 {
+        run(&mut g, PlayerCommand::EndTurn);
+    }
+    assert_eq!(g.ships.len(), old_ships + 1);
+    assert_eq!(
+        g.fleets[&FleetId(2)].location,
+        FleetLocation::Orbiting(home)
+    );
+    assert_eq!(g.colonies[&id].production_stored, 14);
     let summary = g.empire_summary(pack(), player).unwrap();
     assert_eq!((summary.net_income, summary.research_per_turn), (4, 3));
     assert_eq!(g.colonies[&id].population, 8);
+}
+
+#[test]
+fn idle_turns_preserve_earned_credit_and_funded_ships_launch_one_per_turn() {
+    let mut g = game();
+    let id = ColonyId(0);
+    let scout = BuildItem::Ship("scout".into());
+    let queue = |queue| PlayerCommand::SetBuildQueue {
+        colony_id: id,
+        queue,
+    };
+    run(&mut g, queue(vec![BuildItem::Ship("colony_ship".into())]));
+    for _ in 0..10 {
+        run(&mut g, PlayerCommand::EndTurn);
+    }
+    run(&mut g, queue(vec![]));
+    for _ in 0..5 {
+        run(&mut g, PlayerCommand::EndTurn);
+    }
+    assert_eq!(g.colonies[&id].production_stored, 90);
+    g = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+    run(&mut g, queue(vec![scout.clone(), scout]));
+    assert_eq!(construction_turns([40, 40], 90, 9), Some(2));
+    for (remaining, credit) in [(1, 59), (0, 28)] {
+        let events = run(&mut g, PlayerCommand::EndTurn);
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(e, TurnEvent::ShipBuilt { .. }))
+                .count(),
+            1
+        );
+        assert_eq!(g.colonies[&id].build_queue.len(), remaining);
+        assert_eq!(g.colonies[&id].production_stored, credit);
+    }
+    run(&mut g, PlayerCommand::EndTurn);
+    assert_eq!(g.colonies[&id].production_stored, 28);
+    assert_eq!(construction_turns([60], 0, 8), Some(8));
+    assert_eq!(construction_turns([60], 52, 8), Some(1));
+    assert_eq!(construction_turns([60], 52, 0), None);
 }
 
 #[test]
