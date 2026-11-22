@@ -26,6 +26,7 @@ pub struct Campaign {
     planet: Option<PlanetId>,
     screen: Screen,
     research: bool,
+    evolution: Option<Vec<TraitChoice>>,
     resident: Option<ResidentId>,
     summary: Option<usize>,
     feed: VecDeque<Report>,
@@ -70,6 +71,7 @@ impl Campaign {
             planet: None,
             screen: Screen::Galaxy,
             research: false,
+            evolution: None,
             resident: None,
             summary: None,
             feed,
@@ -77,6 +79,10 @@ impl Campaign {
     }
     fn visit(&mut self, target: Destination) {
         self.summary = None;
+        if matches!(target, Destination::Research) {
+            self.research = true;
+            return;
+        }
         self.screen = Screen::Galaxy;
         self.map.fleet = None;
         match target {
@@ -122,13 +128,13 @@ impl Campaign {
                         }
                     };
                 }
-            } else if self.summary.is_none() && matches!(self.screen, Screen::Galaxy) {
-                if key(Key::Space) || key(Key::Enter) {
-                    command = Some(PlayerCommand::EndTurn);
-                }
-                if key(Key::R) {
-                    self.research = true;
-                }
+            } else if self.summary.is_none() && key(Key::R) {
+                self.research = true;
+            } else if self.summary.is_none()
+                && matches!(self.screen, Screen::Galaxy)
+                && (key(Key::Space) || key(Key::Enter))
+            {
+                command = Some(PlayerCommand::EndTurn);
             }
         }
         let mut visit = None;
@@ -380,7 +386,11 @@ impl Campaign {
             }
         }
         if self.research {
-            self.research = research::show(ctx, &self.game, c, &mut command);
+            self.research =
+                research::show(ctx, &self.game, c, a, &mut command, &mut self.evolution);
+            if !self.research {
+                self.evolution = None;
+            }
         }
         if let Some(cmd) = command {
             let end = cmd == PlayerCommand::EndTurn;
@@ -475,8 +485,12 @@ fn rail(ui: &mut Ui, g: &GameState, c: &ContentRegistry, a: &Art) -> Option<Rail
                     "{} · {}/{} RP · {}% chance next turn",
                     t.name,
                     empire.research_progress,
-                    t.cost,
-                    breakthrough_chance(t.cost, empire.research_progress, s.research_per_turn)
+                    empire.research_cost(c, t),
+                    breakthrough_chance(
+                        empire.research_cost(c, t),
+                        empire.research_progress,
+                        s.research_per_turn
+                    )
                 )
             })
             .unwrap_or_else(|| "Select research".into());
@@ -660,6 +674,35 @@ impl Report {
                     c.hulls().get(hull_id)?.name
                 ),
                 colony_id.map_or(Destination::Fleet(*fleet_id, *star_id), Destination::Colony),
+            ),
+            TurnEvent::ArtifactDiscovery {
+                empire,
+                star_id,
+                grants,
+            } if *empire == player => {
+                let names = grants
+                    .iter()
+                    .filter_map(|k| c.techs().get(k))
+                    .map(|t| t.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let discovery = if names.is_empty() {
+                    "Site surveyed. No new application.".into()
+                } else {
+                    format!("Learned {names}.")
+                };
+                (
+                    format!("Artifacts at {}. {discovery}", g.stars().get(star_id)?.name),
+                    Destination::Research,
+                )
+            }
+            TurnEvent::HyperAdvanced {
+                empire,
+                tech_id,
+                level,
+            } if *empire == player => (
+                format!("{} reached level {level}.", c.techs().get(tech_id)?.name),
+                Destination::Research,
             ),
             TurnEvent::TechResearched { empire, tech_id } if *empire == player => (
                 format!("Research completed on {}.", c.techs().get(tech_id)?.name),

@@ -42,7 +42,22 @@ impl GameState {
         }
         let climate = self.effective_climate(col);
         let ok = match item {
-            BuildItem::Ship(_) => true,
+            BuildItem::Ship(id) => {
+                if c.hulls[id].command_points >= 3
+                    && !["star_base", "battlestation", "star_fortress"]
+                        .iter()
+                        .any(|k| col.buildings.contains(*k))
+                {
+                    return Err(CommandError::Order("This hull needs a Star Base or better"));
+                }
+                for key in ["nuclear_drive", "standard_fuel_cells"] {
+                    if !e.known_techs.contains(key) {
+                        return Err(CommandError::MissingTech(key.into()));
+                    }
+                }
+                true
+            }
+
             BuildItem::Project(id) => match c.projects[id].kind {
                 ProjectKind::Android(_) => self.population_room(c, col, &Species::Android)?,
                 _ => true,
@@ -73,13 +88,13 @@ impl GameState {
                 match b.kind {
                     BuildingKind::Installation => match id.as_str() {
                         "capitol" => {
-                            c.races[&e.race_id].government != Government::Unification
+                            e.race(c).government != Government::Unification
                                 && !self.colonies.values().any(|world| {
                                     world.owner == col.owner && world.buildings.contains(id)
                                 })
                         }
                         "holo_simulator" | "pleasure_dome" => {
-                            c.races[&e.race_id].government != Government::Unification
+                            e.race(c).government != Government::Unification
                         }
                         "artemis_system_net" => !self.colonies.values().any(|world| {
                             world.owner == col.owner
@@ -290,7 +305,7 @@ impl GameState {
         if queue.is_empty() && col.auto_build {
             let y = self.local_yields(c, id)?;
             let empire = &self.empires[&owner];
-            let race = &c.races[&empire.race_id];
+            let race = empire.race(c);
             let planet = &self.planets[&col.planet_id];
             let summary = self.empire_summary(c, owner)?;
             let wealth = if empire.treasury >= 1500 {

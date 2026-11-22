@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, path::Path};
 use thiserror::Error;
 
-pub const SAVE_VERSION: u32 = 2;
+pub const SAVE_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveFile {
@@ -38,7 +38,7 @@ impl GameState {
             save_version: u32,
         }
         let header: Header = serde_json::from_str(json)?;
-        if header.save_version != 1 && header.save_version != SAVE_VERSION {
+        if !(1..=SAVE_VERSION).contains(&header.save_version) {
             return Err(SaveError::UnsupportedVersion(header.save_version));
         }
         let mut save: SaveFile = if header.save_version == 1 {
@@ -69,6 +69,23 @@ impl GameState {
             {
                 e.research_seed = u64::from(e.id.0);
                 e.initialize_fields(&fields);
+            }
+        }
+        if header.save_version < 3 {
+            for p in save
+                .state
+                .planets
+                .values()
+                .filter(|p| p.special == Special::Artifacts)
+            {
+                if save
+                    .state
+                    .empires
+                    .values()
+                    .any(|e| e.explored_stars.contains(&p.star_id))
+                {
+                    save.state.claimed_artifacts.insert(p.star_id);
+                }
             }
         }
         save.state.validate_links()?;
@@ -130,8 +147,24 @@ impl GameState {
                 "invalid turn, galaxy dimensions or player empire".into(),
             ));
         }
+        if self.claimed_artifacts.iter().any(|id| {
+            self.stars.get(id).is_none_or(|star| {
+                !star.planets.iter().any(|p| {
+                    self.planets
+                        .get(p)
+                        .is_some_and(|p| p.special == Special::Artifacts)
+                })
+            })
+        }) {
+            return Err(InvalidState("unknown artifact site".into()));
+        }
         for e in self.empires.values() {
-            if e.is_human != (e.id == self.player_empire)
+            if e.evolved_traits.is_some_and(|t| {
+                !(0..=6).contains(&t[0])
+                    || t[0] % 2 != 0
+                    || t[1..10].iter().any(|v| !(0..=3).contains(v))
+                    || !e.known_techs.contains("evolutionary_mutation")
+            }) || e.is_human != (e.id == self.player_empire)
                 || e.tax_percent > 50
                 || !e.tax_percent.is_multiple_of(10)
                 || e.research_progress < 0

@@ -63,6 +63,9 @@ pub enum PlayerCommand {
     SelectResearch {
         tech_id: String,
     },
+    Evolve {
+        choices: Vec<TraitChoice>,
+    },
     EndTurn,
 }
 
@@ -103,6 +106,16 @@ pub enum TurnEvent {
         fleet_id: FleetId,
         star_id: StarId,
         hull_id: String,
+    },
+    HyperAdvanced {
+        empire: EmpireId,
+        tech_id: String,
+        level: u32,
+    },
+    ArtifactDiscovery {
+        empire: EmpireId,
+        star_id: StarId,
+        grants: Vec<String>,
     },
     TechResearched {
         empire: EmpireId,
@@ -233,6 +246,13 @@ impl GameState {
             .ok_or(CommandError::UnknownEmpire(empire))?;
         let mut events = vec![];
         match cmd {
+            PlayerCommand::Evolve { choices } => {
+                let mut draft = EvolutionDraft::begin(actor, content)?;
+                for choice in choices {
+                    draft.edit(content, choice)?;
+                }
+                self.empires.get_mut(&empire).unwrap().evolved_traits = Some(draft.finish()?);
+            }
             PlayerCommand::SetTax { percent } => {
                 if percent > 50 || !percent.is_multiple_of(10) {
                     return Err(CommandError::Order(
@@ -550,16 +570,20 @@ impl GameState {
         content: &ContentRegistry,
         empire: EmpireId,
     ) -> Result<(f32, f32), CommandError> {
-        let mut speed = 0.0;
-        let mut range = 0.0;
+        let mut speed = 0.0_f32;
+        let mut range = 0.0_f32;
         for id in &self.empires[&empire].known_techs {
             let effects = &content
                 .techs
                 .get(id)
                 .ok_or_else(|| missing("tech", id))?
                 .effects;
-            speed += effects.fleet_speed_bonus;
-            range += effects.fuel_range_bonus;
+            speed = speed.max(effects.fleet_speed_bonus);
+            range = if effects.unlimited_fuel {
+                f32::INFINITY
+            } else {
+                range.max(effects.fuel_range_bonus)
+            };
         }
         Ok((speed, range))
     }
@@ -606,7 +630,7 @@ impl GameState {
         self.fleet_stats(content, fleet).map(|(_, range)| range)
     }
 
-    fn in_range(&self, empire: EmpireId, destination: StarId, range: f32) -> bool {
+    pub(crate) fn in_range(&self, empire: EmpireId, destination: StarId, range: f32) -> bool {
         let dest = self.stars[&destination].position;
         self.colonies
             .values()
@@ -674,6 +698,8 @@ impl GameState {
                         star_id: destination,
                     });
                 }
+                let owner = fleet.owner;
+                self.search_artifacts(content, owner, destination, events);
                 events.push(TurnEvent::FleetArrived {
                     fleet_id: id,
                     star_id: destination,

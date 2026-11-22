@@ -15,6 +15,19 @@ impl Species {
 }
 
 impl GameState {
+    fn resident_race<'a>(
+        &self,
+        c: &'a ContentRegistry,
+        owner: EmpireId,
+        species: &Species,
+    ) -> Result<Option<std::borrow::Cow<'a, Race>>, CommandError> {
+        if let Species::Stock(key) = species
+            && self.empires[&owner].race_id == *key
+        {
+            return Ok(Some(self.empires[&owner].race(c)));
+        }
+        Ok(species.race(c)?.map(std::borrow::Cow::Borrowed))
+    }
     pub fn effective_climate(&self, c: &Colony) -> PlanetClimate {
         let raw = self.planets[&c.planet_id].climate;
         if raw == PlanetClimate::Radiated
@@ -47,8 +60,8 @@ impl GameState {
             if !self.farmland(content, c)? {
                 return Err(CommandError::NoFarmland);
             }
-            if r.species
-                .race(content)?
+            if self
+                .resident_race(content, c.owner, &r.species)?
                 .is_some_and(|race| race.diet == Diet::Lithovore)
             {
                 return Err(CommandError::LithovoreFarmer);
@@ -64,7 +77,8 @@ impl GameState {
         owner: EmpireId,
         species: &Species,
     ) -> Result<u32, CommandError> {
-        let race = species.race(content)?;
+        let inherited = self.resident_race(content, owner, species)?;
+        let race = inherited.as_deref();
         let colony = planet.colony_id.and_then(|id| self.colonies.get(&id));
         let climate = colony.map_or(planet.climate, |c| self.effective_climate(c));
         let mut limit = i64::from(planet.capacity(
@@ -124,10 +138,7 @@ impl GameState {
             .ok_or(CommandError::UnknownColony(id))?;
         let p = &self.planets[&c.planet_id];
         let empire = &self.empires[&c.owner];
-        let owner = content
-            .races
-            .get(&empire.race_id)
-            .ok_or_else(|| missing("race", &empire.race_id))?;
+        let owner = empire.race(content);
         let climate = self.effective_climate(c);
         let installed = |key: &str| c.buildings.contains(key);
         let known = |key: &str| empire.known_techs.contains(key);
@@ -183,7 +194,8 @@ impl GameState {
         let mut limits = BTreeMap::new();
 
         for r in &c.residents {
-            let race = r.species.race(content)?;
+            let inherited = self.resident_race(content, c.owner, &r.species)?;
+            let race = inherited.as_deref();
             let limit = self.species_limit(content, p, c.owner, &r.species)?;
             limits.insert(&r.species, limit);
 

@@ -9,7 +9,7 @@ impl GameState {
         y: &ColonyYields,
     ) -> Result<i32, CommandError> {
         let owner = &self.empires[&col.owner];
-        let race = &c.races[&owner.race_id];
+        let race = owner.race(c);
         let regular = col
             .residents
             .iter()
@@ -54,7 +54,7 @@ impl GameState {
         owner: EmpireId,
     ) -> Result<(i32, i32), CommandError> {
         let empire = &self.empires[&owner];
-        let w = c.races[&empire.race_id].warlord;
+        let w = empire.race(c).warlord;
         let comm = [
             "tachyon_communications",
             "sub_space_communications",

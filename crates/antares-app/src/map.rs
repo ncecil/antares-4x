@@ -157,6 +157,7 @@ impl StarMap {
         let human = &g.empires()[&g.player_empire()];
         if let Some(f) = friendly
             && let Ok(range) = g.fleet_fuel_range_pc(c, f.id)
+            && range.is_finite()
         {
             let bases: BTreeSet<_> = g
                 .colonies()

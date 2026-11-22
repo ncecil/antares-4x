@@ -10,6 +10,7 @@ pub const MUTED: Color32 = Color32::from_rgb(150, 170, 193);
 pub const UV: Rect = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
 
 pub struct Art {
+    pub research_headers: Vec<TextureHandle>,
     pub panels: BTreeMap<PanelArt, TextureHandle>,
     pub landscapes: Vec<TextureHandle>,
     pub nebulae: Vec<TextureHandle>,
@@ -55,6 +56,12 @@ impl Art {
             ctx.load_texture(name, image, TextureOptions::NEAREST)
         };
         Self {
+            research_headers: a
+                .research_headers
+                .iter()
+                .enumerate()
+                .map(|(i, header)| pixel_art(format!("Research discipline {i}"), header))
+                .collect(),
             panels: a
                 .panels
                 .iter()

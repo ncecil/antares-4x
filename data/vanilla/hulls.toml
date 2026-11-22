@@ -10,6 +10,7 @@ hull_class = "Frigate"
 
 [[hulls]]
 id = "colony_ship"
+requires_tech = "colony_ship"
 name = "Colony Ship"
 cost = 250
 speed = 2.0
@@ -36,3 +37,45 @@ speed = 2.0
 fuel_range = 4.0
 can_colonize = false
 hull_class = "Destroyer"
+
+[[hulls]]
+id = "cruiser"
+name = "Cruiser"
+command_points = 3
+cost = 250
+speed = 2.0
+fuel_range = 4.0
+can_colonize = false
+hull_class = "Cruiser"
+
+[[hulls]]
+id = "battleship"
+name = "Battleship"
+command_points = 4
+cost = 600
+speed = 2.0
+fuel_range = 4.0
+can_colonize = false
+hull_class = "Battleship"
+
+[[hulls]]
+id = "titan"
+name = "Titan"
+command_points = 5
+cost = 1500
+speed = 2.0
+fuel_range = 4.0
+can_colonize = false
+hull_class = "Titan"
+requires_tech = "titan_construction"
+
+[[hulls]]
+id = "doom_star"
+name = "Doom Star"
+command_points = 6
+cost = 4000
+speed = 2.0
+fuel_range = 4.0
+can_colonize = false
+hull_class = "Doom Star"
+requires_tech = "doom_star_construction"

@@ -149,7 +149,7 @@ impl GameState {
             .map(|(_, y)| i64::from(y.local_net))
             .sum();
         let food_sale = food_sale.max(0)
-            / if content.races[&empire.race_id].fantastic_traders {
+            / if empire.race(content).fantastic_traders {
                 1
             } else {
                 2
@@ -166,7 +166,11 @@ impl GameState {
         let active_research_turns = match &empire.active_research {
             Some(id) => {
                 let tech = content.techs.get(id).ok_or_else(|| missing("tech", id))?;
-                first_research_chance_in(tech.cost, empire.research_progress, income.research)
+                first_research_chance_in(
+                    empire.research_cost(content, tech),
+                    empire.research_progress,
+                    income.research,
+                )
             }
             None => None,
         };
@@ -329,13 +333,27 @@ impl GameState {
             empire.treasury = sum(empire.treasury, income.tax)?;
             if let Some(id) = &empire.active_research {
                 let tech = content.techs.get(id).ok_or_else(|| missing("tech", id))?;
-                let chance =
-                    breakthrough_chance(tech.cost, empire.research_progress, income.research);
+                let chance = breakthrough_chance(
+                    empire.research_cost(content, tech),
+                    empire.research_progress,
+                    income.research,
+                );
                 let roll = self.rng.index(100) + 1;
                 if roll <= usize::from(chance) {
                     empire.research_progress = 0;
                     let selected = id.clone();
-                    for tech_id in empire.grant_selected(content, selected) {
+                    let grants = empire.grant_selected(content, selected.clone());
+                    if let Some(level) = content
+                        .research_field(&selected)
+                        .and_then(|f| empire.hyper_levels.get(&f.id))
+                    {
+                        events.push(TurnEvent::HyperAdvanced {
+                            empire: empire.id,
+                            tech_id: selected,
+                            level: *level,
+                        });
+                    }
+                    for tech_id in grants {
                         events.push(TurnEvent::TechResearched {
                             empire: empire.id,
                             tech_id,

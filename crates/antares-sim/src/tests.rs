@@ -719,8 +719,8 @@ fn save_roundtrips_files_rng_and_reports_unknown_versions_or_broken_links() {
     assert_eq!(g, loaded);
     assert_eq!(g.rng.next_u64(), loaded.rng.next_u64());
     assert!(matches!(
-        GameState::load_from_json(r#"{"save_version":3,"state":"future format"}"#),
-        Err(SaveError::UnsupportedVersion(3))
+        GameState::load_from_json(r#"{"save_version":4,"state":"future format"}"#),
+        Err(SaveError::UnsupportedVersion(4))
     ));
     assert!(matches!(
         GameState::load_from_json("{"),
@@ -1987,4 +1987,543 @@ fn huge_accounts_and_passengers_are_isolated_by_owner() {
         run(&mut loaded, PlayerCommand::EndTurn)
     );
     assert_eq!(g, loaded);
+}
+
+#[test]
+fn prewarp_foundations_open_the_yard_and_survive_reload() {
+    let c = pack();
+    let mut g = GameState::new_campaign(
+        c,
+        config("small", 2, 1),
+        Civilization::PreWarp,
+        ShipRules::Tactical,
+    )
+    .unwrap();
+    assert_eq!(c.fields.len(), 83);
+    assert_eq!(
+        c.techs
+            .values()
+            .filter_map(|t| t.application)
+            .collect::<BTreeSet<_>>(),
+        (0..212).collect()
+    );
+    let player = g.player_empire;
+    assert!(g.fleets.is_empty());
+    let id = ColonyId(0);
+    let scout = BuildItem::Ship("scout".into());
+    assert!(!g.offers(c, &g.colonies[&id]).contains(&scout));
+    let scientists: Vec<_> = g.colonies[&id]
+        .residents
+        .iter()
+        .filter(|r| r.job == Job::Worker)
+        .map(|r| r.id)
+        .collect();
+    for resident_id in scientists {
+        run(
+            &mut g,
+            PlayerCommand::AssignResident {
+                colony_id: id,
+                resident_id,
+                job: Job::Scientist,
+            },
+        );
+    }
+    let rival = g.empires[&EmpireId(1)].known_techs.clone();
+    for (chosen, count) in [
+        ("standard_fuel_cells", 4),
+        ("nuclear_drive", 3),
+        ("laser_cannon", 3),
+    ] {
+        run(
+            &mut g,
+            PlayerCommand::SelectResearch {
+                tech_id: chosen.into(),
+            },
+        );
+        while g.empires[&player].active_research.is_some() {
+            let mut loaded = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+            let ev = run(&mut g, PlayerCommand::EndTurn);
+            assert_eq!(run(&mut loaded, PlayerCommand::EndTurn), ev);
+            assert_eq!(g, loaded);
+            if g.empires[&player].active_research.is_none() {
+                assert_eq!(ev.iter().filter(|e|matches!(e,TurnEvent::TechResearched{empire,..} if *empire == player)).count(),count);
+            }
+            assert!(g.turn < 100);
+        }
+    }
+    assert_eq!(g.empires[&EmpireId(1)].known_techs, rival);
+    assert!(g.offers(c, &g.colonies[&id]).contains(&scout));
+    assert!(
+        !g.offers(c, &g.colonies[&id])
+            .contains(&BuildItem::Ship("colony_ship".into()))
+    );
+    let workers: Vec<_> = g.colonies[&id]
+        .residents
+        .iter()
+        .filter(|r| r.job == Job::Scientist)
+        .map(|r| r.id)
+        .collect();
+    for resident_id in workers {
+        run(
+            &mut g,
+            PlayerCommand::AssignResident {
+                colony_id: id,
+                resident_id,
+                job: Job::Worker,
+            },
+        );
+    }
+    run(
+        &mut g,
+        PlayerCommand::SetBuildQueue {
+            colony_id: id,
+            queue: vec![scout],
+        },
+    );
+    let fleet = loop {
+        let events = run(&mut g, PlayerCommand::EndTurn);
+        if let Some(fleet) = events.iter().find_map(|e| match e {
+            TurnEvent::ShipBuilt { fleet_id, .. } => Some(*fleet_id),
+            _ => None,
+        }) {
+            break fleet;
+        }
+        assert!(g.turn < 200);
+    };
+    let home = g.colonies[&id].star_id;
+    let destination = g
+        .stars
+        .keys()
+        .copied()
+        .find(|s| *s != home && g.is_star_in_fuel_range(c, player, fleet, *s))
+        .unwrap();
+    run(
+        &mut g,
+        PlayerCommand::MoveFleet {
+            fleet_id: fleet,
+            destination,
+        },
+    );
+}
+
+#[test]
+fn survey_claim_grants_an_application_only_once() {
+    let c = pack();
+    let seed = 70;
+    let mut g = GameState::new_game(c, config("small", 1, seed)).unwrap();
+    let owner = g.player_empire;
+    let fleet = FleetId(0);
+    let target = g.stars.keys().copied().find(|id| {
+        !g.empires[&owner].explored_stars.contains(id)
+            && g.stars[id]
+                .planets
+                .iter()
+                .any(|p| g.planets[p].special == Special::Artifacts)
+            && g.is_star_in_fuel_range(c, owner, fleet, *id)
+    });
+    let destination = target.unwrap();
+    let home = g.colonies[&ColonyId(0)].star_id;
+    let fly = |g: &mut GameState, destination| {
+        run(
+            g,
+            PlayerCommand::MoveFleet {
+                fleet_id: fleet,
+                destination,
+            },
+        );
+        let mut result = Vec::new();
+        while matches!(g.fleets[&fleet].location, FleetLocation::InTransit { .. }) {
+            let mut loaded = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+            let events = run(g, PlayerCommand::EndTurn);
+            assert_eq!(events, run(&mut loaded, PlayerCommand::EndTurn));
+            assert_eq!(*g, loaded);
+            result.extend(events);
+        }
+        result
+    };
+    let before = g.empires[&owner].known_techs.clone();
+    let events = fly(&mut g, destination);
+    let grants = events
+        .iter()
+        .find_map(|e| match e {
+            TurnEvent::ArtifactDiscovery { grants, .. } => Some(grants),
+            _ => None,
+        })
+        .unwrap();
+    assert!((1..=2).contains(&grants.len()));
+    assert!(
+        grants
+            .iter()
+            .all(|id| !before.contains(id) && g.empires[&owner].known_techs.contains(id))
+    );
+    let building = grants
+        .iter()
+        .flat_map(|key| &c.techs[key].effects.unlocks)
+        .find(|key| {
+            g.check_product(
+                c,
+                &g.colonies[&ColonyId(0)],
+                &BuildItem::Building((*key).clone()),
+            )
+            .is_ok()
+        })
+        .unwrap();
+    assert_eq!(grants, &["biospheres"]);
+    let project = BuildItem::Building(building.clone());
+    run(
+        &mut g,
+        PlayerCommand::SetBuildQueue {
+            colony_id: ColonyId(0),
+            queue: vec![project.clone()],
+        },
+    );
+    eprintln!(
+        "Seed {seed}, turn {}, fleet 0 at {}, acquired {grants:?}, queued {project:?}",
+        g.turn, g.stars[&destination].name
+    );
+    fly(&mut g, home);
+    assert!(
+        !fly(&mut g, destination)
+            .iter()
+            .any(|e| matches!(e, TurnEvent::ArtifactDiscovery { .. }))
+    );
+}
+
+#[test]
+fn six_civilization_openings_and_advanced_huge_continue_after_reload() {
+    let c = pack();
+    for (size, count) in [("small", 4), ("huge", 14)] {
+        for level in [
+            Civilization::PreWarp,
+            Civilization::Average,
+            Civilization::Advanced,
+        ] {
+            for rules in [ShipRules::Tactical, ShipRules::Strategic] {
+                let mut g =
+                    GameState::new_campaign(c, config(size, count, 7), level, rules).unwrap();
+                for (&owner, e) in &g.empires {
+                    assert_eq!(e.ship_rules, rules);
+                    let n = g.colonies.values().filter(|col| col.owner == owner).count();
+                    let ships = g.ships.values().filter(|s| s.owner == owner).count();
+                    let account = g.empire_summary(c, owner).unwrap();
+                    assert!(account.research_per_turn >= 0);
+                    if level == Civilization::Advanced {
+                        assert!(
+                            n >= 2 && e.freight >= 10 && ships > 0,
+                            "{size} {rules:?} {owner:?}: {n} colonies, {ships} ships"
+                        );
+                        assert!(e.research_fields.as_ref().unwrap().len() >= 26);
+                    } else {
+                        assert_eq!(n, 1);
+                        assert_eq!(ships, if level == Civilization::Average { 3 } else { 0 });
+                    }
+                    if level != Civilization::PreWarp {
+                        assert_eq!(
+                            e.known_techs.contains("extended_fuel_tanks"),
+                            rules == ShipRules::Tactical
+                        );
+                    }
+                }
+                if level == Civilization::Advanced && size == "small" {
+                    let e = &g.empires[&g.player_empire];
+                    eprintln!(
+                        "{rules:?}: {} yards, {} ships, {} BC, {} freight, {} RP/turn",
+                        g.colonies.values().filter(|col| col.owner == e.id).count(),
+                        g.ships.values().filter(|s| s.owner == e.id).count(),
+                        e.treasury,
+                        e.freight,
+                        g.empire_summary(c, e.id).unwrap().research_per_turn
+                    );
+                }
+                let key = c
+                    .techs
+                    .values()
+                    .find(|t| g.empires[&g.player_empire].can_research(c, t))
+                    .unwrap()
+                    .id
+                    .clone();
+                run(&mut g, PlayerCommand::SelectResearch { tech_id: key });
+                let mut copy = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+                assert_eq!(
+                    run(&mut copy, PlayerCommand::EndTurn),
+                    run(&mut g, PlayerCommand::EndTurn)
+                );
+                assert_eq!(copy, g);
+            }
+        }
+    }
+}
+
+#[test]
+fn an_outside_application_changes_only_its_receivers_project() {
+    let c = pack();
+    let mut g = game();
+    let owner = g.player_empire;
+    for (race, active, grant, after) in [
+        (
+            "human",
+            "deuterium_fuel_cells",
+            "tritanium_armor",
+            Some("deuterium_fuel_cells"),
+        ),
+        (
+            "human",
+            "deuterium_fuel_cells",
+            "deuterium_fuel_cells",
+            None,
+        ),
+        (
+            "psilon",
+            "deuterium_fuel_cells",
+            "deuterium_fuel_cells",
+            Some("tritanium_armor"),
+        ),
+    ] {
+        let e = g.empires.get_mut(&owner).unwrap();
+        e.race_id = race.into();
+        e.known_techs.remove("tritanium_armor");
+        e.known_techs.remove("deuterium_fuel_cells");
+        e.research_progress = 63;
+        run(
+            &mut g,
+            PlayerCommand::SelectResearch {
+                tech_id: active.into(),
+            },
+        );
+        g.empires
+            .get_mut(&owner)
+            .unwrap()
+            .grant_outside(c, &c.techs[grant]);
+        assert_eq!(g.empires[&owner].active_research.as_deref(), after);
+        assert_eq!(
+            g.empires[&owner].research_progress,
+            if after.is_some() { 63 } else { 0 }
+        );
+    }
+}
+
+#[test]
+fn advanced_campaign_earns_hyper_level_and_mutation() {
+    let c = pack();
+    let mut setup = config("small", 2, 1);
+    setup.player_race_id = "psilon".into();
+    let mut g =
+        GameState::new_campaign(c, setup, Civilization::Advanced, ShipRules::Tactical).unwrap();
+    let owner = g.player_empire;
+    for key in ["evolutionary_mutation", "hyper_biology"] {
+        let mut fields = vec![c.research_field(key).unwrap()];
+        while let Some(prev) = fields.last().unwrap().previous.as_ref() {
+            fields.push(&c.fields[prev]);
+        }
+        for f in fields.into_iter().rev() {
+            if g.empires[&owner]
+                .research_fields
+                .as_ref()
+                .unwrap()
+                .contains(&f.id)
+            {
+                continue;
+            }
+            let tech = f
+                .members
+                .iter()
+                .find(|k| g.empires[&owner].can_research(c, &c.techs[*k]))
+                .unwrap();
+            run(
+                &mut g,
+                PlayerCommand::SelectResearch {
+                    tech_id: tech.clone(),
+                },
+            );
+            while g.empires[&owner].active_research.is_some() {
+                run(&mut g, PlayerCommand::EndTurn);
+                assert!(g.turn < 6000);
+            }
+        }
+        if key == "evolutionary_mutation" {
+            let before = g.empire_summary(c, owner).unwrap();
+            let sister = g.empires[&EmpireId(1)].clone();
+            let choice = TraitChoice::Rating { group: 1, level: 2 };
+            let mut draft = EvolutionDraft::begin(&g.empires[&owner], c).unwrap();
+            assert_eq!(draft.picks, 4);
+            draft.edit(c, choice).unwrap();
+            assert_eq!(draft.picks, 0);
+            run(
+                &mut g,
+                PlayerCommand::Evolve {
+                    choices: vec![choice],
+                },
+            );
+            let after = g.empire_summary(c, owner).unwrap();
+            assert!(after.food_net > before.food_net);
+            assert_eq!(g.empires[&EmpireId(1)], sister);
+            eprintln!(
+                "Mutation at turn {}, food {} → {}",
+                g.turn, before.food_net, after.food_net
+            );
+        }
+    }
+    assert_eq!(g.empires[&owner].hyper_levels["hyper_biology"], 1);
+    assert_eq!(
+        g.empires[&owner].research_cost(c, &c.techs["hyper_biology"]),
+        25000
+    );
+    run(
+        &mut g,
+        PlayerCommand::SelectResearch {
+            tech_id: "hyper_biology".into(),
+        },
+    );
+    let mut copy = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+    assert_eq!(
+        run(&mut copy, PlayerCommand::EndTurn),
+        run(&mut g, PlayerCommand::EndTurn)
+    );
+    assert_eq!(copy, g);
+    eprintln!(
+        "Hyper Biology I complete, next project selected, turn {}",
+        g.turn
+    );
+}
+
+#[test]
+fn advanced_metallurgy_choices_and_a_six_parsec_order() {
+    let c = pack();
+    for (race, n) in [("human", 1), ("psilon", 2), ("klackon", 1)] {
+        let mut setup = config("small", 1, 42);
+        setup.player_race_id = race.into();
+        let mut g = GameState::new_game(c, setup).unwrap();
+        let owner = g.player_empire;
+        let home = g.colonies[&ColonyId(0)].star_id;
+        let ordinary = BuildItem::Ship("frigate".into());
+        run(
+            &mut g,
+            PlayerCommand::SetBuildQueue {
+                colony_id: ColonyId(0),
+                queue: vec![ordinary],
+            },
+        );
+        let fleet = loop {
+            let events = run(&mut g, PlayerCommand::EndTurn);
+            if let Some(id) = events.iter().find_map(|e| match e {
+                TurnEvent::ShipBuilt { fleet_id, .. } => Some(*fleet_id),
+                _ => None,
+            }) {
+                break id;
+            }
+            assert!(g.turn < 130);
+        };
+        let destination = g
+            .stars
+            .values()
+            .find(|s| {
+                let pc = distance(s.position, g.stars[&home].position) / PARSECS_TO_WORLD;
+                pc > 5.0 && pc <= 6.0
+            })
+            .unwrap()
+            .id;
+        assert!(!g.is_star_in_fuel_range(c, owner, fleet, destination));
+        let choices = |g: &GameState| {
+            c.fields["advanced_metallurgy"]
+                .members
+                .iter()
+                .filter(|k| g.empires[&owner].can_research(c, &c.techs[*k]))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let offers = choices(&g);
+        assert_eq!(
+            offers,
+            choices(&GameState::load_from_json(&g.save_to_json().unwrap()).unwrap())
+        );
+        assert_eq!(offers.len(), if race == "klackon" { 1 } else { 2 });
+        let key = offers[0].clone();
+        run(
+            &mut g,
+            PlayerCommand::SelectResearch {
+                tech_id: key.clone(),
+            },
+        );
+        while g.empires[&owner].active_research.is_some() {
+            run(&mut g, PlayerCommand::EndTurn);
+            assert!(g.turn < 350);
+        }
+        assert_eq!(
+            c.fields["advanced_metallurgy"]
+                .members
+                .iter()
+                .filter(|k| g.empires[&owner].known_techs.contains(*k))
+                .count(),
+            n
+        );
+        assert!(choices(&g).is_empty());
+        let deuterium = g.empires[&owner]
+            .known_techs
+            .contains("deuterium_fuel_cells");
+        assert_eq!(
+            g.is_star_in_fuel_range(c, owner, fleet, destination),
+            deuterium
+        );
+        if deuterium {
+            run(
+                &mut g,
+                PlayerCommand::MoveFleet {
+                    fleet_id: fleet,
+                    destination,
+                },
+            );
+            let mut loaded = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+            assert_eq!(
+                run(&mut loaded, PlayerCommand::EndTurn),
+                run(&mut g, PlayerCommand::EndTurn)
+            );
+            assert_eq!(loaded, g);
+        }
+        eprintln!(
+            "{race}: {key} from {offers:?}, turn {}, granted {n}, order to {} legal {deuterium}",
+            g.turn, g.stars[&destination].name
+        );
+    }
+}
+
+#[test]
+fn legacy_sites_spend_only_explored_artifacts_without_advancing_rng() {
+    let c = pack();
+    let mut config = config("huge", 14, 70);
+    config.player_race_id = "alkari".into();
+    let mut g = GameState::new_game(c, config).unwrap();
+    let targets: Vec<_> = g
+        .stars
+        .values()
+        .filter(|s| {
+            !s.planets.is_empty()
+                && g.empires
+                    .values()
+                    .all(|e| !e.explored_stars.contains(&s.id))
+        })
+        .take(2)
+        .map(|s| s.id)
+        .collect();
+    assert_eq!(targets.len(), 2);
+    for star in &targets {
+        let id = g.stars[star].planets[0];
+        g.planets.get_mut(&id).unwrap().special = Special::Artifacts;
+    }
+    g.empires
+        .get_mut(&EmpireId(1))
+        .unwrap()
+        .explored_stars
+        .insert(targets[0]);
+    let mut json: serde_json::Value = serde_json::from_str(&g.save_to_json().unwrap()).unwrap();
+    json["save_version"] = 2.into();
+    json["state"]
+        .as_object_mut()
+        .unwrap()
+        .remove("claimed_artifacts");
+    let migrated = GameState::load_from_json(&json.to_string()).unwrap();
+    assert_eq!(g.rng, migrated.rng);
+    assert_eq!(g.empires, migrated.empires);
+    assert!(migrated.claimed_artifacts.contains(&targets[0]));
+    assert!(!migrated.claimed_artifacts.contains(&targets[1]));
+    assert!(g.claimed_artifacts.is_subset(&migrated.claimed_artifacts));
 }

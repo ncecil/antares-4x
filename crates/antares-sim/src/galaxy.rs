@@ -88,6 +88,14 @@ fn home_stars(stars: &BTreeMap<StarId, Star>, first: StarId, count: usize) -> Ve
 
 impl GameState {
     pub fn new_game(content: &ContentRegistry, config: GalaxyConfig) -> Result<Self, GalaxyError> {
+        Self::new_campaign(content, config, Civilization::Average, ShipRules::Tactical)
+    }
+    pub fn new_campaign(
+        content: &ContentRegistry,
+        config: GalaxyConfig,
+        civilization: Civilization,
+        ship_rules: ShipRules,
+    ) -> Result<Self, GalaxyError> {
         let size = content
             .sizes
             .get(&config.size_id)
@@ -200,6 +208,8 @@ impl GameState {
         let homes = home_stars(&stars, first, config.empire_count);
         let mut state = Self {
             turn: 1,
+            civilization,
+            claimed_artifacts: BTreeSet::new(),
             settlers: vec![],
             galaxy_width: size.width,
             galaxy_height: size.height,
@@ -294,6 +304,9 @@ impl GameState {
             state.empires.insert(
                 owner,
                 Empire {
+                    ship_rules,
+                    evolved_traits: None,
+                    hyper_levels: BTreeMap::new(),
                     id: owner,
                     name: if i < races.len() {
                         race.name.clone()
@@ -318,26 +331,47 @@ impl GameState {
                 .empires
                 .get_mut(&owner)
                 .unwrap()
-                .initialize_fields(&content.fields);
-            let colony_id = state.found_colony(content, owner, planet_id)?;
-            let colony = state.colonies.get_mut(&colony_id).unwrap();
-            colony.residents[0].job = Job::Scientist;
-            for _ in 1..8 {
-                colony.residents.push(make_resident(
-                    &mut state.next_resident_id,
-                    owner,
-                    Species::Stock(race.id.clone()),
-                    Job::Scientist,
-                )?);
+                .initialize_knowledge(content, civilization);
+            if civilization == Civilization::Advanced {
+                state.advanced_research(content, owner)?;
             }
-            colony.buildings.clone_from(&content.starting_buildings);
-            state.allocate_home_jobs(content, colony_id)?;
+            let colony_id = state.found_colony(content, owner, planet_id)?;
+            if civilization == Civilization::Average {
+                let colony = state.colonies.get_mut(&colony_id).unwrap();
+                colony.residents[0].job = Job::Scientist;
+                for _ in 1..8 {
+                    colony.residents.push(make_resident(
+                        &mut state.next_resident_id,
+                        owner,
+                        Species::Stock(race.id.clone()),
+                        Job::Scientist,
+                    )?);
+                }
+                colony.buildings.clone_from(&content.starting_buildings);
+                state.allocate_home_jobs(content, colony_id)?;
+            } else {
+                state.starting_colony(content, colony_id, true)?;
+            }
+            if state.stars[&home]
+                .planets
+                .iter()
+                .any(|id| state.planets[id].special == Special::Artifacts)
+            {
+                state.claimed_artifacts.insert(home);
+            }
+            if civilization != Civilization::Average {
+                continue;
+            }
             for hulls in &content.starting_fleets {
                 let fleet = state.orbiting_fleet(owner, home)?;
                 for id in hulls {
                     state.add_ship(fleet, &content.hulls[id])?;
                 }
             }
+        }
+        if civilization == Civilization::Advanced {
+            state.advanced_colonies(content, size)?;
+            state.advanced_fleets(content)?;
         }
         Ok(state)
     }
@@ -347,9 +381,16 @@ impl GameState {
         content: &ContentRegistry,
         id: ColonyId,
     ) -> Result<(), CommandError> {
+        let movable: Vec<_> = self.colonies[&id]
+            .residents
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.specialty.is_none())
+            .map(|(i, _)| i)
+            .collect();
         let mut person = 0;
         for (phase, job) in [(0, Job::Worker), (1, Job::Farmer), (2, Job::Worker)] {
-            while person < self.colonies[&id].residents.len() {
+            while person < movable.len() {
                 let y = self.local_yields(content, id)?;
                 let needed = match phase {
                     0 => y.gross_production - y.cleanup < y.industry_demand,
@@ -359,13 +400,13 @@ impl GameState {
                 if !needed {
                     break;
                 }
-                self.colonies.get_mut(&id).unwrap().residents[person].job = job;
+                self.colonies.get_mut(&id).unwrap().residents[movable[person]].job = job;
                 person += 1;
             }
         }
         let y = self.local_yields(content, id)?;
         if person > 0 && y.research <= y.gross_production - y.cleanup {
-            self.colonies.get_mut(&id).unwrap().residents[person - 1].job = Job::Scientist;
+            self.colonies.get_mut(&id).unwrap().residents[movable[person - 1]].job = Job::Scientist;
         }
         Ok(())
     }
@@ -496,4 +537,384 @@ pub(crate) fn make_resident(
         specialty,
         conquered: false,
     })
+}
+
+impl GameState {
+    fn starting_colony(
+        &mut self,
+        c: &ContentRegistry,
+        id: ColonyId,
+        home: bool,
+    ) -> Result<(), CommandError> {
+        let owner = self.colonies[&id].owner;
+        let empire = &self.empires[&owner];
+        let race = &c.races[&empire.race_id];
+        let species = Species::Stock(race.id.clone());
+        let capacity = self.species_limit(
+            c,
+            &self.planets[&self.colonies[&id].planet_id],
+            owner,
+            &species,
+        )?;
+        let limit = c.civilization.building_limits[match self.civilization {
+            Civilization::PreWarp => 0,
+            Civilization::Average => 1,
+            Civilization::Advanced => 2,
+        }];
+        let population = if self.civilization == Civilization::Advanced {
+            let mut n = (300 + race.growth_bonus_pct) as u32 * capacity * 6 / 3000;
+            if capacity < 9 {
+                n = (n + capacity) / 2;
+            }
+            n.max(if home { 8 } else { 1 })
+        } else {
+            8
+        };
+        let col = self.colonies.get_mut(&id).unwrap();
+        col.residents[0].job = Job::Scientist;
+        while col.population() < population {
+            col.residents.push(make_resident(
+                &mut self.next_resident_id,
+                owner,
+                species.clone(),
+                Job::Scientist,
+            )?);
+        }
+        if home && race.government != Government::Unification {
+            col.buildings.insert("capitol".into());
+        }
+        let mut built = 0;
+        for key in &c.civilization.building_order {
+            if built >= limit || population as usize <= built * 3 / 2 {
+                break;
+            }
+            if race.diet == Diet::Lithovore
+                && matches!(
+                    key.as_str(),
+                    "hydroponic_farm" | "soil_enrichment" | "subterranean_farms"
+                )
+                || race.tolerant
+                    && matches!(
+                        key.as_str(),
+                        "atmosphere_renewer" | "core_waste_dump" | "pollution_processor"
+                    )
+                || population >= capacity
+                    && matches!(key.as_str(), "cloning_center" | "gravity_generator")
+            {
+                continue;
+            }
+            if self
+                .check_product(c, &self.colonies[&id], &BuildItem::Building(key.clone()))
+                .is_ok()
+            {
+                self.finish_building(c, id, key, None, &mut vec![])?;
+                built += 1;
+            }
+        }
+        self.allocate_home_jobs(c, id)
+    }
+
+    fn planet_worth(
+        &self,
+        c: &ContentRegistry,
+        owner: EmpireId,
+        p: &Planet,
+    ) -> Result<i64, CommandError> {
+        let e = &self.empires[&owner];
+        let race = &c.races[&e.race_id];
+        let capacity =
+            i64::from(self.species_limit(c, p, owner, &Species::Stock(e.race_id.clone()))?)
+                + 5 * i64::from(e.known_techs.contains("advanced_city_planning"))
+                + 2 * (1 + p.size as i64) * i64::from(race.subterranean);
+        let minerals = i64::from(p.richness.production_per_worker());
+        let workers = (minerals + 1) * capacity / 3;
+        let stage = i64::from(race.growth_bonus_pct / 50);
+        let mut value = minerals * (75 - 5 * stage) + workers * (2 + stage);
+        let food = i64::from(p.climate.food_per_farmer())
+            .max(i64::from(e.known_techs.contains("biomorphic_fungi")));
+        value += food
+            * match race.diet {
+                Diet::Lithovore => 0,
+                Diet::Organic => 150,
+                Diet::Cybernetic => 75,
+            };
+        value += match p.special {
+            Special::Gold => 1280,
+            Special::Gems => 2560,
+            Special::Artifacts => 640,
+            _ => 0,
+        };
+        value = value * capacity * (minerals + 7) / 10;
+        let wet = matches!(p.climate, PlanetClimate::Ocean | PlanetClimate::Swamp);
+        if !wet || !race.aquatic {
+            let maintenance = p.climate.building_upkeep(100) - 100;
+            value = value * (100 - maintenance / 4) / 100;
+            if wet {
+                value = value * 3 / 4;
+            }
+        }
+        let gravity_generator = i64::from(e.known_techs.contains("planetary_gravity_generator"));
+        if p.gravity == Gravity::High && race.gravity != Gravity::High {
+            value = value * (4 + gravity_generator) / 6;
+        } else if (p.gravity == Gravity::Low) != (race.gravity == Gravity::Low) {
+            value = value * (18 + gravity_generator) / 20;
+        }
+        Ok(value / 64)
+    }
+    fn advanced_colonies(
+        &mut self,
+        c: &ContentRegistry,
+        preset: &GalaxyPreset,
+    ) -> Result<(), CommandError> {
+        let mut owners: Vec<_> = self.empires.keys().copied().collect();
+        let homes: BTreeMap<_, _> = self
+            .colonies
+            .values()
+            .map(|col| (col.owner, col.star_id))
+            .collect();
+        let tier = c
+            .sizes
+            .values()
+            .filter(|s| s.star_count < preset.star_count)
+            .count() as i32;
+        let quota = (self.stars.len() / 2)
+            .div_ceil(owners.len())
+            .saturating_sub(1);
+        let pc = |a: &Star, b: &Star| {
+            (distance(a.position, b.position) / PARSECS_TO_WORLD).ceil() as i32
+        };
+        let mut sites = BTreeMap::new();
+        let mut claims: BTreeMap<StarId, EmpireId> =
+            homes.iter().map(|(&owner, &home)| (home, owner)).collect();
+        let score = |state: &Self,
+                     owner: EmpireId,
+                     planet: &Planet,
+                     claims: &BTreeMap<StarId, EmpireId>|
+         -> Result<(i32, i64), CommandError> {
+            let mut nearest = i32::MAX;
+            let mut proximity = 0;
+            for (&star, &holder) in claims {
+                if holder != owner {
+                    continue;
+                }
+                let d = pc(&state.stars[&star], &state.stars[&planet.star_id]);
+                nearest = nearest.min(d);
+                proximity += match d {
+                    1 | 2 => 20,
+                    3 | 4 => 10,
+                    5 => 5,
+                    _ => 0,
+                };
+            }
+            let worth = state.planet_worth(c, owner, planet)?;
+            Ok((
+                nearest,
+                worth * proximity / 100
+                    + if claims.get(&planet.star_id) == Some(&owner) {
+                        worth * 67 / 100
+                    } else {
+                        worth
+                    },
+            ))
+        };
+        'rounds: for _ in 0..quota {
+            for i in (1..owners.len()).rev() {
+                let j = self.rng.index(i + 1);
+                owners.swap(i, j);
+            }
+            let mut trial = claims.clone();
+            let mut round = Vec::new();
+            for &owner in &owners {
+                let home = &self.stars[&homes[&owner]];
+                let extent = self.stars.values().map(|s| pc(home, s)).max().unwrap_or(0);
+                let max_distance = (9 + tier).max(extent * 4 / 10);
+                let mut best = None;
+                for p in self.planets.values().filter(|p| {
+                    p.body == Body::Planet && p.colony_id.is_none() && !sites.contains_key(&p.id)
+                }) {
+                    let star = &self.stars[&p.star_id];
+                    if trial.get(&star.id).is_some_and(|o| *o != owner)
+                        || pc(home, star) > max_distance
+                    {
+                        continue;
+                    }
+                    let (distance, worth) = score(self, owner, p, &claims)?;
+                    if distance < 10 && best.is_none_or(|(best_score, _)| worth > best_score) {
+                        best = Some((worth, p.id));
+                    }
+                }
+                let Some((_, planet)) = best else {
+                    break 'rounds;
+                };
+                trial.insert(self.planets[&planet].star_id, owner);
+                round.push((planet, owner));
+            }
+            claims = trial;
+            sites.extend(round);
+        }
+        let average = |state: &Self, owner: EmpireId| -> Result<i64, CommandError> {
+            let mut total = 0;
+            let mut count = 0;
+            for (&id, &holder) in &sites {
+                if holder == owner {
+                    total += score(state, owner, &state.planets[&id], &claims)?.1;
+                    count += 1;
+                }
+            }
+            Ok(total * 10 / count.max(1))
+        };
+        let mut best = (0, owners[0]);
+        for &owner in &owners {
+            let value = average(self, owner)?;
+            if value > best.0 {
+                best = (value, owner);
+            }
+        }
+        let is_deposit = |p: &Planet| {
+            matches!(
+                p.special,
+                Special::Gold | Special::Gems | Special::Artifacts
+            )
+        };
+        let deposits = |g: &Self, owner| {
+            sites
+                .iter()
+                .filter(|(id, o)| **o == owner && is_deposit(&g.planets[id]))
+                .count()
+        };
+        let target = deposits(self, best.1);
+        for &owner in homes.keys().filter(|o| **o != best.1) {
+            if average(self, owner)? >= best.0 * 9 / 10 {
+                continue;
+            }
+            let mut minerals = deposits(self, owner);
+            'planets: for (&id, _) in sites.iter().filter(|(_, o)| **o == owner) {
+                let p = &self.planets[&id];
+                if minerals < target
+                    && p.special == Special::None
+                    && self.stars[&p.star_id]
+                        .planets
+                        .iter()
+                        .all(|id| self.planets[id].special == Special::None)
+                {
+                    let mut weights = c.worlds.special_weights;
+                    if !p.climate.supports_farming() {
+                        weights[10] = 0;
+                    }
+                    if let Some(index) =
+                        weighted(&mut self.rng, [weights[4], weights[5], weights[10]])
+                    {
+                        self.planets.get_mut(&id).unwrap().special =
+                            [Special::Gold, Special::Gems, Special::Artifacts][index];
+                        minerals += 1;
+                    }
+                    if average(self, owner)? >= best.0 * 9 / 10 {
+                        break;
+                    }
+                }
+                for _ in 0..6 {
+                    let p = self.planets.get_mut(&id).unwrap();
+                    let weights = [
+                        4 - p.size as usize,
+                        8usize.saturating_sub(p.climate as usize),
+                        4 - p.richness as usize,
+                    ];
+                    match weighted(&mut self.rng, weights) {
+                        Some(0) => p.size = PlanetSize::ALL[p.size as usize + 1],
+                        Some(1) => p.climate = PlanetClimate::ALL[p.climate as usize + 1],
+                        Some(_) => p.richness = MineralRichness::ALL[p.richness as usize + 1],
+                        None => break,
+                    }
+                    if average(self, owner)? >= best.0 * 9 / 10 {
+                        break 'planets;
+                    }
+                }
+            }
+        }
+        for (planet, owner) in sites {
+            let id = self.found_colony(c, owner, planet)?;
+            self.starting_colony(c, id, false)?;
+            let star = self.planets[&planet].star_id;
+            if self.stars[&star]
+                .planets
+                .iter()
+                .any(|p| self.planets[p].special == Special::Artifacts)
+            {
+                self.claimed_artifacts.insert(star);
+            }
+            self.empires
+                .get_mut(&owner)
+                .unwrap()
+                .explored_stars
+                .insert(star);
+        }
+        Ok(())
+    }
+    fn advanced_fleets(&mut self, c: &ContentRegistry) -> Result<(), CommandError> {
+        let capacity = self
+            .empires
+            .keys()
+            .map(|owner| self.command_account(c, *owner).map(|(limit, _)| limit))
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .min()
+            .unwrap_or(0);
+        let owners: Vec<_> = self.empires.keys().copied().rev().collect();
+        for owner in owners {
+            let e = &self.empires[&owner];
+            let hull_limit = if e.known_techs.contains("titan_construction") {
+                5
+            } else {
+                4
+            };
+            let preferred = ((capacity - 2) / 2 + 1).clamp(1, hull_limit);
+            let range = 4.0 + self.movement_bonuses(c, owner)?.1;
+            let surveyed: Vec<_> = self
+                .stars
+                .keys()
+                .filter(|id| self.in_range(owner, **id, range))
+                .copied()
+                .collect();
+            let forecast = self.forecast(c, owner)?;
+            let deficits: i32 = forecast
+                .colonies
+                .values()
+                .map(|y| (-y.local_net).max(0))
+                .sum();
+            let net: i32 = forecast.colonies.values().map(|y| y.local_net).sum();
+            let e = self.empires.get_mut(&owner).unwrap();
+            e.freight = (10 + deficits as u32 + (-net).max(0) as u32).div_ceil(5) * 5;
+            let tax_level = c.races[&e.race_id].trait_levels[5];
+            let tax_bonus = if tax_level > 0 {
+                i32::from(c.civilization.trait_bonuses[5][tax_level as usize - 1])
+            } else {
+                0
+            };
+            e.treasury = (2 + tax_bonus) * 100;
+            e.explored_stars.extend(surveyed);
+            let home = self
+                .colonies
+                .values()
+                .find(|col| col.owner == owner)
+                .unwrap()
+                .star_id;
+            let mut remaining = capacity;
+            if remaining > 0 {
+                let fleet = self.orbiting_fleet(owner, home)?;
+                while remaining > 0 {
+                    let points = remaining.min(preferred);
+                    let hull = c
+                        .hulls
+                        .values()
+                        .find(|h| h.command_points == points && !h.can_colonize && !h.extended_fuel)
+                        .ok_or(CommandError::Order(
+                            "Starting fleet needs a combat hull for its command allocation",
+                        ))?;
+                    self.add_ship(fleet, hull)?;
+                    remaining -= points;
+                }
+            }
+        }
+        Ok(())
+    }
 }

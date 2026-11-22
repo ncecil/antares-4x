@@ -159,7 +159,12 @@ impl Construction {
                     .get(id)
                     .and_then(|h| g.hull_movement(c, colony.owner, h).ok())
                     .map(|(speed, range)| {
-                        format!("Speed   {} pc / turn     ·     Range   {} pc", speed, range)
+                        let fuel = if range.is_infinite() {
+                            "unlimited".into()
+                        } else {
+                            format!("{range} pc")
+                        };
+                        format!("Speed   {speed} pc / turn     ·     Range   {fuel}")
                     })
                     .unwrap_or_default(),
             };

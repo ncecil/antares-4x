@@ -2,6 +2,14 @@ use crate::*;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+pub enum FieldKind {
+    #[default]
+    Ordinary,
+    External,
+    Repeatable,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ResearchField {
@@ -9,11 +17,15 @@ pub struct ResearchField {
     pub name: String,
     pub discipline: String,
     pub original: u16,
+    #[serde(default)]
+    pub rank: usize,
     pub cost: i32,
     pub previous: Option<String>,
     pub members: Vec<String>,
     #[serde(default)]
     pub starting: bool,
+    #[serde(default)]
+    pub kind: FieldKind,
 }
 impl Empire {
     pub(crate) fn initialize_fields(&mut self, fields: &BTreeMap<String, ResearchField>) {
@@ -44,8 +56,38 @@ impl Empire {
         }
         self.research_fields = Some(completed);
     }
+    pub(crate) fn initialize_knowledge(&mut self, c: &ContentRegistry, level: Civilization) {
+        self.research_fields = Some(BTreeSet::new());
+        for f in c.fields.values().filter(|f| {
+            f.starting && (level != Civilization::PreWarp || matches!(f.original, 0 | 29))
+        }) {
+            self.research_fields.as_mut().unwrap().insert(f.id.clone());
+            for key in &f.members {
+                if f.original == 0 || self.legal_application(c, &c.techs[key]) {
+                    self.known_techs.insert(key.clone());
+                }
+            }
+        }
+    }
+
+    pub fn research_cost(&self, c: &ContentRegistry, tech: &Tech) -> i32 {
+        let level = c
+            .research_field(&tech.id)
+            .and_then(|f| self.hyper_levels.get(&f.id))
+            .copied()
+            .unwrap_or(0);
+        tech.cost.saturating_add(
+            i32::try_from(level)
+                .unwrap_or(i32::MAX)
+                .saturating_mul(10_000),
+        )
+    }
+
     fn legal_application(&self, c: &ContentRegistry, tech: &Tech) -> bool {
-        let race = &c.races[&self.race_id];
+        if tech.tactical_only && self.ship_rules == ShipRules::Strategic {
+            return false;
+        }
+        let race = self.race(c);
         match tech.id.as_str() {
             "confederation" => race.government == Government::Feudal,
             "imperium" => race.government == Government::Dictatorship,
@@ -63,8 +105,29 @@ impl Empire {
             _ => true,
         }
     }
-    pub fn can_research(&self, c: &ContentRegistry, tech: &Tech) -> bool {
+    fn open_field(&self, field: &ResearchField) -> bool {
+        self.research_fields.as_ref().is_some_and(|done| {
+            !done.contains(&field.id)
+                && field.previous.as_ref().is_none_or(|p| done.contains(p))
+                && field.kind != FieldKind::External
+        })
+    }
+
+    fn receives_outside(&self, c: &ContentRegistry, tech: &Tech) -> bool {
         if self.known_techs.contains(&tech.id)
+            || tech.tactical_only && self.ship_rules == ShipRules::Strategic
+        {
+            return false;
+        }
+        match tech.application {
+            None | Some(0 | 32 | 125 | 204..) => false,
+            Some(42 | 65 | 77 | 92) => self.legal_application(c, tech),
+            _ => true,
+        }
+    }
+    pub fn can_research(&self, c: &ContentRegistry, tech: &Tech) -> bool {
+        if tech.source != ApplicationSource::Research
+            || self.known_techs.contains(&tech.id)
             || !tech
                 .requires
                 .iter()
@@ -78,17 +141,11 @@ impl Empire {
         let Some(field) = c.research_field(&tech.id) else {
             return true;
         };
-        let Some(done) = &self.research_fields else {
-            return false;
-        };
-        if done.contains(&field.id)
-            || field.previous.as_ref().is_some_and(|p| !done.contains(p))
-            || !self.legal_application(c, tech)
-        {
+        if !self.open_field(field) || !self.legal_application(c, tech) {
             return false;
         }
-        if c.races[&self.race_id].uncreative && !field.starting && field.cost != 50 {
-            let choices: Vec<_> = field
+        if self.race(c).uncreative && !field.starting && field.cost != 50 {
+            let mut choices: Vec<_> = field
                 .members
                 .iter()
                 .filter(|key| self.legal_application(c, &c.techs[*key]))
@@ -96,17 +153,72 @@ impl Empire {
             let mut rng = SimRng::new(
                 self.research_seed ^ u64::from(field.original).wrapping_mul(0x9e3779b97f4a7c15),
             );
-            return !choices.is_empty() && choices[rng.index(choices.len())] == &tech.id;
+            while !choices.is_empty() {
+                let choice = choices.swap_remove(rng.index(choices.len()));
+                if !self.known_techs.contains(choice) {
+                    return choice == &tech.id;
+                }
+            }
+            return false;
         }
         true
     }
+    pub(crate) fn grant_outside(&mut self, c: &ContentRegistry, tech: &Tech) {
+        self.known_techs.insert(tech.id.clone());
+        let Some(field) = c.research_field(&tech.id) else {
+            return;
+        };
+        if self.active_research.as_ref() == Some(&tech.id) {
+            let redirect = (field.starting || self.race(c).creative)
+                .then(|| {
+                    field
+                        .members
+                        .iter()
+                        .rev()
+                        .find(|k| self.can_research(c, &c.techs[*k]))
+                        .cloned()
+                })
+                .flatten();
+            if self.race(c).uncreative && !field.starting {
+                self.research_fields
+                    .get_or_insert_default()
+                    .insert(field.id.clone());
+            }
+            self.active_research = redirect;
+            if self.active_research.is_none() {
+                self.research_progress = 0;
+            }
+        }
+        self.advance_exhausted_fields(c);
+    }
+
+    fn advance_exhausted_fields(&mut self, c: &ContentRegistry) {
+        while let Some(field) = c.fields.values().find(|f| {
+            f.kind == FieldKind::Ordinary
+                && self.open_field(f)
+                && !f
+                    .members
+                    .iter()
+                    .any(|key| self.can_research(c, &c.techs[key]))
+        }) {
+            self.research_fields
+                .get_or_insert_default()
+                .insert(field.id.clone());
+        }
+    }
+
     pub(crate) fn grant_selected(&mut self, c: &ContentRegistry, id: String) -> Vec<String> {
         let mut grants = vec![id.clone()];
         if let Some(field) = c.research_field(&id) {
+            if field.kind == FieldKind::Repeatable {
+                let level = self.hyper_levels.entry(field.id.clone()).or_default();
+                *level = level.saturating_add(1);
+                return Vec::new();
+            }
             self.research_fields
                 .get_or_insert_with(BTreeSet::new)
                 .insert(field.id.clone());
-            if c.races[&self.race_id].creative || field.starting {
+            if self.race(c).creative || field.starting {
                 grants = field
                     .members
                     .iter()
@@ -116,7 +228,60 @@ impl Empire {
             }
         }
         grants.retain(|key| self.known_techs.insert(key.clone()));
+        self.advance_exhausted_fields(c);
         grants
+    }
+}
+impl GameState {
+    pub(crate) fn search_artifacts(
+        &mut self,
+        c: &ContentRegistry,
+        owner: EmpireId,
+        star: StarId,
+        events: &mut Vec<TurnEvent>,
+    ) {
+        if !self.stars[&star]
+            .planets
+            .iter()
+            .any(|id| self.planets[id].special == Special::Artifacts)
+            || !self.claimed_artifacts.insert(star)
+        {
+            return;
+        }
+        let mut applications: Vec<_> = c
+            .techs
+            .values()
+            .filter(|t| t.application.is_some_and(|n| (1..204).contains(&n)))
+            .collect();
+        applications.sort_by_key(|t| t.application);
+        let count = if self.rng.index(4) == 3 { 2 } else { 1 };
+        let empire = self.empires.get_mut(&owner).unwrap();
+        let mut grants = Vec::new();
+        for _ in 0..count {
+            let mut selected = None;
+            for (i, tech) in applications
+                .iter()
+                .filter(|tech| {
+                    empire.receives_outside(c, tech)
+                        && c.research_field(&tech.id)
+                            .is_some_and(|f| empire.open_field(f))
+                })
+                .enumerate()
+            {
+                if self.rng.index(i + 1) == 0 {
+                    selected = Some(*tech);
+                }
+            }
+            if let Some(tech) = selected {
+                empire.grant_outside(c, tech);
+                grants.push(tech.id.clone());
+            }
+        }
+        events.push(TurnEvent::ArtifactDiscovery {
+            empire: owner,
+            star_id: star,
+            grants,
+        });
     }
 }
 impl ContentRegistry {
@@ -129,7 +294,7 @@ impl ContentRegistry {
         let mut originals = BTreeSet::new();
         for f in self.fields.values() {
             if !originals.insert(f.original)
-                || f.members.is_empty()
+                || (f.members.is_empty() != (f.kind == FieldKind::External))
                 || f.cost < 0
                 || f.previous
                     .as_ref()
@@ -152,6 +317,9 @@ impl ContentRegistry {
                         f.id
                     )));
                 }
+            }
+            if f.kind == FieldKind::External && f.previous.as_ref() == Some(&f.id) {
+                continue;
             }
             let mut seen = BTreeSet::new();
             let mut previous = Some(f);

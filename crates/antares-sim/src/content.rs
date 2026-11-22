@@ -35,9 +35,13 @@ pub struct GalaxyPreset {
     pub max_empires: usize,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Race {
+    #[serde(default)]
+    pub trait_levels: [i8; 31],
+    #[serde(default)]
+    pub personalities: [u8; 10],
     #[serde(default)]
     pub government: Government,
     #[serde(default)]
@@ -134,12 +138,25 @@ pub struct Building {
 pub struct TechEffects {
     pub unlocks: Vec<String>,
     pub fuel_range_bonus: f32,
+    pub unlimited_fuel: bool,
     pub fleet_speed_bonus: f32,
+}
+
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+pub enum ApplicationSource {
+    #[default]
+    Research,
+    External,
+    Empty,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tech {
+    #[serde(default)]
+    pub tactical_only: bool,
+    #[serde(default)]
+    pub source: ApplicationSource,
     pub application: Option<u16>,
     #[serde(default)]
     pub category: u8,
@@ -212,8 +229,20 @@ pub struct Project {
     #[serde(default)]
     pub units: u32,
 }
+#[derive(Debug, Deserialize)]
+pub struct CivilizationRules {
+    pub building_order: Vec<String>,
+    pub building_limits: [usize; 3],
+    pub category_weights: Vec<u32>,
+    pub category_additive: Vec<u8>,
+    pub level_values: Vec<u32>,
+    pub base_picks: i32,
+    pub pick_costs: Vec<i32>,
+    pub trait_bonuses: [[i8; 3]; 10],
+}
 #[derive(Debug)]
 pub struct ContentRegistry {
+    pub(crate) civilization: CivilizationRules,
     pub(crate) fields: BTreeMap<String, crate::ResearchField>,
     pub(crate) application_fields: BTreeMap<String, String>,
     pub(crate) projects: BTreeMap<String, Project>,
@@ -329,6 +358,7 @@ impl ContentRegistry {
             fields: catalog!(fields, crate::ResearchField),
             application_fields: BTreeMap::new(),
             projects: catalog!(projects, Project),
+            civilization: parse(&dir.join("civilization.toml"), &read("civilization.toml")?)?,
             worlds: parse(&dir.join("worlds.toml"), &read("worlds.toml")?)?,
             sizes: index("galaxy.toml", galaxy.sizes, |s| &s.id)?,
             star_names: galaxy.star_names,
@@ -348,6 +378,28 @@ impl ContentRegistry {
 
     fn validate(&self) -> Result<(), ContentError> {
         use ContentError::Invalid;
+        if self.civilization.level_values.is_empty()
+            || self.civilization.pick_costs.len() != 57
+            || self.civilization.category_weights.len() != 50
+            || self.civilization.category_additive.len() != 50
+            || self.techs.values().any(|t| t.category >= 50)
+            || self
+                .civilization
+                .building_order
+                .iter()
+                .any(|key| !self.buildings.contains_key(key))
+        {
+            return Err(Invalid("Invalid civilization setup tables".into()));
+        }
+        for r in self.races.values() {
+            let t = r.trait_levels;
+            if !(0..=6).contains(&t[0])
+                || t[0] % 2 != 0
+                || t[1..10].iter().any(|v| !(0..=3).contains(v))
+            {
+                return Err(Invalid(format!("Invalid trait levels for {}", r.id)));
+            }
+        }
         for p in self.projects.values() {
             if p.kind == ProjectKind::Freight && (p.cost <= 0 || p.units == 0)
                 || p.kind == ProjectKind::Housing && p.cost != 0

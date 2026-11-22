@@ -651,6 +651,7 @@ effects = {  }
 [[techs]]
 id = "warp_interdictor"
 application = 197
+tactical_only = true
 category = 5
 name = "Warp Interdictor"
 field = "Warp Fields"
@@ -726,7 +727,7 @@ name = "Anti-Matter Drive"
 field = "Anti-Matter Fission"
 cost = 2000
 requires = []
-effects = {}
+effects = { fleet_speed_bonus = 3.0 }
 
 [[techs]]
 id = "anti_matter_torpedoes"
@@ -751,6 +752,7 @@ effects = {}
 [[techs]]
 id = "assault_shuttles"
 application = 17
+tactical_only = true
 category = 35
 name = "Assault Shuttles"
 field = "Servo Mechanics"
@@ -761,6 +763,7 @@ effects = {}
 [[techs]]
 id = "augmented_engines"
 application = 20
+tactical_only = true
 category = 23
 name = "Augmented Engines"
 field = "Advanced Fusion"
@@ -771,6 +774,7 @@ effects = {}
 [[techs]]
 id = "automated_repair_unit"
 application = 23
+tactical_only = true
 category = 31
 name = "Automated Repair Unit"
 field = "Advanced Manufacturing"
@@ -791,6 +795,7 @@ effects = {}
 [[techs]]
 id = "battle_pods"
 application = 25
+tactical_only = true
 category = 17
 name = "Battle Pods"
 field = "Capsule Construction"
@@ -811,6 +816,7 @@ effects = {}
 [[techs]]
 id = "bio_terminator"
 application = 28
+tactical_only = true
 category = 20
 name = "Bio-Terminator"
 field = "Artificial Life"
@@ -881,6 +887,7 @@ effects = {}
 [[techs]]
 id = "cloaking_device"
 application = 38
+tactical_only = true
 category = 37
 name = "Cloaking Device"
 field = "Distortion Fields"
@@ -921,6 +928,7 @@ effects = {}
 [[techs]]
 id = "dauntless_guidance_system"
 application = 46
+tactical_only = true
 category = 29
 name = "Dauntless Guidance System"
 field = "Optronics"
@@ -931,6 +939,7 @@ effects = {}
 [[techs]]
 id = "death_spores"
 application = 48
+tactical_only = true
 category = 20
 name = "Death Spores"
 field = "Advanced Biology"
@@ -971,6 +980,7 @@ effects = {}
 [[techs]]
 id = "reinforced_hull"
 application = 56
+tactical_only = true
 category = 31
 name = "Reinforced Hull"
 field = "Advanced Engineering"
@@ -1001,6 +1011,7 @@ effects = {}
 [[techs]]
 id = "emissions_guidance_system"
 application = 59
+tactical_only = true
 category = 29
 name = "Emissions Guidance System"
 field = "Artificial Consciousness"
@@ -1031,6 +1042,7 @@ effects = {}
 [[techs]]
 id = "extended_fuel_tanks"
 application = 63
+tactical_only = true
 category = 36
 name = "Extended Fuel Tanks"
 field = "Chemistry"
@@ -1141,6 +1153,7 @@ effects = {}
 [[techs]]
 id = "heavy_armor"
 application = 82
+tactical_only = true
 category = 31
 name = "Heavy Armor"
 field = "Advanced Construction"
@@ -1186,7 +1199,7 @@ name = "Hyper Drive"
 field = "Hyper Dimensional Fission"
 cost = 4500
 requires = []
-effects = {}
+effects = { fleet_speed_bonus = 4.0 }
 
 [[techs]]
 id = "megafluxers"
@@ -1236,7 +1249,7 @@ name = "Interphased Drive"
 field = "Interphased Fission"
 cost = 10000
 requires = []
-effects = {}
+effects = { fleet_speed_bonus = 5.0 }
 
 [[techs]]
 id = "ion_drive"
@@ -1246,7 +1259,7 @@ name = "Ion Drive"
 field = "Ion Fission"
 cost = 900
 requires = []
-effects = {}
+effects = { fleet_speed_bonus = 2.0 }
 
 [[techs]]
 id = "ion_pulse_cannon"
@@ -1266,7 +1279,7 @@ name = "Iridium Fuel Cells"
 field = "Molecular Compression"
 cost = 1150
 requires = []
-effects = {}
+effects = { fuel_range_bonus = 5.0 }
 
 [[techs]]
 id = "jump_gate"
@@ -1381,6 +1394,7 @@ effects = {}
 [[techs]]
 id = "multi_phased_shields"
 application = 112
+tactical_only = true
 category = 34
 name = "Multi-Phased Shields"
 field = "Multi-Phased Physics"
@@ -1491,6 +1505,7 @@ effects = {}
 [[techs]]
 id = "phasing_cloak"
 application = 126
+tactical_only = true
 category = 37
 name = "Phasing Cloak"
 field = "Temporal Fields"
@@ -1641,6 +1656,7 @@ effects = {}
 [[techs]]
 id = "scout_lab"
 application = 158
+tactical_only = true
 category = 36
 name = "Scout Lab"
 field = "Artificial Intelligence"
@@ -1671,6 +1687,7 @@ effects = {}
 [[techs]]
 id = "shield_capacitors"
 application = 161
+tactical_only = true
 category = 34
 name = "Shield Capacitors"
 field = "Ion Fission"
@@ -1711,6 +1728,7 @@ effects = {}
 [[techs]]
 id = "stasis_field"
 application = 171
+tactical_only = true
 category = 38
 name = "Stasis Field"
 field = "Distortion Fields"
@@ -1721,6 +1739,7 @@ effects = {}
 [[techs]]
 id = "stealth_field"
 application = 172
+tactical_only = true
 category = 37
 name = "Stealth Field"
 field = "Electromagnetic Refraction"
@@ -1751,6 +1770,7 @@ effects = {}
 [[techs]]
 id = "sub_space_teleporter"
 application = 177
+tactical_only = true
 category = 36
 name = "Sub-Space Teleporter"
 field = "Transwarp Fields"
@@ -1796,7 +1816,7 @@ name = "Thorium Fuel Cells"
 field = "Molecular Control"
 cost = 10000
 requires = []
-effects = {}
+effects = { unlimited_fuel = true }
 
 [[techs]]
 id = "time_warp_facilitator"
@@ -1831,6 +1851,7 @@ effects = {}
 [[techs]]
 id = "tractor_beam"
 application = 188
+tactical_only = true
 category = 35
 name = "Tractor Beam"
 field = "Artificial Gravity"
@@ -1871,6 +1892,7 @@ effects = {}
 [[techs]]
 id = "troop_pods"
 application = 192
+tactical_only = true
 category = 35
 name = "Troop Pods"
 field = "Capsule Construction"
@@ -1886,7 +1908,7 @@ name = "Urridium Fuel Cells"
 field = "Molecular Manipulation"
 cost = 4500
 requires = []
-effects = {}
+effects = { fuel_range_bonus = 8.0 }
 
 [[techs]]
 id = "warp_dissipater"
@@ -1935,5 +1957,180 @@ category = 32
 name = "Zortrium Armor"
 field = "Nano Technology"
 cost = 2000
+requires = []
+effects = {}
+
+[[techs]]
+id = "no_tech"
+application = 0
+source = "Empty"
+name = "No Tech"
+field = "Outside research"
+cost = 1
+requires = []
+effects = {}
+
+[[techs]]
+id = "black_hole_generator"
+application = 30
+source = "External"
+name = "Black Hole Generator"
+field = "Outside research"
+cost = 1
+requires = []
+effects = {}
+
+[[techs]]
+id = "damper_field"
+application = 45
+source = "External"
+name = "Damper Field"
+field = "Outside research"
+cost = 1
+requires = []
+effects = {}
+
+[[techs]]
+id = "death_ray"
+application = 47
+source = "External"
+name = "Death Ray"
+field = "Outside research"
+cost = 1
+requires = []
+effects = {}
+
+[[techs]]
+id = "particle_beam"
+application = 123
+source = "External"
+name = "Particle Beam"
+field = "Outside research"
+cost = 1
+requires = []
+effects = {}
+
+[[techs]]
+id = "phase_shifter"
+application = 125
+tactical_only = true
+source = "External"
+name = "Phase Shifter"
+field = "Outside research"
+cost = 1
+requires = []
+effects = {}
+
+[[techs]]
+id = "quantum_detonator"
+application = 150
+tactical_only = true
+source = "External"
+name = "Quantum Detonator"
+field = "Outside research"
+cost = 1
+requires = []
+effects = {}
+
+[[techs]]
+id = "reflection_field"
+application = 153
+tactical_only = true
+source = "External"
+name = "Reflection Field"
+field = "Outside research"
+cost = 1
+requires = []
+effects = {}
+
+[[techs]]
+id = "spatial_compressor"
+application = 165
+source = "External"
+name = "Spatial Compressor"
+field = "Outside research"
+cost = 1
+requires = []
+effects = {}
+
+[[techs]]
+id = "xentronium_armor"
+application = 201
+source = "External"
+name = "Xentronium Armor"
+field = "Outside research"
+cost = 1
+requires = []
+effects = {}
+
+[[techs]]
+id = "hyper_biology"
+application = 204
+name = "Hyper-Advanced Biology"
+field = "Hyper-Advanced Biology"
+cost = 15000
+requires = []
+effects = {}
+
+[[techs]]
+id = "hyper_power"
+application = 205
+name = "Hyper-Advanced Power"
+field = "Hyper-Advanced Power"
+cost = 15000
+requires = []
+effects = {}
+
+[[techs]]
+id = "hyper_physics"
+application = 206
+name = "Hyper-Advanced Physics"
+field = "Hyper-Advanced Physics"
+cost = 15000
+requires = []
+effects = {}
+
+[[techs]]
+id = "hyper_construction"
+application = 207
+name = "Hyper-Advanced Construction"
+field = "Hyper-Advanced Construction"
+cost = 15000
+requires = []
+effects = {}
+
+[[techs]]
+id = "hyper_force_fields"
+application = 208
+name = "Hyper-Advanced Force Fields"
+field = "Hyper-Advanced Force Fields"
+cost = 15000
+requires = []
+effects = {}
+
+[[techs]]
+id = "hyper_chemistry"
+application = 209
+name = "Hyper-Advanced Chemistry"
+field = "Hyper-Advanced Chemistry"
+cost = 15000
+requires = []
+effects = {}
+
+[[techs]]
+id = "hyper_computers"
+application = 210
+name = "Hyper-Advanced Computers"
+field = "Hyper-Advanced Computers"
+cost = 15000
+requires = []
+effects = {}
+
+[[techs]]
+id = "hyper_sociology"
+application = 211
+name = "Hyper-Advanced Sociology"
+field = "Hyper-Advanced Sociology"
+cost = 15000
 requires = []
 effects = {}

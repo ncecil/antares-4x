@@ -1,0 +1,9 @@
+# Starting colony and contextual research inputs, Steam DOS 1.40b23.
+building_order = ["star_fortress", "battlestation", "star_base", "hydroponic_farm", "marine_barracks", "biospheres", "automated_factory", "holo_simulator", "soil_enrichment", "astro_university", "pleasure_dome", "recyclotron", "robotic_factory", "spaceport", "armor_barracks", "deep_core_mine", "core_waste_dump", "pollution_processor", "research_lab", "cloning_center", "subterranean_farms", "food_replicators", "radiation_shield", "gravity_generator", "currency_exchange", "galactic_cybernet", "flux_shield", "missile_base", "fighter_garrison", "ground_batteries", "autolab", "atmosphere_renewer", "barrier_shield", "robo_miner_plant", "stock_exchange", "supercomputer", "weather_controller", "dimensional_portal", "warp_interdictor", "artemis_system_net", "stellar_converter", "space_academy"]
+building_limits = [3, 5, 9]
+category_weights = [50, 50, 50, 50, 50, 20, 20, 20, 10, 50, 20, 5, 10, 50, 50, 10, 10, 50, 20, 20, 5, 20, 50, 10, 10, 10, 20, 5, 20, 5, 10, 10, 50, 50, 10, 5, 10, 5, 5, 50, 50, 5, 0, 0, 0, 0, 0, 0, 0, 0]
+category_additive = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+level_values = [0, 1, 3, 6, 12, 22, 36, 62, 102, 172, 292, 492, 812, 1372, 2372, 3972, 6372, 9972, 10400, 10800, 11200, 11600, 12000]
+base_picks = 10
+pick_costs = [-4, 3, 6, -3, 4, 7, -3, 3, 6, -3, 3, 6, -4, 5, 8, -2, 3, 7, -2, 2, 4, -2, 2, 4, -3, 3, 6, -4, 0, 7, 6, -5, 6, 5, 6, 1, 2, -1, 3, 4, 10, -6, 3, -4, 8, 10, 4, 6, 3, 3, 4, 5, 4, 0, 0, 0, 0]
+trait_bonuses = [[0, 0, 0], [-50, 50, 100], [-1, 2, 4], [-1, 1, 2], [-1, 1, 2], [-1, 1, 2], [-20, 25, 50], [-20, 20, 50], [-10, 10, 20], [-10, 10, 20]]

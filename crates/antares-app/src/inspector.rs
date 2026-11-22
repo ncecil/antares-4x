@@ -143,7 +143,11 @@ pub fn fleet(
         panel.text(
             ui,
             area(2., footer + 34., 194., 16.),
-            format!("Fuel range   {range:.1} pc from colonies"),
+            if range.is_infinite() {
+                "Unlimited fuel range".to_string()
+            } else {
+                format!("Fuel range   {range:.1} pc from colonies")
+            },
             11.,
             ACCENT,
         );

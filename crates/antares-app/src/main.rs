@@ -11,7 +11,7 @@ mod map;
 mod research;
 
 use antares_assets::AssetAtlas;
-use antares_sim::{ContentRegistry, GalaxyConfig, GameState};
+use antares_sim::{Civilization, ContentRegistry, GalaxyConfig, GameState, ShipRules};
 use art::{ACCENT, AMBER, Art};
 use campaign::{Campaign, MenuAction};
 use clap::Parser;
@@ -186,6 +186,8 @@ enum SetupAction {
     Load,
 }
 struct Setup {
+    civilization: Civilization,
+    ship_rules: ShipRules,
     size: String,
     race: String,
     empires: usize,
@@ -202,6 +204,8 @@ impl Setup {
             .get("human")
             .unwrap_or_else(|| content.races().first_key_value().unwrap().1);
         Self {
+            civilization: Civilization::Average,
+            ship_rules: ShipRules::Tactical,
             size: size.id.clone(),
             race: race.id.clone(),
             empires: size.default_empires,
@@ -218,7 +222,7 @@ impl Setup {
                 "Enter a whole-number seed between 0 and 18446744073709551615.".to_owned()
             })?,
         };
-        GameState::new_game(
+        GameState::new_campaign(
             content,
             GalaxyConfig {
                 seed,
@@ -226,6 +230,8 @@ impl Setup {
                 empire_count: self.empires,
                 player_race_id: self.race.clone(),
             },
+            self.civilization,
+            self.ship_rules,
         )
         .map_err(|e| e.to_string())
     }
@@ -286,6 +292,31 @@ impl Setup {
                             &mut self.empires,
                             1..=content.sizes()[&self.size].max_empires,
                         ));
+                        ui.end_row();
+                        ui.label("Civilization");
+                        ui.horizontal(|ui| {
+                            for (value, label) in [
+                                (Civilization::PreWarp, "Pre-Warp"),
+                                (Civilization::Average, "Average"),
+                                (Civilization::Advanced, "Advanced"),
+                            ] {
+                                ui.selectable_value(&mut self.civilization, value, label);
+                            }
+                        });
+                        ui.end_row();
+                        ui.label("Ship rules");
+                        ui.horizontal(|ui| {
+                            ui.selectable_value(
+                                &mut self.ship_rules,
+                                ShipRules::Tactical,
+                                "Tactical",
+                            );
+                            ui.selectable_value(
+                                &mut self.ship_rules,
+                                ShipRules::Strategic,
+                                "Strategic",
+                            );
+                        });
                         ui.end_row();
                         ui.label("Player race");
                         ComboBox::from_id_salt("race")

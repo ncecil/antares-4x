@@ -327,8 +327,27 @@ pub struct Fleet {
     pub position: [f32; 2],
     pub location: FleetLocation,
 }
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Civilization {
+    PreWarp,
+    #[default]
+    Average,
+    Advanced,
+}
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ShipRules {
+    #[default]
+    Tactical,
+    Strategic,
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Empire {
+    #[serde(default)]
+    pub ship_rules: ShipRules,
+    #[serde(default)]
+    pub evolved_traits: Option<[i8; 31]>,
+    #[serde(default)]
+    pub hyper_levels: BTreeMap<String, u32>,
     pub id: EmpireId,
     pub name: String,
     pub race_id: String,
@@ -349,6 +368,10 @@ pub struct Empire {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameState {
+    #[serde(default)]
+    pub(crate) civilization: Civilization,
+    #[serde(default)]
+    pub(crate) claimed_artifacts: BTreeSet<StarId>,
     pub(crate) turn: u32,
     #[serde(default)]
     pub(crate) settlers: Vec<Settler>,
@@ -374,6 +397,9 @@ pub struct GameState {
 impl GameState {
     table_accessors!(empires: EmpireId => Empire, stars: StarId => Star, planets: PlanetId => Planet,
         colonies: ColonyId => Colony, fleets: FleetId => Fleet, ships: ShipId => Ship);
+    pub fn civilization(&self) -> Civilization {
+        self.civilization
+    }
     pub fn turn(&self) -> u32 {
         self.turn
     }

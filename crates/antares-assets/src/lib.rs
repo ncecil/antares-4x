@@ -163,6 +163,7 @@ pub enum PanelArt {
 
 pub struct AssetAtlas {
     data_dir: PathBuf,
+    pub research_headers: Vec<RgbaImage>,
     pub technology_names: Vec<String>,
     pub home_names: Vec<String>,
     pub system_names: Vec<String>,
@@ -243,6 +244,7 @@ impl AssetAtlas {
         }
 
         Ok(Self {
+            research_headers: install.archive("TECHSEL.LBX")?.sprites(&base, 15..23)?,
             technology_names: install
                 .archive("TECHNAME.LBX")?
                 .decode(0, lbx::technology_names)?,
