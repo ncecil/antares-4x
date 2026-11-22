@@ -2,7 +2,7 @@
 
 Antares targets **1.0 spiritual and functional parity** with Master of Orion II (single-player, widescreen, original Steam/GOG LBX art/audio, moddable TOML data packs, no 1996 DOS limits).
 
-Detailed subsystem specs are written **just-in-time** before each milestone begins, keeping design grounded in the actual codebase.
+The [whole-game design](game-design.md) describes the original campaign and its evidence. Detailed subsystem specs are written **just-in-time** before each milestone begins, keeping design grounded in the actual codebase.
 
 ---
 

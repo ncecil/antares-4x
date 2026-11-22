@@ -19,4 +19,4 @@ cargo run -p antares-app
 cargo run -p antares-app -- --data-dir "/path/to/Master of Orion 2/data"
 ```
 
-See [PLAYTEST.md](PLAYTEST.md) for current playable features and milestone status, [docs/roadmap.md](docs/roadmap.md) for the 1.0 plan, and [docs/architecture.md](docs/architecture.md) for codebase structure.
+Start with the [whole-game design](docs/game-design.md) for the original campaign rules, player decisions and worked comparisons. See [PLAYTEST.md](PLAYTEST.md) for current playable features and milestone status, [docs/roadmap.md](docs/roadmap.md) for the 1.0 plan, and [docs/architecture.md](docs/architecture.md) for codebase structure.
