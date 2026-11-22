@@ -45,3 +45,11 @@ field = "Propulsion"
 cost = 250
 requires = []
 effects = { fleet_speed_bonus = 1.0 }
+
+[[techs]]
+id = "pollution_processor"
+name = "Pollution Processor"
+field = "Chemistry"
+cost = 650
+requires = ["deuterium_fuel_cells"]
+effects = { unlocks = ["pollution_processor"] }

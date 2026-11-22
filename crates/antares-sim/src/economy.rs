@@ -4,11 +4,20 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ColonyYields {
     pub food_produced: i32,
+    pub growth: BTreeMap<String, i32>,
+    pub morale: i32,
+    pub food_demand: i32,
+    pub gross_production: i32,
+    pub polluting: i32,
+    pub cleanup: i32,
+    pub industry_demand: i32,
+    pub replicated: i32,
+    pub tax: i32,
     pub food_net: i32,
     pub production: i32,
     pub research: i32,
     pub maintenance: i32,
-    base_maintenance: i32,
+    pub(crate) base_maintenance: i32,
     pub max_population: u32,
     pub turns_to_growth: Option<u32>,
     pub turns_to_build_front: Option<u32>,
@@ -78,7 +87,7 @@ pub fn construction_turns(
     Some(elapsed)
 }
 
-fn amount(value: i64) -> Result<i32, CommandError> {
+pub(crate) fn amount(value: i64) -> Result<i32, CommandError> {
     i32::try_from(value).map_err(|_| CommandError::LimitReached)
 }
 fn sum(a: i32, b: i32) -> Result<i32, CommandError> {
@@ -95,7 +104,7 @@ struct Income {
 impl Income {
     fn add(&mut self, colony: &Colony, yields: &ColonyYields) -> Result<(), CommandError> {
         self.tax = amount(
-            i64::from(self.tax) + i64::from(colony.population) - i64::from(yields.maintenance),
+            i64::from(self.tax) + i64::from(colony.population()) - i64::from(yields.maintenance),
         )?;
         self.food = sum(self.food, yields.food_net)?;
         self.research = sum(self.research, yields.research)?;
@@ -104,86 +113,6 @@ impl Income {
 }
 
 impl GameState {
-    pub fn colony_yields(
-        &self,
-        content: &ContentRegistry,
-        id: ColonyId,
-    ) -> Result<ColonyYields, CommandError> {
-        let colony = self
-            .colonies
-            .get(&id)
-            .ok_or(CommandError::UnknownColony(id))?;
-        let planet = &self.planets[&colony.planet_id];
-        let race_id = &self.empires[&colony.owner].race_id;
-        let race = content
-            .races
-            .get(race_id)
-            .ok_or_else(|| missing("race", race_id))?;
-        let food_rate = i64::from(planet.climate.food_per_farmer()) + i64::from(race.food_bonus);
-        let mut production_rate =
-            i64::from(planet.richness.production_per_worker()) + i64::from(race.production_bonus);
-        let mut research_rate = 3 + i64::from(race.research_bonus);
-        let mut food = 0i64;
-        let mut production = 0i64;
-        let mut research = 0i64;
-        let mut capacity = i64::from(planet.base_max_population());
-        let mut maintenance = 0i64;
-        for id in &colony.buildings {
-            let b = content
-                .buildings
-                .get(id)
-                .ok_or_else(|| missing("building", id))?;
-            let effects = &b.effects;
-            food += i64::from(effects.flat_food);
-            production += i64::from(effects.flat_production);
-            production_rate += i64::from(effects.per_worker_production);
-            research += i64::from(effects.flat_research);
-            research_rate += i64::from(effects.per_scientist_research);
-            capacity += i64::from(effects.max_population_bonus);
-            maintenance += i64::from(b.maintenance);
-        }
-        // Use wide intermediates for modded job rates and populations.
-        let output = |flat: i64, rate: i64, jobs: u32| -> Result<i32, CommandError> {
-            let total = i128::from(flat) + i128::from(rate) * i128::from(jobs);
-            i32::try_from(total.max(0)).map_err(|_| CommandError::LimitReached)
-        };
-        let farmers = if planet.climate.supports_farming() {
-            colony.farmers
-        } else {
-            0
-        };
-        let food = output(food, food_rate, farmers)?;
-        let production = output(production, production_rate, colony.workers)?;
-        let research = output(research, research_rate, colony.scientists)?;
-        let front = colony
-            .build_queue
-            .first()
-            .map(|item| item.definition(content))
-            .transpose()?;
-        let max_population =
-            u32::try_from(capacity.max(1)).map_err(|_| CommandError::LimitReached)?;
-        let food_net = amount(i64::from(food) - i64::from(colony.population))?;
-        let growth = growth_increment(colony.population, race.growth_bonus_pct);
-        let turns_to_growth = (food_net >= 0 && colony.population < max_population && growth > 0)
-            .then(|| (i128::from(1000 - colony.growth_progress) + growth - 1) / growth)
-            .map(|t| t as u32);
-        Ok(ColonyYields {
-            food_produced: food,
-            food_net,
-            production,
-            research,
-            base_maintenance: amount(maintenance)?,
-            maintenance: amount(planet.climate.building_upkeep(maintenance))?,
-            max_population,
-            turns_to_growth,
-            turns_to_build_front: front
-                .and_then(|(cost, _)| {
-                    construction_turns([cost], colony.production_stored, production)
-                })
-                .map(|turns| turns as u32),
-        })
-    }
-
     pub fn empire_summary(
         &self,
         content: &ContentRegistry,
@@ -232,13 +161,28 @@ impl GameState {
                 .entry(colony.owner)
                 .or_default()
                 .add(colony, &yields)?;
-            let race = &content.races[&self.empires[&colony.owner].race_id];
-            grow(
-                colony,
-                &yields,
-                race.growth_bonus_pct,
-                self.planets[&colony.planet_id].climate,
-            );
+            for (species, delta) in &yields.growth {
+                let progress = colony.growth.entry(species.clone()).or_default();
+                *progress = sum(*progress, *delta)?;
+                if *progress >= 1000 {
+                    *progress -= 1000;
+                    let race = &content.races[species];
+                    let job = if yields.food_net == 0
+                        && self.planets[&colony.planet_id].climate.supports_farming()
+                        && race.diet == Diet::Organic
+                    {
+                        Job::Farmer
+                    } else {
+                        Job::Worker
+                    };
+                    colony.residents.push(crate::galaxy::make_resident(
+                        &mut self.next_resident_id,
+                        colony.owner,
+                        Species::Stock(species.clone()),
+                        job,
+                    )?);
+                }
+            }
             let Some(front) = colony.build_queue.first() else {
                 // Idle industry is unused. Work carried from a previous project is retained.
                 continue;
@@ -304,30 +248,4 @@ impl GameState {
         }
         Ok(())
     }
-}
-
-fn growth_increment(population: u32, bonus: i32) -> i128 {
-    (50 + 15 * i128::from(population)) * (100 + i128::from(bonus)).max(0) / 100
-}
-fn grow(colony: &mut Colony, yields: &ColonyYields, bonus: i32, climate: PlanetClimate) {
-    if yields.food_net < 0 || colony.population >= yields.max_population {
-        return;
-    }
-    let progress = i128::from(colony.growth_progress) + growth_increment(colony.population, bonus);
-    let added = (progress / 1000).min(i128::from(yields.max_population - colony.population)) as u32;
-    colony.growth_progress = if colony.population + added == yields.max_population {
-        0
-    } else {
-        (progress % 1000) as i32
-    };
-    // Newly grown citizens consume food too. Assign the portion exceeding the old
-    // food surplus to farming, the remainder to industry.
-    let farmers = if climate.supports_farming() {
-        added.saturating_sub(yields.food_net as u32)
-    } else {
-        0
-    };
-    colony.farmers += farmers;
-    colony.workers += added - farmers;
-    colony.population += added;
 }

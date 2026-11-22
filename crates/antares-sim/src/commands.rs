@@ -13,6 +13,11 @@ pub enum PlayerCommand {
         fleet_id: FleetId,
         planet_id: PlanetId,
     },
+    AssignResident {
+        colony_id: ColonyId,
+        resident_id: ResidentId,
+        job: Job,
+    },
     SetPopulationJobs {
         colony_id: ColonyId,
         farmers: u32,
@@ -93,6 +98,14 @@ pub enum CommandError {
     InvalidJobs(u32),
     #[error("this climate cannot support farmers")]
     NoFarmland,
+    #[error("this orbit needs an artificial planet before settlement")]
+    Uninhabitable,
+    #[error("the selected resident is no longer at this colony")]
+    UnknownResident,
+    #[error("this resident has a fixed specialty")]
+    FixedSpecialty,
+    #[error("Lithovores cannot farm")]
+    LithovoreFarmer,
     #[error("unknown {kind} ID {id} in content pack")]
     UnknownContent { kind: &'static str, id: String },
     #[error("requires research into {0}")]
@@ -198,7 +211,7 @@ impl GameState {
                     }
                 }
                 let ship = colony_ship.ok_or(CommandError::NoColonyShip)?;
-                let colony_id = self.found_colony(empire, planet_id)?;
+                let colony_id = self.found_colony(content, empire, planet_id)?;
                 self.ships.remove(&ship);
                 let fleet = self.fleets.get_mut(&fleet_id).unwrap();
                 fleet.ships.retain(|id| *id != ship);
@@ -216,6 +229,20 @@ impl GameState {
                     star_id,
                 });
             }
+            PlayerCommand::AssignResident {
+                colony_id,
+                resident_id,
+                job,
+            } => {
+                let c = self.owned_colony(empire, colony_id)?;
+                let index = c
+                    .residents
+                    .iter()
+                    .position(|r| r.id == resident_id)
+                    .ok_or(CommandError::UnknownResident)?;
+                self.check_assignment(content, c, &c.residents[index], job)?;
+                self.colonies.get_mut(&colony_id).unwrap().residents[index].job = job;
+            }
             PlayerCommand::SetPopulationJobs {
                 colony_id,
                 farmers,
@@ -223,22 +250,42 @@ impl GameState {
                 scientists,
             } => {
                 let colony = self.owned_colony(empire, colony_id)?;
-                if farmers
-                    .checked_add(workers)
-                    .and_then(|n| n.checked_add(scientists))
-                    != Some(colony.population)
+                let desired = [farmers, workers, scientists];
+                if desired.into_iter().map(u64::from).sum::<u64>() != u64::from(colony.population())
                 {
-                    return Err(CommandError::InvalidJobs(colony.population));
+                    return Err(CommandError::InvalidJobs(colony.population()));
                 }
-                if farmers > colony.farmers
-                    && !self.planets[&colony.planet_id].climate.supports_farming()
-                {
-                    return Err(CommandError::NoFarmland);
+                let mut residents = colony.residents.clone();
+                let mut counts = Job::ALL.map(|j| colony.jobs(j));
+                for job in Job::ALL {
+                    let mut surplus = colony.jobs(job).saturating_sub(desired[job as usize]);
+                    for r in residents
+                        .iter_mut()
+                        .filter(|r| r.job == job && r.specialty.is_none())
+                    {
+                        if surplus == 0 {
+                            break;
+                        }
+                        let target = Job::ALL.into_iter().find(|j| {
+                            colony.jobs(*j) < desired[*j as usize]
+                                && self.check_assignment(content, colony, r, *j).is_ok()
+                                && counts[*j as usize] < desired[*j as usize]
+                        });
+                        if let Some(to) = target {
+                            counts[job as usize] -= 1;
+                            counts[to as usize] += 1;
+                            r.job = to;
+                            surplus -= 1;
+                        }
+                    }
                 }
-                let colony = self.colonies.get_mut(&colony_id).unwrap();
-                colony.farmers = farmers;
-                colony.workers = workers;
-                colony.scientists = scientists;
+                if counts != desired {
+                    if counts[0] < farmers && !self.farmland(content, colony)? {
+                        return Err(CommandError::NoFarmland);
+                    }
+                    return Err(CommandError::FixedSpecialty);
+                }
+                self.colonies.get_mut(&colony_id).unwrap().residents = residents;
             }
             PlayerCommand::SetBuildQueue { colony_id, queue } => {
                 let colony = self.owned_colony(empire, colony_id)?;

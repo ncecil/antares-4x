@@ -9,7 +9,7 @@ macro_rules! ids {
     )+ };
 }
 ids!(
-    EmpireId, StarId, PlanetId, ColonyId, FleetId, ShipId, DesignId, LeaderId
+    EmpireId, StarId, PlanetId, ColonyId, FleetId, ShipId, ResidentId, DesignId, LeaderId
 );
 
 /// SplitMix64, including the complete continuation state.
@@ -45,7 +45,7 @@ macro_rules! categories {
         pub enum $name { $($v),+ }
         impl $name {
             pub const ALL: &'static [Self] = &[$(Self::$v),+];
-            pub(crate) fn random(rng: &mut SimRng) -> Self { Self::ALL[rng.index(Self::ALL.len())] }
+
         }
     }
 }
@@ -83,6 +83,49 @@ categories!(MineralRichness {
     Rich,
     UltraRich
 });
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Gravity {
+    Low,
+    #[default]
+    Normal,
+    High,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Body {
+    #[default]
+    Planet,
+    AsteroidBelt,
+    GasGiant,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Special {
+    #[default]
+    None,
+    Gold,
+    Gems,
+    Natives,
+    Artifacts,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Government {
+    Feudal,
+    #[default]
+    Dictatorship,
+    Democracy,
+    Unification,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Diet {
+    #[default]
+    Organic,
+    Cybernetic,
+    Lithovore,
+}
 
 impl PlanetClimate {
     pub fn food_per_farmer(self) -> i32 {
@@ -137,25 +180,47 @@ pub struct Planet {
     pub size: PlanetSize,
     pub richness: MineralRichness,
     pub variant: u8,
+    #[serde(default)]
+    pub gravity: Gravity,
+    #[serde(default)]
+    pub body: Body,
+    #[serde(default)]
+    pub special: Special,
+    #[serde(default)]
+    pub soil_enriched: bool,
     pub colony_id: Option<ColonyId>,
 }
 impl Planet {
+    pub fn capacity(
+        &self,
+        aquatic: bool,
+        tolerant: bool,
+        subterranean: bool,
+        climate: PlanetClimate,
+    ) -> u32 {
+        let level = self.size as u32 + 1;
+        let habitable = match climate.for_species(aquatic) {
+            PlanetClimate::Gaia => 100,
+            PlanetClimate::Terran => 80,
+            PlanetClimate::Arid => 60,
+            PlanetClimate::Swamp => 40,
+            _ => 25,
+        };
+        let share = (habitable + 25 * u32::from(tolerant)).min(100);
+        (5 * level * share + 50) / 100 + 2 * level * u32::from(subterranean)
+    }
     pub fn base_max_population(&self) -> u32 {
-        let capacity = match self.size {
-            PlanetSize::Tiny => 3,
-            PlanetSize::Small => 5,
-            PlanetSize::Medium => 8,
-            PlanetSize::Large => 12,
-            PlanetSize::Huge => 16,
-        };
+        self.capacity(false, false, false, self.climate)
+    }
+}
+impl PlanetClimate {
+    pub fn for_species(self, aquatic: bool) -> Self {
         use PlanetClimate::*;
-        let percent = match self.climate {
-            Toxic | Radiated | Barren => 40,
-            Desert | Tundra | Swamp | Arid => 75,
-            Ocean | Terran => 100,
-            Gaia => 125,
-        };
-        (capacity * percent / 100).max(1)
+        match (aquatic, self) {
+            (true, Ocean | Terran) => Gaia,
+            (true, Tundra | Swamp) => Terran,
+            _ => self,
+        }
     }
 }
 
@@ -165,6 +230,30 @@ pub enum BuildItem {
     Ship(String),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Job {
+    Farmer,
+    Worker,
+    Scientist,
+}
+impl Job {
+    pub const ALL: [Self; 3] = [Self::Farmer, Self::Worker, Self::Scientist];
+}
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Species {
+    Stock(String),
+    Native,
+    Android,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Resident {
+    pub id: ResidentId,
+    pub species: Species,
+    pub allegiance: EmpireId,
+    pub conquered: bool,
+    pub job: Job,
+    pub specialty: Option<Job>,
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Colony {
     pub id: ColonyId,
@@ -172,16 +261,32 @@ pub struct Colony {
     pub star_id: StarId,
     pub owner: EmpireId,
     pub name: String,
-    pub population: u32,
-    pub growth_progress: i32,
-    pub farmers: u32,
-    pub workers: u32,
-    pub scientists: u32,
+    pub residents: Vec<Resident>,
+    pub growth: BTreeMap<String, i32>,
+    pub paid_work: i32,
+    pub blockaded: bool,
     pub buildings: BTreeSet<String>,
     pub build_queue: Vec<BuildItem>,
     pub production_stored: i32,
 }
 
+impl Colony {
+    pub fn population(&self) -> u32 {
+        self.residents.len() as u32
+    }
+    pub fn jobs(&self, job: Job) -> u32 {
+        self.residents.iter().filter(|r| r.job == job).count() as u32
+    }
+    pub fn farmers(&self) -> u32 {
+        self.jobs(Job::Farmer)
+    }
+    pub fn workers(&self) -> u32 {
+        self.jobs(Job::Worker)
+    }
+    pub fn scientists(&self) -> u32 {
+        self.jobs(Job::Scientist)
+    }
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ship {
     pub id: ShipId,
@@ -210,6 +315,8 @@ pub struct Empire {
     pub color_rgb: [u8; 3],
     pub is_human: bool,
     pub treasury: i32,
+    pub freight: u32,
+    pub tax_percent: u8,
     pub known_techs: BTreeSet<String>,
     pub active_research: Option<String>,
     pub research_progress: i32,
@@ -235,6 +342,7 @@ pub struct GameState {
     pub(crate) next_colony_id: u32,
     pub(crate) next_fleet_id: u32,
     pub(crate) next_ship_id: u32,
+    pub(crate) next_resident_id: u32,
     pub(crate) event_log: Vec<TurnEvent>,
 }
 impl GameState {

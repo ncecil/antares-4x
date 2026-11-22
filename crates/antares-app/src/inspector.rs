@@ -266,7 +266,11 @@ pub fn system(
         let area = Rect::from_center_size(point, Vec2::splat(size));
         fitted(
             ui,
-            &a.planets[planet.climate as usize * 5 + planet.size as usize],
+            match planet.body {
+                Body::Planet => &a.planets[planet.climate as usize * 5 + planet.size as usize],
+                Body::GasGiant => &a.colony_planets[50],
+                Body::AsteroidBelt => &a.colony_planets[51],
+            },
             area,
         );
         if star.planets.len() > 1 && *selected == Some(*pid) {
@@ -276,13 +280,21 @@ pub fn system(
                 area.expand(3. * scale),
             );
         }
-        let label = format!(
-            "Orbit {} · {:?} · {:?} · {:?}",
-            planet.orbit + 1,
-            planet.climate,
-            planet.size,
-            planet.richness
-        );
+        let label = if planet.body != Body::Planet {
+            format!(
+                "Orbit {} · {:?} · Future Artificial Planet site",
+                planet.orbit + 1,
+                planet.body
+            )
+        } else {
+            format!(
+                "Orbit {} · {:?} · {:?} · {:?}",
+                planet.orbit + 1,
+                planet.climate,
+                planet.size,
+                planet.richness
+            )
+        };
         if plate(ui, area.expand(2.), pid, &label)
             .on_hover_text(&label)
             .clicked()
@@ -295,14 +307,38 @@ pub fn system(
     p.text(
         ui,
         p.area(4., 188., 339., 18.),
-        format!(
-            "Orbit {}   ·   {:?}   ·   {:?}   ·   {:?}",
-            planet.orbit + 1,
-            planet.climate,
-            planet.size,
-            planet.richness
-        ),
-        12.,
+        match planet.body {
+            Body::Planet => format!(
+                "{} · {:?} {:?} · {:?} · {:?} G · {} M{}",
+                planet.orbit + 1,
+                planet.size,
+                planet.climate,
+                planet.richness,
+                planet.gravity,
+                g.species_limit(
+                    c,
+                    planet,
+                    g.player_empire(),
+                    &Species::Stock(g.empires()[&g.player_empire()].race_id.clone())
+                )
+                .unwrap_or_default(),
+                if planet.special != Special::None {
+                    format!(" · {:?}", planet.special)
+                } else {
+                    String::new()
+                }
+            ),
+            body => format!(
+                "Orbit {} · {}",
+                planet.orbit + 1,
+                if body == Body::GasGiant {
+                    "Gas giant"
+                } else {
+                    "Asteroid belt"
+                }
+            ),
+        },
+        11.,
         Color32::WHITE,
     );
     let info = p.area(6., 208., 334., 22.);
@@ -326,6 +362,8 @@ pub fn system(
                 AMBER,
             );
         }
+    } else if planet.body != Body::Planet {
+        p.text(ui, info, "Future Artificial Planet site", 12., MUTED);
     } else if let Some(f) = g.fleets().values().find(|f| {
         f.owner == g.player_empire()
             && f.location == FleetLocation::Orbiting(id)
@@ -348,7 +386,7 @@ pub fn system(
         p.text(
             ui,
             info,
-            format!("Base capacity {} population", planet.base_max_population()),
+            "Open for settlement · Colony Ship required",
             11.,
             MUTED,
         );

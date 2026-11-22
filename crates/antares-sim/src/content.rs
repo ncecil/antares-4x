@@ -1,3 +1,4 @@
+use crate::{Diet, Government, Gravity};
 use serde::{Deserialize, de::DeserializeOwned};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -37,13 +38,46 @@ pub struct GalaxyPreset {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Race {
+    #[serde(default)]
+    pub government: Government,
+    #[serde(default)]
+    pub diet: Diet,
+    #[serde(default)]
+    pub gravity: Gravity,
+    #[serde(default)]
+    pub aquatic: bool,
+    #[serde(default)]
+    pub tolerant: bool,
+    #[serde(default)]
+    pub subterranean: bool,
+    #[serde(default)]
+    pub large_home: bool,
+    #[serde(default)]
+    pub rich_home: bool,
+    #[serde(default)]
+    pub artifact_home: bool,
+    #[serde(default)]
+    pub creative: bool,
+    #[serde(default)]
+    pub uncreative: bool,
+    #[serde(default)]
+    pub warlord: bool,
+    #[serde(default)]
+    pub fantastic_traders: bool,
+    #[serde(default)]
+    pub income_bonus: i32,
+
     pub original_index: Option<usize>,
     pub id: String,
     pub name: String,
     pub color_rgb: [u8; 3],
+    #[serde(default)]
     pub food_bonus: i32,
+    #[serde(default)]
     pub production_bonus: i32,
+    #[serde(default)]
     pub research_bonus: i32,
+    #[serde(default)]
     pub growth_bonus_pct: i32,
     #[serde(default = "starting_treasury")]
     pub starting_treasury: i32,
@@ -124,8 +158,21 @@ impl Hull {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WorldRules {
+    pub size_threshold: [usize; 5],
+    pub minerals: [[usize; 6]; 10],
+    pub gravity: [[usize; 5]; 5],
+    pub satellite_type: [[usize; 5]; 10],
+    pub planet_group: [[usize; 5]; 6],
+    pub normal_climate: [[usize; 4]; 10],
+    pub special_weights: [usize; 12],
+    pub no_special_percent: usize,
+}
 #[derive(Debug)]
 pub struct ContentRegistry {
+    pub(crate) worlds: WorldRules,
     pub(crate) sizes: BTreeMap<String, GalaxyPreset>,
     pub(crate) races: BTreeMap<String, Race>,
     pub(crate) buildings: BTreeMap<String, Building>,
@@ -208,6 +255,7 @@ impl ContentRegistry {
             }};
         }
         let registry = Self {
+            worlds: parse(&dir.join("worlds.toml"), &read("worlds.toml")?)?,
             sizes: index("galaxy.toml", galaxy.sizes, |s| &s.id)?,
             star_names: galaxy.star_names,
             original_names: Vec::new(),
@@ -225,6 +273,24 @@ impl ContentRegistry {
 
     fn validate(&self) -> Result<(), ContentError> {
         use ContentError::Invalid;
+        let w = &self.worlds;
+        if w.size_threshold[4] != 10
+            || !w.size_threshold.is_sorted()
+            || w.gravity.iter().flatten().any(|v| *v > 2)
+            || w.minerals.iter().flatten().any(|v| *v > 4)
+            || w.planet_group.iter().flatten().any(|v| *v > 3)
+            || (0..4).any(|group| w.normal_climate.iter().all(|row| row[group] == 0))
+            || w.satellite_type
+                .iter()
+                .flatten()
+                .any(|v| !(1..=4).contains(v))
+            || w.special_weights
+                .iter()
+                .chain(w.normal_climate.iter().flatten())
+                .any(|v| *v > 255)
+        {
+            return Err(Invalid("worlds.toml: invalid generation table".into()));
+        }
         for size in self.sizes.values() {
             if !size.width.is_finite()
                 || !size.height.is_finite()

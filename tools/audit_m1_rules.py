@@ -8,11 +8,11 @@ ROOT = Path(__file__).resolve().parents[1]
 # Application identities in the original, independent of Antares' configured costs.
 APPLICATIONS = {
     "automated_factories": 22, "biospheres": 61, "hydroponic_farms": 87,
-    "research_laboratory": 155, "deuterium_fuel_cells": 51, "fusion_drives": 72,
+    "research_laboratory": 155, "deuterium_fuel_cells": 51, "fusion_drives": 72, "pollution_processor": 142,
 }
 PRODUCTS = {
     "automated_factory": 7, "biospheres": 15, "hydroponic_farm": 21,
-    "marine_barracks": 22, "research_lab": 35, "star_base": 40,
+    "marine_barracks": 22, "research_lab": 35, "star_base": 40, "pollution_processor": 32,
 }
 
 

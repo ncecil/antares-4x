@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, path::Path};
 use thiserror::Error;
 
-pub const SAVE_VERSION: u32 = 1;
+pub const SAVE_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveFile {
@@ -38,10 +38,14 @@ impl GameState {
             save_version: u32,
         }
         let header: Header = serde_json::from_str(json)?;
-        if header.save_version != SAVE_VERSION {
+        if header.save_version != 1 && header.save_version != SAVE_VERSION {
             return Err(SaveError::UnsupportedVersion(header.save_version));
         }
-        let save: SaveFile = serde_json::from_str(json)?;
+        let save: SaveFile = if header.save_version == 1 {
+            migrate_v1(json)?
+        } else {
+            serde_json::from_str(json)?
+        };
         save.state.validate_links()?;
         Ok(save.state)
     }
@@ -152,16 +156,28 @@ impl GameState {
                 return Err(InvalidState(format!("invalid colony at {:?}", planet.id)));
             }
         }
+        let mut residents = BTreeSet::new();
         for c in self.colonies.values() {
             if self
                 .planets
                 .get(&c.planet_id)
                 .is_none_or(|p| p.colony_id != Some(c.id) || p.star_id != c.star_id)
                 || !self.empires.contains_key(&c.owner)
-                || c.population == 0
-                || u64::from(c.farmers) + u64::from(c.workers) + u64::from(c.scientists)
-                    != u64::from(c.population)
-                || !(0..1000).contains(&c.growth_progress)
+                || c.residents.is_empty()
+                || !c.residents.iter().all(|r| {
+                    r.id.0 < self.next_resident_id
+                        && residents.insert(r.id)
+                        && self.empires.contains_key(&r.allegiance)
+                        && match &r.species {
+                            Species::Stock(key) => !key.is_empty() && r.specialty.is_none(),
+                            Species::Native => {
+                                r.specialty == Some(Job::Farmer) && r.job == Job::Farmer
+                            }
+                            Species::Android => r.specialty == Some(r.job),
+                        }
+                })
+                || c.growth.values().any(|v| !(0..1000).contains(v))
+                || c.paid_work < 0
                 || c.production_stored < 0
             {
                 return Err(InvalidState(format!(
@@ -206,4 +222,74 @@ impl GameState {
         }
         Ok(())
     }
+}
+
+fn migrate_v1(json: &str) -> Result<SaveFile, SaveError> {
+    use serde_json::{Value, json};
+    use std::collections::BTreeMap;
+    #[derive(Deserialize)]
+    struct LegacyColony {
+        owner: EmpireId,
+        population: u32,
+        farmers: u32,
+        workers: u32,
+        scientists: u32,
+        growth_progress: i32,
+    }
+    #[derive(Deserialize)]
+    struct Owner {
+        race_id: String,
+    }
+    #[derive(Deserialize)]
+    struct State {
+        colonies: BTreeMap<ColonyId, LegacyColony>,
+        empires: BTreeMap<EmpireId, Owner>,
+    }
+    #[derive(Deserialize)]
+    struct Legacy {
+        state: State,
+    }
+    let old = serde_json::from_str::<Legacy>(json)?.state;
+    let mut file: Value = serde_json::from_str(json)?;
+    let state = &mut file["state"];
+    let mut next = 0;
+    for (id, c) in old.colonies {
+        let owner = old
+            .empires
+            .get(&c.owner)
+            .ok_or_else(|| SaveError::InvalidState("unknown v1 colony owner".into()))?;
+        let jobs = [c.farmers, c.workers, c.scientists];
+        if jobs.into_iter().map(u64::from).sum::<u64>() != u64::from(c.population)
+            || !(0..1000).contains(&c.growth_progress)
+        {
+            return Err(SaveError::InvalidState("invalid v1 population".into()));
+        }
+        let mut people = Vec::new();
+        for (job, count) in Job::ALL.into_iter().zip(jobs) {
+            for _ in 0..count {
+                people.push(
+                    crate::galaxy::make_resident(
+                        &mut next,
+                        c.owner,
+                        Species::Stock(owner.race_id.clone()),
+                        job,
+                    )
+                    .map_err(|e| SaveError::InvalidState(e.to_string()))?,
+                );
+            }
+        }
+        let row = &mut state["colonies"][id.0.to_string()];
+        row["residents"] = serde_json::to_value(people)?;
+        row["growth"] = json!({&owner.race_id:c.growth_progress});
+        row["paid_work"] = json!(0);
+        row["blockaded"] = json!(false);
+    }
+    for id in old.empires.keys() {
+        let row = &mut state["empires"][id.0.to_string()];
+        row["tax_percent"] = json!(0);
+        row["freight"] = json!(0);
+    }
+    state["next_resident_id"] = json!(next);
+    file["save_version"] = json!(SAVE_VERSION);
+    Ok(serde_json::from_value(file)?)
 }

@@ -218,7 +218,7 @@ impl AssetAtlas {
             panels.insert(panel, picture(name, index, pal)?);
         }
         let mut structures = BTreeMap::new();
-        for product in [7, 15, 21, 22, 35] {
+        for product in [7, 15, 21, 22, 32, 35] {
             let archive = format!("BLDG{}.LBX", (product - 1) / 10);
             let index = (product - 1) % 10 * 36 + 21;
             structures.insert(
@@ -248,14 +248,16 @@ impl AssetAtlas {
                 .collect::<Result<_, _>>()?,
             workers: install.archive("RACEICON.LBX")?.sprites(
                 &colony_palette,
-                (0..13).flat_map(|race| [1, 3, 5].map(|job| race * 13 + job)),
+                (0..13)
+                    .flat_map(|race| [1, 3, 5].map(|job| race * 13 + job))
+                    .chain([169, 170]),
             )?,
             console,
             // The main map uses a bank of six sizes per spectral class.
             stars: buffer.sprites(&palette, (148..184).step_by(6))?,
             colony_planets: install
                 .archive("COLSYSDI.LBX")?
-                .sprites(&colony_palette, 11..61)?,
+                .sprites(&colony_palette, (11..61).chain([62, 63]))?,
             orbital_planets: buffer.sprites(&palette, 92..142)?,
             fleet_markers: buffer.sprites(&palette, (208..240).step_by(4))?,
             suns: buffer.sprites(&palette, 83..89)?,

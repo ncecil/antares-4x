@@ -11,6 +11,7 @@ mod commands;
 mod content;
 mod economy;
 mod galaxy;
+mod labor;
 mod model;
 mod save;
 

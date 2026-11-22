@@ -43,10 +43,17 @@ fn play_to_checkpoint(content: &ContentRegistry, game: &mut GameState) {
             reachable(transport, s.id)
                 && s.planets
                     .iter()
+                    .any(|id| game.planets()[id].body == Body::Planet)
+                && s.planets
+                    .iter()
                     .all(|id| game.planets()[id].colony_id.is_none())
         })
         .unwrap();
-    let planet_id = colony_star.planets[0];
+    let planet_id = *colony_star
+        .planets
+        .iter()
+        .find(|id| game.planets()[id].body == Body::Planet)
+        .unwrap();
     let colony_dest = colony_star.id;
     let scout_dest = *game
         .stars()
@@ -112,7 +119,7 @@ fn play_to_checkpoint(content: &ContentRegistry, game: &mut GameState) {
                 PlayerCommand::SetPopulationJobs {
                     colony_id: home_id,
                     farmers: 4,
-                    workers: 3,
+                    workers: game.colonies()[&home_id].population() - 5,
                     scientists: 1,
                 },
                 PlayerCommand::SelectResearch {
@@ -217,4 +224,83 @@ fn deterministic_campaign_save_load_after_research_and_construction() {
         resumed.save_to_json().unwrap(),
         uninterrupted.save_to_json().unwrap()
     );
+}
+
+#[test]
+fn fresh_survey_settlement_and_first_turn_by_species() {
+    let c = ContentRegistry::load(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"))
+        .unwrap();
+    for (race, seed, star, orbit, demand, industry, limit, people) in [
+        ("human", 2, 19, 1, 4, 0, 6, 4),
+        ("silicoid", 1, 5, 0, 0, 0, 3, 1),
+        ("meklar", 1, 5, 0, 1, 1, 1, 1),
+        ("trilarian", 13, 17, 3, 1, 0, 20, 1),
+    ] {
+        let mut g = GameState::new_game(
+            &c,
+            GalaxyConfig {
+                seed,
+                size_id: "small".into(),
+                empire_count: 4,
+                player_race_id: race.into(),
+            },
+        )
+        .unwrap();
+        let owner = g.player_empire();
+        let dest = StarId(star);
+        let fleet = FleetId(1);
+        let cmd = |g: &mut GameState, cmd| g.apply_command(&c, owner, cmd).unwrap();
+        cmd(
+            &mut g,
+            PlayerCommand::MoveFleet {
+                fleet_id: fleet,
+                destination: dest,
+            },
+        );
+        while g.fleets()[&fleet].location != FleetLocation::Orbiting(dest) {
+            cmd(&mut g, PlayerCommand::EndTurn);
+        }
+        assert!(g.empires()[&owner].explored_stars.contains(&dest));
+        let planet = g.stars()[&dest].planets[orbit];
+        if race == "trilarian" {
+            assert_eq!(
+                g.species_limit(
+                    &c,
+                    &g.planets()[&planet],
+                    owner,
+                    &Species::Stock("human".into())
+                )
+                .unwrap(),
+                5
+            );
+        }
+        let mut resumed = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+        for order in [
+            PlayerCommand::ColonizePlanet {
+                fleet_id: fleet,
+                planet_id: planet,
+            },
+            PlayerCommand::EndTurn,
+        ] {
+            assert_eq!(cmd(&mut g, order.clone()), cmd(&mut resumed, order));
+            assert_eq!(g.save_to_json().unwrap(), resumed.save_to_json().unwrap());
+            let colony = &g.colonies()[&g.planets()[&planet].colony_id.unwrap()];
+            let y = g.colony_yields(&c, colony.id).unwrap();
+            assert_eq!(
+                (
+                    y.food_demand,
+                    y.industry_demand,
+                    y.max_population,
+                    colony.population()
+                ),
+                (demand, industry, limit, people),
+                "{race}"
+            );
+            if race == "human" {
+                assert_eq!(colony.farmers(), 4);
+                assert_eq!(colony.residents.iter().filter(|r|r.species==Species::Native && r.specialty==Some(Job::Farmer)).count(),3);
+                assert_eq!(y.food_produced, 14);
+            }
+        }
+    }
 }

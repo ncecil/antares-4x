@@ -20,6 +20,7 @@ pub struct Campaign {
     planet: Option<PlanetId>,
     screen: Screen,
     research: bool,
+    resident: Option<ResidentId>,
     summary: Option<usize>,
     feed: VecDeque<Report>,
 }
@@ -59,6 +60,7 @@ impl Campaign {
             planet: None,
             screen: Screen::Galaxy,
             research: false,
+            resident: None,
             summary: None,
             feed,
         }
@@ -92,6 +94,9 @@ impl Campaign {
         let key = |key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key));
         if !self.research && !ctx.memory(|m| m.any_popup_open()) {
             if key(Key::Escape) {
+                if self.resident.take().is_some() {
+                    return None;
+                }
                 if self.summary.take().is_none() {
                     self.screen = match &self.screen {
                         Screen::Build(d) => Screen::Colony(d.colony),
@@ -210,17 +215,20 @@ impl Campaign {
                             c,
                             a,
                             &self.game.colonies()[&id],
+                            &mut self.resident,
                             &mut command,
                         )
                     })
                     .inner;
                 match next {
                     Some(colony::ColonyAction::Return) => {
+                        self.resident = None;
                         self.map.star = None;
                         self.map.course_fleet = None;
                         self.screen = Screen::Galaxy;
                     }
                     Some(colony::ColonyAction::Change) => {
+                        self.resident = None;
                         self.screen = Screen::Build(Construction::new(&self.game.colonies()[&id]))
                     }
                     None => {}

@@ -117,18 +117,33 @@ fn presets_produce_spaced_galaxies_and_farthest_point_homes() {
         let mut previous = Vec::<[f32; 2]>::new();
         for c in g.colonies.values() {
             let planet = &g.planets[&c.planet_id];
+            let race = &p.races[&g.empires[&c.owner].race_id];
+            assert_eq!(planet.gravity, race.gravity);
             assert_eq!(
-                (planet.climate, planet.size, planet.richness),
-                (
-                    PlanetClimate::Terran,
-                    PlanetSize::Medium,
+                planet.climate,
+                if race.aquatic {
+                    PlanetClimate::Ocean
+                } else {
+                    PlanetClimate::Terran
+                }
+            );
+            assert_eq!(
+                planet.size,
+                if race.large_home {
+                    PlanetSize::Large
+                } else {
+                    PlanetSize::Medium
+                }
+            );
+            assert_eq!(
+                planet.richness,
+                if race.rich_home {
+                    MineralRichness::Rich
+                } else {
                     MineralRichness::Abundant
-                )
+                }
             );
-            assert_eq!(
-                (c.population, c.farmers, c.workers, c.scientists),
-                (8, 4, 3, 1)
-            );
+            assert_eq!(c.population(), 8);
             assert_eq!(c.buildings, p.starting_buildings);
             assert!(g.empires[&c.owner].explored_stars.contains(&c.star_id));
             let fleets: Vec<_> = g.fleets.values().filter(|f| f.owner == c.owner).collect();
@@ -216,6 +231,12 @@ fn navigation_fixture() -> (GameState, StarId, StarId, StarId) {
         .filter(|id| *id != home)
         .take(2)
         .collect();
+    for id in &others {
+        let pid = g.stars[id].planets[0];
+        let p = g.planets.get_mut(&pid).unwrap();
+        p.body = Body::Planet;
+        p.special = Special::None;
+    }
     for (id, x) in [(home, 100.0), (others[0], 460.0), (others[1], 700.0)] {
         g.stars.get_mut(&id).unwrap().position = [x, 200.0];
     }
@@ -296,7 +317,7 @@ fn fleet_arrives_once_and_needs_a_colony_to_extend_range() {
     );
     assert_eq!(g.event_log().len(), 2);
     assert_eq!(
-        (g.colonies[&cid].population, g.colonies[&cid].workers),
+        (g.colonies[&cid].population(), g.colonies[&cid].workers()),
         (1, 1)
     );
     assert!(!g.fleets.contains_key(&transport) && !g.ships.contains_key(&ship));
@@ -355,7 +376,7 @@ fn mixed_fleets_use_limiting_ship_and_engine_and_range_research() {
     );
     assert_eq!(g.fleets[&scout].ships.len(), 2);
     assert_eq!(
-        g.colonies[&g.planets[&planet].colony_id.unwrap()].farmers,
+        g.colonies[&g.planets[&planet].colony_id.unwrap()].farmers(),
         1
     );
 }
@@ -470,14 +491,26 @@ fn research_unlocks_building_and_production_completes_queue_in_order() {
         queue(vec![factory.clone()]),
         CommandError::MissingTech("automated_factories".into()),
     );
+    // Hold population at capacity to isolate the research and shipyard clocks.
+    let planet = g.colonies[&id].planet_id;
+    g.planets.get_mut(&planet).unwrap().size = PlanetSize::Small;
+    run(
+        &mut g,
+        PlayerCommand::SetPopulationJobs {
+            colony_id: id,
+            farmers: 4,
+            workers: 3,
+            scientists: 1,
+        },
+    );
     run(&mut g, research.clone());
     assert_eq!(
         g.empire_summary(pack(), player)
             .unwrap()
             .active_research_turns,
-        Some(51)
+        Some(31)
     );
-    for _ in 0..50 {
+    for _ in 0..30 {
         assert!(run(&mut g, PlayerCommand::EndTurn).is_empty());
     }
     assert_eq!(g.empires[&player].research_progress, 150);
@@ -533,27 +566,28 @@ fn research_unlocks_building_and_production_completes_queue_in_order() {
         ]),
     );
     assert_eq!(g.colonies[&id].production_stored, 0);
+    // 9 worker PP, threshold 4, 3 cleanup = 6 for the queue.
     assert_eq!(
         g.colony_yields(pack(), id).unwrap().turns_to_build_front,
-        Some(7)
+        Some(10)
     );
     let old_ships = g.ships.len();
-    for _ in 0..6 {
+    for _ in 0..9 {
         run(&mut g, PlayerCommand::EndTurn);
     }
     assert_eq!(g.colonies[&id].production_stored, 54);
     let events = run(&mut g, PlayerCommand::EndTurn);
-    assert!(events.iter().any(|e| matches!(e, TurnEvent::BuildingCompleted { building_id, .. } if building_id == "automated_factory")));
-    assert_eq!(g.colonies[&id].production_stored, 3);
+    assert!(events.iter().any(|e|matches!(e,TurnEvent::BuildingCompleted{building_id,..} if building_id=="automated_factory")));
+    assert_eq!(g.colonies[&id].production_stored, 0);
     // The factory starts producing and costing maintenance the following turn.
     assert_eq!(g.empires[&player].treasury, 50 + (g.turn() as i32 - 1) * 5);
     let y = g.colony_yields(pack(), id).unwrap();
     assert_eq!(
         (y.food_net, y.maintenance, y.production, y.research),
-        (0, 4, 17, 3)
+        (0, 4, 13, 5)
     );
-    assert_eq!(y.turns_to_build_front, Some(3));
-    for _ in 0..3 {
+    assert_eq!(y.turns_to_build_front, Some(4));
+    for _ in 0..4 {
         run(&mut g, PlayerCommand::EndTurn);
     }
     assert_eq!(g.ships.len(), old_ships + 1);
@@ -561,10 +595,10 @@ fn research_unlocks_building_and_production_completes_queue_in_order() {
         g.fleets[&FleetId(2)].location,
         FleetLocation::Orbiting(home)
     );
-    assert_eq!(g.colonies[&id].production_stored, 14);
+    assert_eq!(g.colonies[&id].production_stored, 12);
     let summary = g.empire_summary(pack(), player).unwrap();
-    assert_eq!((summary.net_income, summary.research_per_turn), (4, 3));
-    assert_eq!(g.colonies[&id].population, 8);
+    assert_eq!((summary.net_income, summary.research_per_turn), (4, 5));
+    assert_eq!(g.colonies[&id].population(), 8);
 }
 
 #[test]
@@ -584,11 +618,16 @@ fn idle_turns_preserve_earned_credit_and_funded_ships_launch_one_per_turn() {
     for _ in 0..5 {
         run(&mut g, PlayerCommand::EndTurn);
     }
-    assert_eq!(g.colonies[&id].production_stored, 90);
+    assert_eq!(g.colonies[&id].production_stored, 60);
     g = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
     run(&mut g, queue(vec![scout.clone(), scout]));
-    assert_eq!(construction_turns([40, 40], 90, 9), Some(2));
-    for (remaining, credit) in [(1, 59), (0, 28)] {
+    assert_eq!(construction_turns([40, 40], 60, 6), Some(4));
+    for (remaining, credit) in [(1, 26), (0, 4)] {
+        if remaining == 0 {
+            for _ in 0..2 {
+                run(&mut g, PlayerCommand::EndTurn);
+            }
+        }
         let events = run(&mut g, PlayerCommand::EndTurn);
         assert_eq!(
             events
@@ -601,7 +640,7 @@ fn idle_turns_preserve_earned_credit_and_funded_ships_launch_one_per_turn() {
         assert_eq!(g.colonies[&id].production_stored, credit);
     }
     run(&mut g, PlayerCommand::EndTurn);
-    assert_eq!(g.colonies[&id].production_stored, 28);
+    assert_eq!(g.colonies[&id].production_stored, 4);
     assert_eq!(construction_turns([60], 0, 8), Some(8));
     assert_eq!(construction_turns([60], 52, 8), Some(1));
     assert_eq!(construction_turns([60], 52, 0), None);
@@ -616,61 +655,27 @@ fn population_capacity_yields_growth_and_starvation() {
     for (size, climate, max_pop, food) in [
         (PlanetSize::Tiny, PlanetClimate::Toxic, 1, 0),
         (PlanetSize::Small, PlanetClimate::Desert, 3, 1),
-        (PlanetSize::Large, PlanetClimate::Swamp, 9, 2),
-        (PlanetSize::Huge, PlanetClimate::Gaia, 20, 3),
-        (PlanetSize::Medium, PlanetClimate::Terran, 8, 2),
+        (PlanetSize::Large, PlanetClimate::Swamp, 8, 2),
+        (PlanetSize::Huge, PlanetClimate::Gaia, 25, 3),
+        (PlanetSize::Medium, PlanetClimate::Terran, 12, 2),
     ] {
         planet.size = size;
         planet.climate = climate;
         assert_eq!(planet.base_max_population(), max_pop);
         assert_eq!(planet.climate.food_per_farmer(), food);
     }
-    g.empires.get_mut(&g.player_empire).unwrap().race_id = "sakkra".into();
-    let c = g.colonies.get_mut(&id).unwrap();
-    c.buildings.extend([
+    let colony = g.colonies.get_mut(&id).unwrap();
+    colony.buildings.extend([
         "biospheres".into(),
         "research_lab".into(),
         "hydroponic_farm".into(),
     ]);
-    let yields = g.colony_yields(pack(), id).unwrap();
-    assert_eq!(
-        (
-            yields.food_produced,
-            yields.food_net,
-            yields.research,
-            yields.max_population
-        ),
-        (14, 6, 9, 10)
-    );
+    let y = g.colony_yields(pack(), id).unwrap();
+    assert_eq!((y.food_produced, y.max_population), (10, 14));
+    let growth = y.growth["human"];
+    assert_eq!(growth, 82); // sqrt(2000 * 6 * 8 / 14)
     run(&mut g, PlayerCommand::EndTurn);
-    assert_eq!(g.colonies[&id].growth_progress, 255);
-    let jobs = |farmers, workers| PlayerCommand::SetPopulationJobs {
-        colony_id: id,
-        farmers,
-        workers,
-        scientists: 1,
-    };
-    run(&mut g, jobs(0, 7));
-    run(&mut g, PlayerCommand::EndTurn);
-    assert_eq!(g.colonies[&id].growth_progress, 255);
-    run(&mut g, jobs(4, 3));
-    for _ in 0..3 {
-        run(&mut g, PlayerCommand::EndTurn);
-    }
-    let c = &g.colonies[&id];
-    assert_eq!((c.population, c.workers, c.growth_progress), (9, 4, 20));
-    for _ in 0..10 {
-        run(&mut g, PlayerCommand::EndTurn);
-    }
-    let c = &g.colonies[&id];
-    assert_eq!(
-        (
-            c.population,
-            c.farmers + c.workers + c.scientists,
-            c.growth_progress
-        ),
-        (10, 10, 0)
-    );
+    assert_eq!(g.colonies[&id].growth["human"], growth);
 }
 
 #[test]
@@ -702,8 +707,8 @@ fn save_roundtrips_files_rng_and_reports_unknown_versions_or_broken_links() {
     assert_eq!(g, loaded);
     assert_eq!(g.rng.next_u64(), loaded.rng.next_u64());
     assert!(matches!(
-        GameState::load_from_json(r#"{"save_version":2,"state":"future format"}"#),
-        Err(SaveError::UnsupportedVersion(2))
+        GameState::load_from_json(r#"{"save_version":3,"state":"future format"}"#),
+        Err(SaveError::UnsupportedVersion(3))
     ));
     assert!(matches!(
         GameState::load_from_json("{"),
@@ -762,9 +767,9 @@ fn fresh_terran_colony_grows_a_worker_then_builds_barracks() {
     let y = g.colony_yields(pack(), id).unwrap();
     assert_eq!(
         (y.production, y.food_net, y.turns_to_growth),
-        (0, 1, Some(3))
+        (0, 1, Some(11))
     );
-    for _ in 0..3 {
+    for _ in 0..11 {
         run(&mut g, PlayerCommand::EndTurn);
     }
     let y = g.colony_yields(pack(), id).unwrap();
@@ -799,7 +804,7 @@ fn installed_names_precede_overflow_and_leave_the_galaxy_and_rng_intact() {
             .values()
             .filter(|s| s.name.starts_with("Home "))
             .count(),
-        4
+        6
     );
     assert!(
         named
@@ -868,8 +873,8 @@ fn installed_economy_tables_drive_colony_output_and_upkeep() {
     for (i, &richness) in MineralRichness::ALL.iter().enumerate() {
         g.planets.get_mut(&planet_id).unwrap().richness = richness;
         assert_eq!(
-            g.colony_yields(pack(), id).unwrap().production,
-            3 * reference.minerals[i]
+            g.colony_yields(pack(), id).unwrap().gross_production,
+            2 * reference.minerals[i]
         );
     }
 
@@ -909,14 +914,15 @@ fn active_research_rolls_after_output_and_keeps_progress_when_switching() {
     run(&mut g, PlayerCommand::EndTurn);
     assert_eq!(g.rng, initial_rng);
     assert_eq!(g.empires[&player].research_progress, 0);
-    g.empires.get_mut(&player).unwrap().race_id = "psilon".into();
+    // Four unmodified scientists under Democracy produce 18 RP. A retained
+    // 110-RP balance therefore advances to 128 if the roll misses.
     run(
         &mut g,
         PlayerCommand::SetPopulationJobs {
             colony_id: ColonyId(0),
-            farmers: 3,
+            farmers: 4,
             workers: 0,
-            scientists: 5,
+            scientists: 4,
         },
     );
     run(&mut g, research("biospheres"));
@@ -927,7 +933,7 @@ fn active_research_rolls_after_output_and_keeps_progress_when_switching() {
     let mut resumed = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
     for game in [&mut g, &mut resumed] {
         run(game, PlayerCommand::EndTurn);
-        assert_eq!(game.empires[&player].research_progress, 130);
+        assert_eq!(game.empires[&player].research_progress, 128);
         assert!(
             !game.empires[&player]
                 .known_techs
@@ -980,13 +986,20 @@ fn ordinary_and_extended_tanks_apply_to_the_current_fuel_cell_range() {
 
 #[test]
 fn recorded_factory_construction_finishes_with_six_points_carried() {
-    // retained-local-food-and-factory.md: Home begins with 2 PP, contributes
+    // Authored production-equivalent inputs. retained-local-food-and-factory.md: Home begins with 2 PP, contributes
     // 16 for four turns, and carries 6. Only those production inputs are
-    // reproduced here; the captured colony's subsequent pollution is an M2 rule.
+    // reproduced here; the captured world had 18 worker PP and 2 cleanup.
     let mut g = game();
     let id = ColonyId(0);
     let planet = g.colonies[&id].planet_id;
-    g.planets.get_mut(&planet).unwrap().richness = MineralRichness::UltraRich;
+    // Four Rich workers produce 20 PP. Nano Disassemblers raise the Medium
+    // threshold to 12. Four cleanup leaves the recorded contribution of 16.
+    g.planets.get_mut(&planet).unwrap().richness = MineralRichness::Rich;
+    g.empires
+        .get_mut(&g.player_empire)
+        .unwrap()
+        .known_techs
+        .insert("nano_disassemblers".into());
     g.colonies.get_mut(&id).unwrap().production_stored = 2;
     g.empires
         .get_mut(&g.player_empire)
@@ -998,8 +1011,8 @@ fn recorded_factory_construction_finishes_with_six_points_carried() {
         PlayerCommand::SetPopulationJobs {
             colony_id: id,
             farmers: 4,
-            workers: 2,
-            scientists: 2,
+            workers: 4,
+            scientists: 0,
         },
     );
     run(
@@ -1021,4 +1034,190 @@ fn recorded_factory_construction_finishes_with_six_points_carried() {
     run(&mut g, PlayerCommand::EndTurn);
     assert!(g.colonies[&id].buildings.contains("automated_factory"));
     assert_eq!(g.colonies[&id].production_stored, 6);
+}
+
+#[test]
+fn stock_openings_match_independent_homeworld_accounts() {
+    // The initial allocation meets industrial then food upkeep, balances the
+    // two remaining job totals, then gives the marginal worker back to science.
+    let cases = [
+        ("alkari", [4, 2, 2, 8, 6, 10, 12]),
+        ("bulrathi", [4, 1, 3, 8, 3, 9, 12]),
+        ("darlok", [4, 1, 3, 8, 3, 9, 12]),
+        ("elerian", [4, 1, 3, 8, 3, 5, 12]),
+        ("gnolam", [4, 1, 3, 8, 3, 9, 12]),
+        ("human", [4, 2, 2, 8, 6, 9, 12]),
+        ("klackon", [2, 2, 4, 9, 10, 12, 16]),
+        ("meklar", [2, 2, 4, 4, 4, 12, 12]),
+        ("mrrshan", [4, 1, 3, 8, 5, 9, 12]),
+        ("psilon", [4, 2, 2, 8, 6, 10, 16]),
+        ("sakkra", [3, 1, 4, 9, 3, 6, 24]),
+        ("silicoid", [0, 3, 5, 0, 9, 15, 15]),
+        ("trilarian", [3, 2, 3, 9, 6, 9, 15]),
+    ];
+    assert_eq!(cases.len(), pack().races.len());
+    for (race, expected) in cases {
+        let mut opts = config("small", 4, 1548);
+        opts.player_race_id = race.into();
+        let game = GameState::new_game(pack(), opts).unwrap();
+        let c = &game.colonies[&ColonyId(0)];
+        let before = game.save_to_json().unwrap();
+        let y = game.colony_yields(pack(), c.id).unwrap();
+        assert_eq!(
+            [
+                c.farmers() as i32,
+                c.workers() as i32,
+                c.scientists() as i32,
+                y.food_produced,
+                y.production,
+                y.research,
+                y.max_population as i32
+            ],
+            expected,
+            "{race}"
+        );
+        assert_eq!(game.save_to_json().unwrap(), before);
+    }
+}
+
+#[test]
+fn resident_limits_cleanup_and_refusals() {
+    let mut g = game();
+    let id = ColonyId(0);
+    let actor = g.player_empire;
+    let p = g.colonies[&id].planet_id;
+    g.planets.get_mut(&p).unwrap().climate = PlanetClimate::Ocean;
+    let c = g.colonies.get_mut(&id).unwrap();
+    c.residents.truncate(5);
+    c.residents[4].species = Species::Stock("trilarian".into());
+    let c = &g.colonies[&id];
+    for (s, limit, room) in [("human", 4, false), ("trilarian", 15, true)] {
+        let species = Species::Stock(s.into());
+        assert_eq!(
+            g.species_limit(pack(), &g.planets[&p], actor, &species)
+                .unwrap(),
+            limit
+        );
+        assert_eq!(g.population_room(pack(), c, &species).unwrap(), room);
+    }
+    // Two Klackon workers under a Human government. No mixed-race penalty.
+    let c = g.colonies.get_mut(&id).unwrap();
+    c.residents.truncate(2);
+    for r in &mut c.residents {
+        r.species = Species::Stock("klackon".into());
+        r.job = Job::Worker;
+    }
+    c.residents[1].job = Job::Scientist;
+    let selected = c.residents[1].id;
+    c.build_queue = vec![BuildItem::Ship("scout".into())];
+    let planet = g.planets.get_mut(&p).unwrap();
+    planet.size = PlanetSize::Tiny;
+    planet.climate = PlanetClimate::Barren;
+    let cmd = |job| PlayerCommand::AssignResident {
+        colony_id: id,
+        resident_id: selected,
+        job,
+    };
+    let y = g.colony_yields(pack(), id).unwrap();
+    assert_eq!(
+        (
+            y.gross_production,
+            y.cleanup,
+            y.production,
+            y.turns_to_build_front
+        ),
+        (4, 1, 3, Some(14))
+    );
+    run(&mut g, cmd(Job::Worker));
+    let y = g.colony_yields(pack(), id).unwrap();
+    assert_eq!(
+        (
+            y.gross_production,
+            y.cleanup,
+            y.production,
+            y.turns_to_build_front
+        ),
+        (8, 3, 5, Some(8))
+    );
+    rejected(&mut g, actor, cmd(Job::Farmer), CommandError::NoFarmland);
+    g.colonies
+        .get_mut(&id)
+        .unwrap()
+        .buildings
+        .insert("pollution_processor".into());
+    let y = g.colony_yields(pack(), id).unwrap();
+    assert_eq!(
+        (y.cleanup, y.production, y.turns_to_build_front),
+        (1, 7, Some(6))
+    );
+    run(&mut g, PlayerCommand::EndTurn);
+    assert_eq!(g.colonies[&id].production_stored, 7);
+    let r = &mut g.colonies.get_mut(&id).unwrap().residents[1];
+    r.species = Species::Android;
+    r.specialty = Some(Job::Worker);
+    rejected(
+        &mut g,
+        actor,
+        cmd(Job::Scientist),
+        CommandError::FixedSpecialty,
+    );
+}
+
+#[test]
+fn migrate_v1_with_partial_project_and_continue() {
+    let mut g = game();
+    let id = ColonyId(0);
+    let p = g.colonies[&id].planet_id;
+    let mut legacy: serde_json::Value = serde_json::from_str(&g.save_to_json().unwrap()).unwrap();
+    legacy["save_version"] = 1.into();
+    let row = &mut legacy["state"]["colonies"]["0"];
+    for key in ["residents", "growth", "blockaded", "paid_work"] {
+        row.as_object_mut().unwrap().remove(key);
+    }
+    row["population"] = 8.into();
+    row["farmers"] = 4.into();
+    row["workers"] = 3.into();
+    row["scientists"] = 1.into();
+    row["growth_progress"] = 421.into();
+    row["production_stored"] = 32.into();
+    row["build_queue"] = serde_json::json!([{"Ship":"scout"},{"Ship":"frigate"}]);
+    for row in legacy["state"]["planets"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+    {
+        for key in ["gravity", "body", "special", "soil_enriched"] {
+            row.as_object_mut().unwrap().remove(key);
+        }
+    }
+    legacy["state"]["planets"][p.0.to_string()]["climate"] = "Ocean".into();
+    let json = legacy.to_string();
+    g = GameState::load_from_json(&json).unwrap();
+    let mut other = GameState::load_from_json(&json).unwrap();
+    let c = &g.colonies[&id];
+    assert_eq!(
+        (c.population(), c.growth["human"], c.production_stored),
+        (8, 421, 32)
+    );
+    assert_eq!(g.colony_yields(pack(), id).unwrap().max_population, 4);
+    assert_eq!(Job::ALL.map(|j| c.jobs(j)), [4, 3, 1]);
+    for (n, r) in c.residents.iter().enumerate() {
+        assert_eq!(r.id.0, n as u32);
+    }
+    for cmd in [
+        PlayerCommand::AssignResident {
+            colony_id: id,
+            resident_id: ResidentId(7),
+            job: Job::Worker,
+        },
+        PlayerCommand::EndTurn,
+        PlayerCommand::EndTurn,
+    ] {
+        assert_eq!(run(&mut g, cmd.clone()), run(&mut other, cmd));
+        assert_eq!(g.save_to_json().unwrap(), other.save_to_json().unwrap());
+    }
+    assert_eq!(
+        g.colonies[&id].build_queue,
+        [BuildItem::Ship("frigate".into())]
+    );
 }

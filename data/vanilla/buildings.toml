@@ -49,3 +49,12 @@ name = "Star Base"
 cost = 400
 maintenance = 2
 effects = { command_points = 5 }
+
+[[buildings]]
+id = "pollution_processor"
+original_product = 32
+name = "Pollution Processor"
+cost = 80
+maintenance = 1
+requires_tech = "pollution_processor"
+effects = { }

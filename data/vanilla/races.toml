@@ -1,43 +1,106 @@
 [[races]]
+id = "alkari"
+original_index = 0
+name = "Alkari"
+color_rgb = [135, 161, 217]
+artifact_home = true
+
+[[races]]
+id = "bulrathi"
+original_index = 1
+name = "Bulrathi"
+color_rgb = [173, 135, 101]
+gravity = "High"
+
+[[races]]
+id = "darlok"
+original_index = 2
+name = "Darlok"
+color_rgb = [120, 97, 160]
+
+[[races]]
+id = "elerian"
+original_index = 3
+name = "Elerian"
+color_rgb = [85, 176, 172]
+government = "Feudal"
+
+[[races]]
+id = "gnolam"
+original_index = 4
+name = "Gnolam"
+color_rgb = [194, 155, 84]
+gravity = "Low"
+income_bonus = 1
+fantastic_traders = true
+
+[[races]]
 id = "human"
 original_index = 5
 name = "Human"
 color_rgb = [69, 150, 235]
-food_bonus = 0
-production_bonus = 0
-research_bonus = 0
-growth_bonus_pct = 0
-starting_treasury = 50
-
-[[races]]
-id = "psilon"
-original_index = 9
-name = "Psilon"
-color_rgb = [171, 106, 219]
-food_bonus = 0
-production_bonus = 0
-research_bonus = 1
-growth_bonus_pct = 0
-starting_treasury = 50
+government = "Democracy"
 
 [[races]]
 id = "klackon"
 original_index = 6
 name = "Klackon"
 color_rgb = [230, 140, 54]
-food_bonus = 0
+government = "Unification"
+large_home = true
+food_bonus = 1
 production_bonus = 1
-research_bonus = 0
-growth_bonus_pct = 0
-starting_treasury = 50
+uncreative = true
+
+[[races]]
+id = "meklar"
+original_index = 7
+name = "Meklar"
+color_rgb = [102, 170, 184]
+diet = "Cybernetic"
+production_bonus = 2
+
+[[races]]
+id = "mrrshan"
+original_index = 8
+name = "Mrrshan"
+color_rgb = [212, 116, 77]
+rich_home = true
+warlord = true
+
+[[races]]
+id = "psilon"
+original_index = 9
+name = "Psilon"
+color_rgb = [171, 106, 219]
+gravity = "Low"
+large_home = true
+research_bonus = 2
+creative = true
 
 [[races]]
 id = "sakkra"
 original_index = 10
 name = "Sakkra"
 color_rgb = [85, 184, 112]
+government = "Feudal"
+growth_bonus_pct = 100
 food_bonus = 1
-production_bonus = 0
-research_bonus = 0
-growth_bonus_pct = 50
-starting_treasury = 50
+subterranean = true
+large_home = true
+
+[[races]]
+id = "silicoid"
+original_index = 11
+name = "Silicoid"
+color_rgb = [160, 145, 134]
+growth_bonus_pct = -50
+diet = "Lithovore"
+tolerant = true
+
+[[races]]
+id = "trilarian"
+original_index = 12
+name = "Trilarian"
+color_rgb = [94, 167, 211]
+aquatic = true

@@ -26,6 +26,22 @@ pub enum GalaxyError {
     Setup(#[from] CommandError),
 }
 
+fn weighted<const N: usize>(rng: &mut SimRng, weights: [usize; N]) -> Option<usize> {
+    let total = weights.iter().sum();
+    if total == 0 {
+        return None;
+    }
+    let mut draw = rng.index(total);
+    weights.iter().position(|&weight| {
+        if draw < weight {
+            true
+        } else {
+            draw -= weight;
+            false
+        }
+    })
+}
+
 fn place_star(
     rng: &mut SimRng,
     size: &GalaxyPreset,
@@ -99,25 +115,83 @@ impl GameState {
                 id,
                 name: String::new(),
                 position,
-                class: StarClass::random(&mut rng),
+                class: StarClass::ALL[rng.index(StarClass::ALL.len())],
                 planets: vec![],
             };
             for orbit in 0..=rng.index(5) as u8 {
                 let planet_id = PlanetId(planets.len() as u32);
+                let w = &content.worlds;
+                let spectral = star.class as usize;
+                let slot = orbit as usize;
+                let draw = rng.index(10) + 1;
+                let size = w.size_threshold.partition_point(|&n| n < draw);
+                let mineral = w.minerals[rng.index(10)][spectral];
+                let group = w.planet_group[spectral][slot];
+                let climate = weighted(&mut rng, w.normal_climate.map(|row| row[group])).unwrap();
+                let body = match w.satellite_type[rng.index(10)][slot] {
+                    1 | 4 => Body::AsteroidBelt,
+                    2 => Body::GasGiant,
+                    _ => Body::Planet,
+                };
                 planets.insert(
                     planet_id,
                     Planet {
                         id: planet_id,
                         star_id: id,
                         orbit,
-                        climate: PlanetClimate::random(&mut rng),
-                        size: PlanetSize::random(&mut rng),
-                        richness: MineralRichness::random(&mut rng),
+                        climate: PlanetClimate::ALL[climate],
+                        size: PlanetSize::ALL[size],
+                        richness: MineralRichness::ALL[mineral],
+                        gravity: [Gravity::Low, Gravity::Normal, Gravity::High]
+                            [w.gravity[mineral][size]],
+                        body,
+                        special: Special::None,
+                        soil_enriched: false,
                         variant: rng.index(3) as u8,
                         colony_id: None,
                     },
                 );
                 star.planets.push(planet_id);
+            }
+            if index > 0 && rng.index(100) >= content.worlds.no_special_percent {
+                let eligible = |kind: usize, p: &Planet| {
+                    p.body == Body::Planet
+                        && match kind {
+                            6 | 7 => {
+                                p.climate.supports_farming()
+                                    && p.size as usize >= PlanetSize::Medium as usize
+                            }
+                            10 => p.climate.supports_farming(),
+                            _ => true,
+                        }
+                };
+                let mut weights = content.worlds.special_weights;
+                weights[0] = 0;
+                for k in [4, 5, 6, 7, 10] {
+                    if !star.planets.iter().any(|id| eligible(k, &planets[id])) {
+                        weights[k] = 0;
+                    }
+                }
+                if let Some(k) = weighted(&mut rng, weights) {
+                    let special = match k {
+                        4 => Special::Gold,
+                        5 => Special::Gems,
+                        6 => Special::Natives,
+                        10 => Special::Artifacts,
+                        _ => Special::None,
+                    };
+                    if special != Special::None {
+                        let sites: Vec<_> = star
+                            .planets
+                            .iter()
+                            .filter(|id| eligible(k, &planets[id]))
+                            .collect();
+                        planets
+                            .get_mut(sites[rng.index(sites.len())])
+                            .unwrap()
+                            .special = special;
+                    }
+                }
             }
             stars.insert(id, star);
         }
@@ -135,6 +209,7 @@ impl GameState {
             next_colony_id: 0,
             next_fleet_id: 0,
             next_ship_id: 0,
+            next_resident_id: 0,
             empires: BTreeMap::new(),
             stars,
             planets,
@@ -192,9 +267,28 @@ impl GameState {
             let owner = EmpireId(i as u32);
             let planet_id = state.stars[&home].planets[0];
             let planet = state.planets.get_mut(&planet_id).unwrap();
-            planet.climate = PlanetClimate::Terran;
-            planet.size = PlanetSize::Medium;
-            planet.richness = MineralRichness::Abundant;
+            planet.body = Body::Planet;
+            planet.climate = if race.aquatic {
+                PlanetClimate::Ocean
+            } else {
+                PlanetClimate::Terran
+            };
+            planet.size = if race.large_home {
+                PlanetSize::Large
+            } else {
+                PlanetSize::Medium
+            };
+            planet.richness = if race.rich_home {
+                MineralRichness::Rich
+            } else {
+                MineralRichness::Abundant
+            };
+            planet.gravity = race.gravity;
+            planet.special = if race.artifact_home {
+                Special::Artifacts
+            } else {
+                Special::None
+            };
             state.empires.insert(
                 owner,
                 Empire {
@@ -208,19 +302,27 @@ impl GameState {
                     color_rgb: race.color_rgb,
                     is_human: i == 0,
                     treasury: race.starting_treasury,
+                    freight: 0,
+                    tax_percent: 0,
                     known_techs: BTreeSet::new(),
                     active_research: None,
                     research_progress: 0,
                     explored_stars: BTreeSet::from([home]),
                 },
             );
-            let colony_id = state.found_colony(owner, planet_id)?;
+            let colony_id = state.found_colony(content, owner, planet_id)?;
             let colony = state.colonies.get_mut(&colony_id).unwrap();
-            colony.population = 8;
-            colony.farmers = 4;
-            colony.workers = 3;
-            colony.scientists = 1;
+            colony.residents[0].job = Job::Scientist;
+            for _ in 1..8 {
+                colony.residents.push(make_resident(
+                    &mut state.next_resident_id,
+                    owner,
+                    Species::Stock(race.id.clone()),
+                    Job::Scientist,
+                )?);
+            }
             colony.buildings.clone_from(&content.starting_buildings);
+            state.allocate_home_jobs(content, colony_id)?;
             for hulls in &content.starting_fleets {
                 let fleet = state.orbiting_fleet(owner, home)?;
                 for id in hulls {
@@ -231,16 +333,78 @@ impl GameState {
         Ok(state)
     }
 
+    fn allocate_home_jobs(
+        &mut self,
+        content: &ContentRegistry,
+        id: ColonyId,
+    ) -> Result<(), CommandError> {
+        let mut person = 0;
+        for (phase, job) in [(0, Job::Worker), (1, Job::Farmer), (2, Job::Worker)] {
+            while person < self.colonies[&id].residents.len() {
+                let y = self.colony_yields(content, id)?;
+                let needed = match phase {
+                    0 => y.gross_production - y.cleanup < y.industry_demand,
+                    1 => y.food_net < 0,
+                    _ => y.gross_production - y.cleanup < y.research,
+                };
+                if !needed {
+                    break;
+                }
+                self.colonies.get_mut(&id).unwrap().residents[person].job = job;
+                person += 1;
+            }
+        }
+        let y = self.colony_yields(content, id)?;
+        if person > 0 && y.research <= y.gross_production - y.cleanup {
+            self.colonies.get_mut(&id).unwrap().residents[person - 1].job = Job::Scientist;
+        }
+        Ok(())
+    }
     pub(crate) fn found_colony(
         &mut self,
+        content: &ContentRegistry,
         owner: EmpireId,
         planet_id: PlanetId,
     ) -> Result<ColonyId, CommandError> {
+        let race_id = &self.empires[&owner].race_id;
+        let race = content
+            .races
+            .get(race_id)
+            .ok_or_else(|| missing("race", race_id))?;
+        let target = &self.planets[&planet_id];
+        if target.body != Body::Planet {
+            return Err(CommandError::Uninhabitable);
+        }
+        let natives = target.special == Special::Natives;
+        self.next_resident_id
+            .checked_add(if natives { 4 } else { 1 })
+            .ok_or(CommandError::LimitReached)?;
         let id = ColonyId(next_id(&mut self.next_colony_id)?);
         let planet = self.planets.get_mut(&planet_id).unwrap();
         planet.colony_id = Some(id);
         let star = &self.stars[&planet.star_id];
-        let farmers = u32::from(planet.climate.food_per_farmer() > 0);
+        let job = if planet.climate.supports_farming() && race.diet == Diet::Organic {
+            Job::Farmer
+        } else {
+            Job::Worker
+        };
+        let mut residents = vec![make_resident(
+            &mut self.next_resident_id,
+            owner,
+            Species::Stock(race.id.clone()),
+            job,
+        )?];
+        if natives {
+            planet.special = Special::None;
+            for _ in 0..3 {
+                residents.push(make_resident(
+                    &mut self.next_resident_id,
+                    owner,
+                    Species::Native,
+                    Job::Farmer,
+                )?);
+            }
+        }
         self.colonies.insert(
             id,
             Colony {
@@ -249,11 +413,10 @@ impl GameState {
                 star_id: star.id,
                 owner,
                 name: format!("{} {}", star.name, planet.orbit + 1),
-                population: 1,
-                farmers,
-                workers: 1 - farmers,
-                scientists: 0,
-                growth_progress: 0,
+                residents,
+                growth: BTreeMap::new(),
+                paid_work: 0,
+                blockaded: false,
                 buildings: BTreeSet::new(),
                 build_queue: vec![],
                 production_stored: 0,
@@ -300,4 +463,24 @@ fn next_id(counter: &mut u32) -> Result<u32, CommandError> {
     let id = *counter;
     *counter = id.checked_add(1).ok_or(CommandError::LimitReached)?;
     Ok(id)
+}
+
+pub(crate) fn make_resident(
+    next: &mut u32,
+    allegiance: EmpireId,
+    species: Species,
+    job: Job,
+) -> Result<Resident, CommandError> {
+    let specialty = match species {
+        Species::Stock(_) => None,
+        _ => Some(job),
+    };
+    Ok(Resident {
+        id: ResidentId(next_id(next)?),
+        allegiance,
+        species,
+        job,
+        specialty,
+        conquered: false,
+    })
 }

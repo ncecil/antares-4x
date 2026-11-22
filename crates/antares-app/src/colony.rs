@@ -20,6 +20,7 @@ pub fn surface(
     c: &ContentRegistry,
     a: &Art,
     colony: &Colony,
+    selected: &mut Option<ResidentId>,
     command: &mut Option<PlayerCommand>,
 ) -> Option<ColonyAction> {
     let p = Panel::scene(ui);
@@ -39,7 +40,7 @@ pub fn surface(
     ];
     for (i, &(x, y)) in homes
         .iter()
-        .take((colony.population / 3 + 1) as usize)
+        .take((colony.population() / 3 + 1) as usize)
         .enumerate()
     {
         let tex = &a.housing[(i + colony.planet_id.0 as usize) % a.housing.len()];
@@ -127,7 +128,7 @@ pub fn surface(
     p.text(
         ui,
         p.area(6., 115., 107., 22.),
-        format!("Pop {} / {}", colony.population, y.max_population),
+        format!("Pop {} / {}", colony.population(), y.max_population),
         13.,
         Color32::WHITE,
     );
@@ -140,7 +141,13 @@ pub fn surface(
     );
     for (i, (label, value)) in [
         ("Food", format!("{:+}", y.food_net)),
-        ("Industry", format!("{} PP", y.production)),
+        (
+            "PP",
+            format!(
+                "{} gross · {} cleanup · {} net",
+                y.gross_production, y.cleanup, y.production
+            ),
+        ),
         ("Research", format!("{} RP", y.research)),
     ]
     .iter()
@@ -155,10 +162,16 @@ pub fn surface(
         );
     }
     let growth = y.turns_to_growth.map_or_else(
-        || format!("Growth {}%", colony.growth_progress / 10),
-        |t| format!("Next citizen in {t} turns"),
+        || "No growth forecast".into(),
+        |t| format!("Next citizen in {t}t"),
     );
-    p.text(ui, p.area(128., 124., 175., 20.), growth, 11., MUTED);
+    p.text(
+        ui,
+        p.area(128., 124., 175., 20.),
+        format!("{growth} · Morale {:+}%", y.morale),
+        10.,
+        MUTED,
+    );
     p.text(
         ui,
         p.area(310., 29., 200., 26.),
@@ -166,76 +179,144 @@ pub fn surface(
         13.,
         AMBER,
     );
-    let jobs = [colony.farmers, colony.workers, colony.scientists];
-    for (i, (label, count)) in ["Farmers", "Workers", "Scientists"]
-        .iter()
-        .zip(jobs)
-        .enumerate()
-    {
-        let top = 60. + i as f32 * 30.;
+    let picked = selected.and_then(|id| colony.residents.iter().find(|r| r.id == id));
+    let species_label = |r: &Resident| match &r.species {
+        Species::Stock(id) => c
+            .races()
+            .get(id)
+            .map_or(id.as_str(), |s| s.name.as_str())
+            .to_owned(),
+        Species::Native => "Native".into(),
+        Species::Android => "Android".into(),
+    };
+    let pointer = ui.input(|i| i.pointer.interact_pos());
+    let released = ui.input(|i| i.pointer.any_released());
+    let mut dropped = false;
+    for (i, job) in Job::ALL.into_iter().enumerate() {
+        let top = 57. + i as f32 * 31.;
+        let area = p.area(309., top, 201., 29.);
+        let order = picked.map(|r| g.check_assignment(c, colony, r, job));
+        let label = p.area(309., top, 65., 27.);
+        let color = match &order {
+            Some(Ok(())) => Color32::LIGHT_GREEN,
+            Some(Err(_)) => MUTED,
+            None => Color32::WHITE,
+        };
         p.text(
             ui,
-            p.area(309., top, 55., 25.),
-            if i == 0 && !planet.climate.supports_farming() && count == 0 {
-                "No farming".into()
+            label,
+            format!("{job:?} {}", colony.jobs(job)),
+            11.,
+            color,
+        );
+        let target = ui.interact(label, ui.id().with(("job", i)), Sense::click());
+        if let Some(r) = picked {
+            let hot = pointer.is_some_and(|pos| area.contains(pos));
+            let reason = order.as_ref().and_then(|o| o.as_ref().err());
+            let text = if let Some(e) = reason {
+                e.to_string()
+            } else if hot {
+                let mut preview = g.clone();
+                preview
+                    .apply_command(
+                        c,
+                        colony.owner,
+                        PlayerCommand::AssignResident {
+                            colony_id: colony.id,
+                            resident_id: r.id,
+                            job,
+                        },
+                    )
+                    .and_then(|_| preview.colony_yields(c, colony.id))
+                    .map(|next| {
+                        format!(
+                            "{} #{} as {job:?}\nFood {:+} · {} net PP · {} RP\nHead ETA {}",
+                            species_label(r),
+                            r.id.0,
+                            next.food_net,
+                            next.production,
+                            next.research,
+                            next.turns_to_build_front
+                                .map_or("—".into(), |t| format!("{t}t"))
+                        )
+                    })
+                    .unwrap_or_else(|e| e.to_string())
             } else {
-                format!("{label} {count}")
-            },
-            10.,
+                String::new()
+            };
+            let clicked = target.on_hover_text(text).clicked();
+            if clicked || (hot && released && ui.ctx().drag_stopped_id().is_some()) {
+                *command = Some(PlayerCommand::AssignResident {
+                    colony_id: colony.id,
+                    resident_id: r.id,
+                    job,
+                });
+                if reason.is_none() {
+                    *selected = None;
+                }
+                dropped = true;
+            }
+        }
+        let portraits = p.area(375., top, 134., 29.);
+        ui.scope_builder(UiBuilder::new().max_rect(portraits), |ui| {
+            ScrollArea::horizontal()
+                .id_salt((colony.id, i))
+                .max_height(portraits.height())
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.;
+                        for r in colony.residents.iter().filter(|r| r.job == job) {
+                            let idx = match &r.species {
+                                Species::Stock(id) => {
+                                    c.races()[id].original_index.unwrap_or(5).min(12) * 3 + i
+                                }
+                                Species::Native => 40,
+                                Species::Android => 39,
+                            };
+                            let (rect, hit) = ui.allocate_exact_size(
+                                p.area(0., 0., 19., 23.).size(),
+                                Sense::click_and_drag(),
+                            );
+                            fitted(ui, &a.citizens[idx], rect);
+                            if *selected == Some(r.id) {
+                                ui.painter().rect_stroke(
+                                    rect,
+                                    2.,
+                                    Stroke::new(2_f32, AMBER),
+                                    StrokeKind::Inside,
+                                );
+                            }
+                            if hit.clicked() || hit.drag_started() {
+                                *selected = Some(r.id);
+                            }
+                            hit.on_hover_text(format!(
+                                "{} #{} · {job:?}",
+                                species_label(r),
+                                r.id.0
+                            ));
+                        }
+                    });
+                });
+        });
+    }
+    if let Some(r) = picked {
+        let strip = p.area(10., 151., 488., 26.);
+        ui.painter()
+            .rect_filled(strip, 2., Color32::from_black_alpha(220));
+        p.text(
+            ui,
+            strip,
+            format!(
+                "{} #{} · {:?}     Choose a highlighted job     Esc to cancel",
+                species_label(r),
+                r.id.0,
+                r.job
+            ),
+            12.,
             Color32::WHITE,
         );
-        let original = race.original_index.unwrap_or(5).min(12);
-        let tex = &a.citizens[original * 3 + i];
-        let shown = count.min(10);
-        for n in 0..shown {
-            let step = (99. / shown.max(1) as f32).min(17.);
-            fitted(ui, tex, p.area(364. + n as f32 * step, top, 21., 25.));
-        }
-        for (add, x) in [(false, 470.), (true, 491.)] {
-            let donor = match i {
-                0 => [1, 2],
-                1 => [2, 0],
-                _ => [1, 0],
-            }
-            .into_iter()
-            .find(|&j| {
-                let target = if add { i } else { j };
-                (target != 0 || planet.climate.supports_farming()) && (!add || jobs[j] > 0)
-            });
-            let transfer = donor.and_then(|other| {
-                if add {
-                    Some((other, i))
-                } else {
-                    (count > 0).then_some((i, other))
-                }
-            });
-            let area = p.area(x, top + 2., 19., 21.);
-            if ui
-                .put(
-                    area,
-                    Button::new(if add { "+" } else { "−" }).fill(if transfer.is_some() {
-                        Color32::from_rgb(53, 52, 62)
-                    } else {
-                        Color32::BLACK
-                    }),
-                )
-                .on_hover_text(format!(
-                    "{} a {label} assignment",
-                    if add { "Add" } else { "Remove" }
-                ))
-                .clicked()
-                && let Some((from, to)) = transfer
-            {
-                let mut n = jobs;
-                n[from] -= 1;
-                n[to] += 1;
-                *command = Some(PlayerCommand::SetPopulationJobs {
-                    colony_id: colony.id,
-                    farmers: n[0],
-                    workers: n[1],
-                    scientists: n[2],
-                });
-            }
+        if released && ui.ctx().drag_stopped_id().is_some() && !dropped {
+            *selected = None;
         }
     }
     if let Some(item) = colony.build_queue.first() {
