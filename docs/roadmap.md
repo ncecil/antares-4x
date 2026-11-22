@@ -1,5 +1,7 @@
 # Antares — 1.0 Roadmap
 
+[View the illustrated community roadmap](art/antares-road-to-1-0.png)
+
 Antares targets **1.0 spiritual and functional parity** with Master of Orion II (single-player, widescreen, original Steam/GOG LBX art/audio, moddable TOML data packs, no 1996 DOS limits).
 
 The [whole-game design](game-design.md) describes the original campaign and its evidence. Detailed subsystem specs are written **just-in-time** before each milestone begins, keeping design grounded in the actual codebase.
@@ -12,8 +14,13 @@ The [whole-game design](game-design.md) describes the original campaign and its 
 **What you can play:** Launch a native widescreen client backed by Steam MOO2 LBX star/planet sprites, generate Small–Huge galaxies, pan/zoom the star map, scout unexplored stars, colonize new planets, manage colony jobs and build queues, research starter techs, advance turns, and Save/Load to versioned JSON.
 
 ## M2 — Full Colony Economy & Population
-**Spec:** `docs/specs/m2-colony-economy.md` *(upcoming)*  
+**Spec:** [Full colony economy and population](specs/m2-colony-economy.md)
+
+**Tickets:** `COR-1548`, `COR-1549`, `COR-1550`, `COR-1551`.
+
 **What you can play:** Full MOO2 planet & colony mechanics — all climates, gravity penalties, mineral richness, multi-species colonists, drag/assign Farmers/Workers/Scientists, freighter fleets & colony food sharing, starvation, morale, pollution, housing, trade goods, empire tax rate & buyouts, full vanilla building catalog, and an illustrated Colony Screen using LBX planet backdrops and building art.
+
+**Campaign scope:** Run several specialized worlds from the Colonies screen, use Auto Build, earn colony improvements through research, and pay fleet command upkeep. M2 brings these parts of M3 and M5 forward so the colony campaign is playable from New Game through a developed empire.
 
 ## M3 — Tech Tree, Ship Designer & Refit
 **Spec:** `docs/specs/m3-tech-and-ships.md` *(upcoming)*  
