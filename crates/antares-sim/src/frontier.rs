@@ -134,7 +134,7 @@ impl GameState {
         Ok(sites.into_iter().map(|(_, p)| p).collect())
     }
 
-    fn send_ship(
+    pub(crate) fn send_ship(
         &mut self,
         c: &ContentRegistry,
         owner: EmpireId,
@@ -189,7 +189,7 @@ impl GameState {
             .values()
             .filter(|f| f.owner == owner && matches!(f.location, FleetLocation::Orbiting(_)))
             .flat_map(|f| f.ships.iter().copied())
-            .filter(|s| !self.missions.contains_key(s))
+            .filter(|s| !self.missions.contains_key(s) && self.ships[s].ai_mission == 0)
             .collect();
         for ship in candidates {
             let vessel = &self.ships[&ship];
@@ -218,6 +218,7 @@ impl GameState {
                                     .fitted
                                     .as_ref()
                                     .is_some_and(|fit| !fit.fit.banks.is_empty())
+                                    && self.ships[s].ai_mission == 0
                                     && self
                                         .ship_movement(c, *s)
                                         .is_ok_and(|(_, r)| self.in_range(owner, to, r))
@@ -337,7 +338,16 @@ impl GameState {
         }
         let range = self.hull_movement(c, owner, &c.hulls["colony_ship"])?.1;
         let target = sites.iter().find(|p| {
-            emp.explored_stars.contains(&self.planets[p].star_id)
+            !self
+                .colonies
+                .values()
+                .filter(|v| v.owner == owner)
+                .any(|v| {
+                    v.build_queue
+                        .iter()
+                        .any(|i| matches!(i, BuildItem::Site(_, target) if target == *p))
+                })
+                && emp.explored_stars.contains(&self.planets[p].star_id)
                 && self.in_range(owner, self.planets[p].star_id, range)
                 && !self
                     .missions

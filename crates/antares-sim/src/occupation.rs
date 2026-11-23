@@ -209,6 +209,26 @@ impl GameState {
         };
         if t.attacker != self.player_empire {
             let options = self.orbit_options(c, &o);
+            let strength: u32 = self
+                .landing_transports(c, t)
+                .into_iter()
+                .map(|ship| self.troops_aboard(c, ship))
+                .sum();
+            // Preserve a conquerable colony. With no landing force, or a larger
+            // garrison, expend the available orbital fire before reconsidering.
+            let garrison = col.map_or(0, |id| {
+                self.colonies[&id].occupation.marines + 2 * self.colonies[&id].occupation.armor
+            });
+            if !options.contains(&OrbitOrder::MindControl)
+                && options.contains(&OrbitOrder::Bombard)
+                && (strength == 0 || strength < garrison)
+            {
+                self.orbit_order(c, &mut o, OrbitOrder::DropAll)?;
+            }
+            if o.result.is_some() {
+                return Ok(Some(Box::new(o)));
+            }
+            let options = self.orbit_options(c, &o);
             let choice = [
                 OrbitOrder::MindControl,
                 OrbitOrder::Invade,

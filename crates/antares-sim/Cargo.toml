@@ -14,3 +14,7 @@ toml.workspace = true
 [[example]]
 name = "m2_playtest"
 test = true
+
+[[example]]
+name = "m5_playtest"
+test = true

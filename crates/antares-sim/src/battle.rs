@@ -136,7 +136,7 @@ impl GameState {
         if arrivals.is_empty() && self.encounters.wars.is_empty() {
             return self.finish_turn(c, events);
         }
-        let queue = self
+        let mut queue: Vec<_> = self
             .fleets
             .keys()
             .flat_map(|id| self.battle_targets(*id))
@@ -147,6 +147,34 @@ impl GameState {
                     || (arrivals.contains(&t.fleet) && (t.attacker == self.player_empire || !human))
             })
             .collect();
+        let incoming: Vec<_> = self
+            .invasions
+            .iter()
+            .filter_map(|(&attacker, mission)| {
+                let fleet = mission.fleet?;
+                let star = self.planets[&mission.target].star_id;
+                (self.fleets.get(&fleet)?.location == FleetLocation::Orbiting(star)).then_some(
+                    BattleTarget {
+                        fleet,
+                        attacker,
+                        star,
+                        defender: mission.defender,
+                        planet: Some(mission.target),
+                    },
+                )
+            })
+            .filter(|target| queue.contains(target))
+            .collect();
+        // The ordered fleet attacks its intended planet. Its defenders cannot
+        // preempt that attack by becoming the first attacker by fleet ID.
+        queue.retain(|t| {
+            !incoming.iter().any(|attack| {
+                attack.star == t.star
+                    && ((attack.defender == t.attacker && attack.attacker == t.defender)
+                        || (attack.fleet == t.fleet && attack != t))
+            })
+        });
+        queue.sort_by_key(|t| !incoming.contains(t));
         self.encounters.queue = queue;
         self.encounters.turn_events = Some(std::mem::take(events));
         *events = self.next_encounter(c)?;
@@ -348,10 +376,13 @@ impl GameState {
         Ok(())
     }
     fn begin_war(&mut self, t: BattleTarget) {
+        self.declare_war(t.attacker, t.defender);
+    }
+    pub(crate) fn declare_war(&mut self, attacker: EmpireId, defender: EmpireId) {
         self.encounters
             .wars
-            .insert((t.attacker.min(t.defender), t.attacker.max(t.defender)));
-        for (a, b) in [(t.attacker, t.defender), (t.defender, t.attacker)] {
+            .insert((attacker.min(defender), attacker.max(defender)));
+        for (a, b) in [(attacker, defender), (defender, attacker)] {
             self.empires.get_mut(&a).unwrap().visible_empires.insert(b);
         }
     }

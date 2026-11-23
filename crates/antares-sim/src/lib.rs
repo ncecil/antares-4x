@@ -8,6 +8,8 @@ macro_rules! table_accessors {
 }
 
 mod ai;
+mod strategy;
+pub use strategy::Invasion;
 mod battle;
 pub use battle::*;
 mod budget;

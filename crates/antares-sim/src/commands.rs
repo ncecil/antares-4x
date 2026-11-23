@@ -5,6 +5,18 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerCommand {
+    StageInvasion {
+        planet: PlanetId,
+        rally: StarId,
+    },
+    CancelInvasion,
+    LaunchInvasion {
+        ships: BTreeSet<ShipId>,
+    },
+    Intercept {
+        ship: ShipId,
+        star: StarId,
+    },
     Tactical(TacticalCommand),
     ShipInitiative(bool),
     DecideBattle {
@@ -372,6 +384,18 @@ impl GameState {
             | PlayerCommand::Orbit(_)
             | PlayerCommand::AcknowledgeBattle
             | PlayerCommand::InspectTargets { .. } => unreachable!(),
+            PlayerCommand::StageInvasion { planet, rally } => {
+                self.stage_invasion(content, empire, planet, rally)?
+            }
+            PlayerCommand::CancelInvasion => {
+                self.cancel_invasion(empire);
+            }
+            PlayerCommand::LaunchInvasion { ships } => {
+                self.launch_invasion(content, empire, &ships)?
+            }
+            PlayerCommand::Intercept { ship, star } => {
+                self.send_interceptor(content, empire, ship, star)?
+            }
             PlayerCommand::Eradication { colony, enabled } => {
                 self.set_eradication(content, empire, colony, enabled)?
             }
@@ -829,6 +853,7 @@ impl GameState {
         }
         self.advance_settlers(content, events)?;
         self.turn = self.turn.checked_add(1).ok_or(CommandError::LimitReached)?;
+        self.retire_invasions();
         self.record_surveys();
         self.event_log.clone_from(events);
         Ok(())
@@ -954,7 +979,7 @@ impl GameState {
         Some((d / (speed * PARSECS_TO_WORLD)).ceil() as u32)
     }
 
-    fn advance_fleets(
+    pub(crate) fn advance_fleets(
         &mut self,
         content: &ContentRegistry,
         events: &mut Vec<TurnEvent>,

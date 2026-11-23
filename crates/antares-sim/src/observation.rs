@@ -76,3 +76,56 @@ impl GameState {
         }
     }
 }
+
+impl GameState {
+    /// A mixed fleet only exposes the ships which the observer can detect.
+    pub fn detected_ships(&self, c: &ContentRegistry, owner: EmpireId, f: &Fleet) -> Vec<ShipId> {
+        let Some(observer) = self.empires.get(&owner) else {
+            return vec![];
+        };
+        if f.owner == owner || observer.race(c).trait_levels[27] > 0 {
+            return f.ships.clone();
+        }
+        let other = &self.empires[&f.owner];
+        if other.race(c).trait_levels[28] > 0 {
+            return vec![];
+        }
+        let separation = self
+            .supply_stars(owner)
+            .iter()
+            .map(|star| distance(self.stars[star].position, f.position))
+            .chain(
+                self.fleets
+                    .values()
+                    .filter(|v| v.owner == owner)
+                    .map(|v| distance(v.position, f.position)),
+            )
+            .fold(f32::INFINITY, f32::min)
+            / PARSECS_TO_WORLD;
+        let radar = 2 + i32::from(observer.known_techs.contains("tachyon_scanner"));
+        f.ships
+            .iter()
+            .copied()
+            .filter(|id| {
+                let ship = &self.ships[id];
+                let hidden = ship.fitted.as_ref().is_some_and(|fit| {
+                    fit.fit.specials.iter().any(|s| {
+                        matches!(
+                            s.as_str(),
+                            "phasing_cloak" | "cloaking_device" | "stealth_field"
+                        )
+                    })
+                });
+                let hull = c
+                    .equipment
+                    .classes
+                    .iter()
+                    .position(|h| {
+                        h.id.eq_ignore_ascii_case(&c.hulls[&ship.hull_id].hull_class)
+                    })
+                    .unwrap_or(0);
+                !hidden && separation <= (radar + hull.min(5) as i32) as f32
+            })
+            .collect()
+    }
+}

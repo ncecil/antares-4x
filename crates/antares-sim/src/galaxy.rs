@@ -225,6 +225,7 @@ impl GameState {
             difficulty,
             encounters: Default::default(),
             missions: BTreeMap::new(),
+            invasions: BTreeMap::new(),
             outposts: BTreeMap::new(),
             turn: 1,
             civilization,

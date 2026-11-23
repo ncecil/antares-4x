@@ -419,6 +419,8 @@ pub struct GameState {
     #[serde(default)]
     pub(crate) difficulty: Difficulty,
     #[serde(default)]
+    pub(crate) invasions: BTreeMap<EmpireId, crate::Invasion>,
+    #[serde(default)]
     pub(crate) encounters: crate::Encounters,
     #[serde(default)]
     pub(crate) outposts: BTreeMap<PlanetId, EmpireId>,
@@ -454,6 +456,7 @@ impl GameState {
     table_accessors!(empires: EmpireId => Empire, stars: StarId => Star, planets: PlanetId => Planet,
         colonies: ColonyId => Colony, fleets: FleetId => Fleet, ships: ShipId => Ship);
     table_accessors!(outposts:PlanetId=>EmpireId,missions:ShipId=>PlanetId);
+    table_accessors!(invasions:EmpireId=>crate::Invasion);
     pub fn difficulty(&self) -> Difficulty {
         self.difficulty
     }

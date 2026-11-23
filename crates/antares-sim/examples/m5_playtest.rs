@@ -23,7 +23,9 @@ fn main() -> Result<()> {
     let c =
         ContentRegistry::load(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"))?;
     let out = std::env::args().nth(1).unwrap_or_else(|| "saves/m5".into());
-    frontier(&c, Path::new(&out))
+    frontier(&c, Path::new(&out))?;
+    incursion(&c, Path::new(&out))?;
+    huge(&c)
 }
 fn frontier(c: &ContentRegistry, out: &Path) -> Result<()> {
     let mut g = new_game(c, 209, "small", 2)?;
@@ -98,4 +100,183 @@ fn frontier(c: &ContentRegistry, out: &Path) -> Result<()> {
         }
     }
     Err("Frontier did not finish its improvement".into())
+}
+
+fn advanced(c: &ContentRegistry, seed: u64, size: &str, count: usize) -> Result<GameState> {
+    Ok(GameState::new_campaign(
+        c,
+        GalaxyConfig {
+            seed,
+            size_id: size.into(),
+            empire_count: count,
+            player_race_id: "human".into(),
+        },
+        Civilization::Advanced,
+        ShipRules::Strategic,
+    )?)
+}
+fn strategic_turn(g: &mut GameState, c: &ContentRegistry) -> Result<Vec<TurnEvent>> {
+    let mut events = order(g, c, PlayerCommand::EndTurn)?;
+    while let Some(e) = g.encounter() {
+        let cmd = match e {
+            Encounter::Targets(ts) => PlayerCommand::DecideBattle {
+                target: ts[0],
+                engage: ts[0].defender == g.player_empire(),
+            },
+            Encounter::Result(_) => PlayerCommand::AcknowledgeBattle,
+            Encounter::Orbit(o) if o.result.is_some() => PlayerCommand::Orbit(OrbitOrder::Continue),
+            Encounter::Orbit(_) => PlayerCommand::Orbit(OrbitOrder::Refrain),
+            Encounter::Tactical(_) => return Err("Expected Strategic mode".into()),
+        };
+        events.extend(order(g, c, cmd)?);
+    }
+    Ok(events)
+}
+fn incursion(c: &ContentRegistry, out: &Path) -> Result<()> {
+    let mut g = advanced(c, 10, "small", 3)?;
+    let target = PlanetId(44);
+    let star = g.planets()[&target].star_id;
+    let human = g.player_empire();
+    let rival = EmpireId(2);
+    while g.turn() < 84 {
+        let events = strategic_turn(&mut g, c)?;
+        for e in events {
+            if let TurnEvent::ShipBuilt {
+                ship_id,
+                hull_id,
+                colony_id,
+                ..
+            } = e
+                && g.ships().get(&ship_id).is_some_and(|s| s.owner == rival)
+            {
+                println!(
+                    "T{} Bulrathi commissioned {} #{} at {:?}",
+                    g.turn(),
+                    hull_id,
+                    ship_id.0,
+                    colony_id
+                );
+            }
+        }
+    }
+    let fleet = g.invasions()[&rival]
+        .fleet
+        .ok_or("No incursion in flight")?;
+    assert_eq!(g.invasions()[&rival].target, target);
+    let seen = g.detected_ships(c, human, &g.fleets()[&fleet]);
+    assert!(!seen.is_empty());
+    println!(
+        "T{} Fang incursion fleet {fleet:?}, physical {:?}, visible {:?}, ETA {:?}, Bulrathi budget {:?}",
+        g.turn(),
+        g.fleets()[&fleet].ships,
+        seen,
+        g.fleet_eta_turns(c, fleet, star),
+        g.empire_summary(c, rival)?
+    );
+    g.save_to_file(out.join("incursion.json"))?;
+    for reinforce in [false, true] {
+        let mut branch = GameState::load_from_file(out.join("incursion.json"))?;
+        if reinforce {
+            order(
+                &mut branch,
+                c,
+                PlayerCommand::MoveFleet {
+                    fleet_id: FleetId(2),
+                    destination: star,
+                },
+            )?;
+        }
+        for _ in 0..3 {
+            let mut copy = GameState::load_from_json(&branch.save_to_json()?)?;
+            let events = strategic_turn(&mut branch, c)?;
+            assert_eq!(events, strategic_turn(&mut copy, c)?);
+            assert_eq!(branch, copy);
+            for e in events {
+                match e {
+                    TurnEvent::Battle(r) => println!(
+                        "Defense {reinforce} T{} battle at {:?}, attacker won {}, {:?}",
+                        branch.turn(),
+                        r.target.star,
+                        r.attacker_won,
+                        r.ships.iter().map(|s| (s.id, &s.fate)).collect::<Vec<_>>()
+                    ),
+                    TurnEvent::Occupation { message, .. } => println!("{message}"),
+                    _ => (),
+                }
+            }
+        }
+        let colony = branch.planets()[&target].colony_id.ok_or("Colony lost")?;
+        assert_eq!(
+            branch.colonies()[&colony].owner,
+            if reinforce { human } else { rival }
+        );
+        println!(
+            "Defense {reinforce} T{} Fang owner {:?}, population {}, Bulrathi {} BC, next orders {:?}",
+            branch.turn(),
+            branch.colonies()[&colony].owner,
+            branch.colonies()[&colony].population(),
+            branch.empires()[&rival].treasury,
+            branch.invasions().get(&rival)
+        );
+    }
+    Ok(())
+}
+fn huge(c: &ContentRegistry) -> Result<()> {
+    let mut g = advanced(c, 1, "huge", 10)?;
+    let mut changes = 0;
+    let start = std::time::Instant::now();
+    while g.turn() < 61 {
+        let before: std::collections::BTreeMap<_, _> =
+            g.colonies().values().map(|v| (v.id, v.owner)).collect();
+        let mut copy = if matches!(g.turn(), 8 | 28 | 52) {
+            Some(GameState::load_from_json(&g.save_to_json()?)?)
+        } else {
+            None
+        };
+        let events = strategic_turn(&mut g, c)?;
+        if let Some(ref mut copy) = copy {
+            assert_eq!(events, strategic_turn(copy, c)?);
+            assert_eq!(&g, copy);
+        }
+        for col in g
+            .colonies()
+            .values()
+            .filter(|v| before.get(&v.id).is_some_and(|owner| *owner != v.owner))
+        {
+            let old = before[&col.id];
+            if old != g.player_empire() && col.owner != g.player_empire() {
+                changes += 1;
+                if !g.observes_system(g.player_empire(), col.star_id) {
+                    assert!(!events.iter().any(|ev|matches!(ev,TurnEvent::Battle(r) if r.target.planet==Some(col.planet_id))));
+                }
+                println!(
+                    "Huge T{} {} transferred from {} to {}. New treasury {}, population {}.",
+                    g.turn(),
+                    col.name,
+                    g.empires()[&old].name,
+                    g.empires()[&col.owner].name,
+                    g.empires()[&col.owner].treasury,
+                    col.population()
+                );
+            }
+        }
+    }
+    assert!(changes > 0);
+    println!(
+        "Huge seed 1, 10 empires, {} stars, {} colonies, {} autonomous transfers, {:.1} ms/turn including three replay checks",
+        g.stars().len(),
+        g.colonies().len(),
+        changes,
+        start.elapsed().as_secs_f64() * 1000. / 60.
+    );
+    Ok(())
+}
+
+#[test]
+fn earned_invasion_and_private_conquest_resume() {
+    let c = ContentRegistry::load(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"))
+        .unwrap();
+    let out = tempfile::tempdir().unwrap();
+    incursion(&c, out.path()).unwrap();
+    huge(&c).unwrap();
 }

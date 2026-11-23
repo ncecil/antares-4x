@@ -114,7 +114,7 @@ impl GameState {
             .collect()
     }
 }
-fn normal_strength(
+pub(crate) fn normal_strength(
     c: &ContentRegistry,
     owner: &Empire,
     ship: &Ship,

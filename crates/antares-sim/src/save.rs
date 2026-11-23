@@ -130,6 +130,18 @@ impl GameState {
         }
         save.state.validate_yards()?;
         save.state.validate_encounters()?;
+        if save.state.invasions.iter().any(|(owner, m)| {
+            *owner == m.defender
+                || !save.state.empires.contains_key(owner)
+                || !save.state.empires.contains_key(&m.defender)
+                || !save.state.planets.contains_key(&m.target)
+                || !save.state.stars.contains_key(&m.rally)
+                || m.fleet.is_some_and(|id| id.0 >= save.state.next_fleet_id)
+        }) {
+            return Err(SaveError::InvalidState(
+                "Unknown invasion participants or objective".into(),
+            ));
+        }
         Ok(save.state)
     }
 

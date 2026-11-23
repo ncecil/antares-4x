@@ -26,6 +26,8 @@ impl GameState {
             {
                 self.apply_command(c, owner, PlayerCommand::SelectResearch { tech_id })?;
             }
+            self.plan_defense(c, owner)?;
+            self.plan_offense(c, owner)?;
             let sites = self.plan_frontier(c, owner)?;
             let colonies: Vec<_> = self.forecast(c, owner)?.colonies.into_keys().collect();
             let [mut rw, mut iw] = c.civilization.balance_weights;
@@ -93,7 +95,11 @@ impl GameState {
         if col.build_queue.len() > 1 {
             return Ok(None);
         }
-        let queue = self.expansion_build(c, col, sites)?.into_iter().collect();
+        let project = match self.invasion_build(c, col)? {
+            Some(order) => Some(order),
+            None => self.expansion_build(c, col, sites)?,
+        };
+        let queue = project.into_iter().collect();
         Ok(Some(PlayerCommand::ConfigureQueue {
             colony_id: id,
             queue,

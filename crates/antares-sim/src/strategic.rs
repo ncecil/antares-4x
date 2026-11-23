@@ -444,6 +444,13 @@ impl GameState {
         }
         units
     }
+    pub(crate) fn installation_firepower(&self, c: &ContentRegistry, col: &Colony) -> i32 {
+        self.defenses(c, col)
+            .iter()
+            .flat_map(|unit| &unit.battery)
+            .map(|b| i32::from(b.count) * b.high)
+            .sum()
+    }
     pub(crate) fn strategic_battle(
         &mut self,
         c: &ContentRegistry,
