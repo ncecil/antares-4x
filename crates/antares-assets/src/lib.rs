@@ -254,13 +254,19 @@ impl AssetAtlas {
         for group in 0..8 {
             let palette =
                 combat.decode(45 * group + 44, |e| lbx::sprite_palette(e, &combat_palette))?;
-            for hull in [0, 8, 16, 24, 32, 43] {
+            for hull in [0, 8, 16, 24, 32, 43, 40, 41, 42] {
                 let entry = group * 45 + hull;
                 combat_hulls.push(
                     [0, 8, 16]
                         .into_iter()
                         .map(|frame| {
-                            combat.decode(entry, |e| lbx::decode_keyframe(e, &palette, frame))
+                            combat.decode(entry, |e| {
+                                lbx::decode_keyframe(
+                                    e,
+                                    &palette,
+                                    if (40..=42).contains(&hull) { 0 } else { frame },
+                                )
+                            })
                         })
                         .collect::<Result<_, _>>()?,
                 );

@@ -243,7 +243,7 @@ impl GameState {
         let fits = self
             .ships
             .values()
-            .filter_map(|s| Some((s.owner, s.fitted.as_ref()?)))
+            .filter_map(|s| Some((s.builder.unwrap_or(s.owner), s.fitted.as_ref()?)))
             .chain(self.colonies.values().flat_map(|c| {
                 c.build_queue.iter().filter_map(|i| {
                     if let BuildItem::Reserved(r) = i {
@@ -255,9 +255,10 @@ impl GameState {
             }));
         for (owner, fit) in fits {
             if let Some((id, rev)) = fit.origin
-                && !self.empires[&owner]
-                    .library
-                    .get(&id)
+                && !self
+                    .empires
+                    .get(&owner)
+                    .and_then(|e| e.library.get(&id))
                     .is_some_and(|e| rev > 0 && rev <= e.current.revision)
             {
                 return Err(SaveError::InvalidState(

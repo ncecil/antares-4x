@@ -495,6 +495,7 @@ impl GameState {
                 ShipFate::Holding
             };
             ships.push(ShipOutcome {
+                captured_from: None,
                 id,
                 name: s.name.clone(),
                 owner: s.owner,

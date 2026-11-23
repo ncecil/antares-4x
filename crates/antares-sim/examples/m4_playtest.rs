@@ -1,5 +1,7 @@
 //! Earn the milestone checkpoints from campaign setup and ordinary map orders.
 use antares_sim::*;
+#[path = "m4_playtest/assault.rs"]
+mod assault;
 use std::path::Path;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -308,5 +310,6 @@ fn main() -> Result<()> {
     let c =
         ContentRegistry::load(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"))?;
     strategic(&c, Path::new(&out))?;
-    tactical(&c, Path::new(&out))
+    tactical(&c, Path::new(&out))?;
+    assault::campaign(&c, Path::new(&out))
 }

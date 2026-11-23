@@ -12,6 +12,8 @@ pub struct Battlefield {
     bank_selection: Option<(BattleId, BTreeSet<usize>)>,
     auto: bool,
     next_pilot: f64,
+    party: u16,
+    teleport: bool,
     zoom: f32,
     pan: Vec2,
 }
@@ -147,6 +149,17 @@ impl Battlefield {
                     }
                     ui.separator();
                     ui.strong("Selected target");
+                    ComboBox::from_id_salt("tactical targets")
+                        .selected_text(chosen.map_or("Choose target", |t| t.name.as_str()))
+                        .show_ui(ui, |ui| {
+                            for t in b
+                                .ships
+                                .iter()
+                                .filter(|t| t.live() && t.owner != active.owner)
+                            {
+                                ui.selectable_value(&mut self.selected, Some(t.id), &t.name);
+                            }
+                        });
                     if let Some(t) = chosen {
                         ui.label(format!(
                             "{}   ·   {} cells",
@@ -171,6 +184,28 @@ impl Battlefield {
                                 target: t.id,
                             })
                         }
+                    }
+                    if let Some(t) = chosen
+                        && friendly
+                        && b.can_board(active.id, t.id)
+                    {
+                        let max = active.crew.div_ceil(2);
+                        if self.party == 0 {
+                            self.party = max
+                        }
+                        self.party = self.party.clamp(1, max);
+                        ui.add(Slider::new(&mut self.party, 1..=max).text("Boarding party"));
+                        ui.horizontal(|ui| {
+                            for (label, raid) in [("Raid", true), ("Capture", false)] {
+                                if ui.button(label).clicked() {
+                                    order = Some(Maneuver::Board {
+                                        target: t.id,
+                                        party: self.party,
+                                        raid,
+                                    });
+                                }
+                            }
+                        });
                     }
                     for p in &b.projectiles {
                         ui.label(format!(
@@ -212,6 +247,22 @@ impl Battlefield {
         TopBottomPanel::bottom("battle orders").show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.add_enabled_ui(friendly, |ui| {
+                    if (active.systems.tractor.is_some() || active.systems.stasis.is_some())
+                        && ui.button("Release link").clicked()
+                    {
+                        order = Some(Maneuver::Release);
+                    }
+                    if active.has("sub_space_teleporter") || active.has("phase_shifter") {
+                        ui.toggle_value(&mut self.teleport, "Choose teleport cell");
+                    }
+                    if active.ship.ship_id().is_some() {
+                        ui.menu_button("Scuttle", |ui| {
+                            if ui.button("Self-destruct ship").clicked() {
+                                order = Some(Maneuver::SelfDestruct);
+                                ui.close_menu();
+                            }
+                        });
+                    }
                     if ui.button("Turn left").clicked() {
                         order = Some(Maneuver::Turn(-1))
                     }
@@ -307,8 +358,28 @@ impl Battlefield {
                 };
                 let size = unit * (0.85 + 0.10 * s.hull as f32);
                 let folded = [0, 1, 2, 1, 0, 1, 2, 1][s.facing as usize];
-                let builder = g.ships()[&s.ship].builder.unwrap_or(s.owner);
-                let tex = &a.combat_hulls[(builder.0 as usize % 8) * 6 + s.hull.min(5)][folded];
+                let tex = match &s.ship {
+                    CombatObject::Ship(id) => {
+                        let builder = g.ships()[id].builder.unwrap_or(g.ships()[id].owner);
+                        &a.combat_hulls[(builder.0 as usize % 8) * 9 + s.hull.min(5)][folded]
+                    }
+                    CombatObject::Installation { colony, building } => {
+                        let p = &g.planets()[&g.colonies()[colony].planet_id];
+                        if s.ship.surface() {
+                            &a.planets[p.climate as usize * 5 + p.size as usize]
+                        } else {
+                            let tier = c
+                                .equipment
+                                .orbitals
+                                .iter()
+                                .position(|o| &o.building == building)
+                                .unwrap_or(0)
+                                .min(2);
+                            &a.combat_hulls
+                                [(g.colonies()[colony].owner.0 as usize % 8) * 9 + 6 + tier][0]
+                        }
+                    }
+                };
                 let ratio = tex.size_vec2() / tex.size_vec2().max_elem();
                 let x = if (3..=6).contains(&s.facing) {
                     [1., 0.]
@@ -358,6 +429,19 @@ impl Battlefield {
                     );
                 }
             }
+            for s in b.ships.iter().filter(|s| s.live()) {
+                for (target, color) in [
+                    (s.systems.tractor, Color32::LIGHT_BLUE),
+                    (s.systems.stasis, Color32::LIGHT_GREEN),
+                ] {
+                    if let Some(t) = target.and_then(|id| b.ships.get(id.0)) {
+                        p.line_segment([at(s.position), at(t.position)], Stroke::new(2_f32, color));
+                        if s.systems.stasis == Some(t.id) {
+                            p.circle_stroke(at(t.position), unit * 0.6, Stroke::new(2_f32, color));
+                        }
+                    }
+                }
+            }
             for salvo in &b.projectiles {
                 let p0 = at(salvo.position);
                 p.circle_filled(p0, 4., AMBER);
@@ -385,6 +469,9 @@ impl Battlefield {
                 let xy = [cell.x.round() as i32, cell.y.round() as i32];
                 if let Some(s) = b.ships.iter().find(|s| s.live() && s.position == xy) {
                     self.selected = Some(s.id)
+                } else if friendly && self.teleport {
+                    order = Some(Maneuver::Teleport(xy));
+                    self.teleport = false;
                 } else if friendly && reachable.contains(&xy) {
                     order = Some(Maneuver::Move(xy));
                 }
@@ -410,6 +497,21 @@ impl Battlefield {
     }
 }
 fn stats(ui: &mut Ui, s: &BattleShip) {
+    if s.systems.tractored {
+        ui.colored_label(AMBER, format!("Tractored · speed {}", s.current_speed()));
+    }
+    if s.systems.web > 0 {
+        ui.colored_label(AMBER, format!("Plasma web · {}", s.systems.web));
+    }
+    if s.systems.gravity_turns > 0 {
+        ui.colored_label(AMBER, format!("Black hole · {}/3", s.systems.gravity_turns));
+    }
+    if s.systems.cloaked {
+        ui.small("Cloaked");
+    }
+    if s.systems.captured {
+        ui.small("Prize crew aboard");
+    }
     ui.label(format!(
         "Armor {}/{}   ·   Structure {}/{}",
         s.armor, s.armor_max, s.structure, s.structure_max

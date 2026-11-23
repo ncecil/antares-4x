@@ -21,6 +21,8 @@ pub enum ShipFate {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShipOutcome {
+    #[serde(default)]
+    pub captured_from: Option<EmpireId>,
     pub id: ShipId,
     pub name: String,
     pub owner: EmpireId,
@@ -256,12 +258,10 @@ impl GameState {
                 if engage {
                     if self.empires[&empire].ship_rules == ShipRules::Tactical {
                         self.begin_war(target);
-                        self.install_battle(Box::new(TacticalBattle::deploy(
-                            self,
-                            c,
-                            target,
-                            self.encounters.initiative,
-                        )?))?;
+                        let mut battle =
+                            TacticalBattle::deploy(self, c, target, self.encounters.initiative)?;
+                        battle.apply_net(self, c);
+                        self.install_battle(Box::new(battle))?;
                     } else {
                         let report = self.fight(c, target)?;
                         self.encounters.pending = Some(Encounter::Result(report));

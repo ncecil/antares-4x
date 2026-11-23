@@ -14,6 +14,7 @@ pub struct StrengthRules {
 }
 #[derive(Debug, Deserialize)]
 pub struct Equipment {
+    pub ground_gear: Vec<GroundGear>,
     pub orbitals: Vec<OrbitalClass>,
     pub strength: StrengthRules,
     pub templates: Vec<StartingTemplate>,
@@ -29,6 +30,9 @@ pub struct Equipment {
 }
 #[derive(Debug, Deserialize)]
 pub struct OrbitalClass {
+    pub tactical_hp: i32,
+    pub space: i32,
+    pub crew: u16,
     pub building: String,
     pub hits: i32,
     pub beams: u16,

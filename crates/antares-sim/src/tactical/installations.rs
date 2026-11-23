@@ -1,0 +1,268 @@
+use super::*;
+
+pub(super) fn best_weapon<'a>(
+    g: &GameState,
+    c: &'a ContentRegistry,
+    owner: EmpireId,
+    kind: WeaponKind,
+    fallback: &str,
+) -> Result<&'a Weapon, CommandError> {
+    c.equipment
+        .weapons
+        .iter()
+        .filter(|w| {
+            w.kind == kind
+                && w.access == EquipmentAccess::Player
+                && (w.id == fallback || g.empires[&owner].known_techs.contains(&w.id))
+                && w.flags & 128 == 0
+        })
+        .max_by_key(|w| w.max_damage)
+        .ok_or_else(|| missing("local defense weapon", fallback))
+}
+impl TacticalBattle {
+    pub(super) fn deploy_installations(
+        &mut self,
+        g: &GameState,
+        c: &ContentRegistry,
+    ) -> Result<(), CommandError> {
+        let Some(col) = self
+            .target
+            .planet
+            .and_then(|p| g.planets[&p].colony_id)
+            .and_then(|id| g.colonies.get(&id))
+        else {
+            return Ok(());
+        };
+        let e = &g.empires[&col.owner];
+        let known = |key: &str| e.known_techs.contains(key);
+        let electronics = |rows: &[Electronics]| {
+            rows.iter()
+                .rev()
+                .find(|t| known(&t.tech))
+                .map_or(0, |t| t.value)
+        };
+        let armor = c
+            .equipment
+            .armor
+            .iter()
+            .rev()
+            .find(|a| known(&a.tech))
+            .map_or(0, |a| a.protection);
+        let beam = best_weapon(g, c, col.owner, WeaponKind::Beam, "laser_cannon")?;
+        let missile = best_weapon(g, c, col.owner, WeaponKind::Missile, "nuclear_missile")?;
+        let bank = |w: &Weapon, count: u16, mods: u16, ammo: u8| TacticalBank {
+            fit: WeaponBank {
+                weapon: w.id.clone(),
+                count,
+                arc: FiringArc::All,
+                modifications: mods,
+                ammunition: ammo,
+            },
+            working: count,
+            ready: true,
+            ammunition: ammo,
+            recharge: 0,
+            repeated: false,
+            deployed: 0,
+        };
+        let surface_shield = if col.buildings.contains("barrier_shield") {
+            20
+        } else if col.buildings.contains("flux_shield") {
+            10
+        } else if col.buildings.contains("radiation_shield") {
+            5
+        } else {
+            0
+        };
+        self.barrier = col.buildings.contains("barrier_shield");
+        self.bio_resistance = if known("microbiotics") {
+            2
+        } else if known("universal_antidote") {
+            4
+        } else {
+            1
+        };
+        let mut row = 1;
+        for building in &col.buildings {
+            let base = c
+                .equipment
+                .orbitals
+                .iter()
+                .find(|o| o.building == *building);
+            let mut banks = vec![];
+            let ship = CombatObject::Installation {
+                colony: col.id,
+                building: building.clone(),
+            };
+            if !ship.surface() && base.is_none() {
+                continue;
+            }
+            let mut specials = vec![];
+            let (hull, crew, plating, hp, absorb, capacity) = if let Some(o) = base {
+                let space = o.space * (if known("megafluxers") { 125 } else { 100 }) / 100;
+                let qty = |n: i32, per: i32| (n / per.max(1)).clamp(1, i32::from(u16::MAX)) as u16;
+                banks.push(bank(beam, qty(space / 4, (beam.space * 2).max(1)), 2, 0));
+                banks.push(bank(beam, qty(space / 8, beam.space), 0, 0));
+                let pd = c
+                    .equipment
+                    .weapons
+                    .iter()
+                    .filter(|w| {
+                        w.kind == WeaponKind::Beam
+                            && w.modifications & 4 != 0
+                            && (known(&w.id) || w.id == "laser_cannon")
+                    })
+                    .max_by_key(|w| w.max_damage)
+                    .unwrap_or(beam);
+                banks.push(bank(pd, qty(space / 8, (pd.space / 2).max(1)), 4, 0));
+                banks.push(bank(
+                    missile,
+                    qty(space / 2, 40),
+                    1024 | (e.modifier_mask(c, missile) & 6144),
+                    20,
+                ));
+                for key in [
+                    "heavy_armor",
+                    "hard_shields",
+                    "reinforced_hull",
+                    "multi_phased_shields",
+                    "battle_scanner",
+                    "lightning_field",
+                    "security_stations",
+                ] {
+                    if known(key) {
+                        specials.push(key.to_owned())
+                    }
+                }
+                let hull = c
+                    .equipment
+                    .orbitals
+                    .iter()
+                    .position(|v| v.building == *building)
+                    .unwrap_or(0)
+                    + 2;
+                let raw = o.tactical_hp * (100 + armor) / 100;
+                let ab = if self.nebula && !known("hard_shields") {
+                    0
+                } else {
+                    electronics(&c.equipment.shields)
+                };
+                (
+                    hull,
+                    o.crew,
+                    raw,
+                    raw * (1 + 2 * i32::from(known("reinforced_hull"))),
+                    ab,
+                    ab * 5 * (hull as i32 + 1) * (2 + i32::from(known("multi_phased_shields"))) / 2,
+                )
+            } else {
+                match building.as_str() {
+                    "ground_batteries" => {
+                        banks.push(bank(
+                            beam,
+                            (225 / (beam.space * 2).max(1)).max(1) as u16,
+                            2,
+                            0,
+                        ));
+                        banks.push(bank(
+                            beam,
+                            (75 / (beam.space / 2).max(1)).max(1) as u16,
+                            4,
+                            0,
+                        ));
+                    }
+                    "missile_base" => banks.push(bank(missile, 15, 1024, 125)),
+                    "fighter_garrison" => {
+                        let (key, n) = if known("heavy_fighter_bays") {
+                            ("heavy_fighter_bays", 2)
+                        } else if known("bomber_bays") {
+                            ("bomber_bays", 3)
+                        } else {
+                            ("fighter_bays", 5)
+                        };
+                        banks.push(bank(weapon(c, key)?, n * 2, 0, 1));
+                    }
+                    "stellar_converter" => {
+                        banks.push(bank(weapon(c, "stellar_converter")?, 1, 0, 0))
+                    }
+                    _ => continue,
+                }
+                (
+                    3,
+                    0,
+                    0,
+                    101 + armor,
+                    surface_shield + electronics(&c.equipment.shields),
+                    0,
+                )
+            };
+            self.ships.push(BattleShip {
+                id: BattleId(self.ships.len()),
+                ship,
+                owner: col.owner,
+                name: c.buildings[building].name.clone(),
+                hull,
+                position: [21, row],
+                facing: 4,
+                movement: 0,
+                speed: 0,
+                offense: electronics(&c.equipment.computers)
+                    + 50 * i32::from(known("battle_scanner")),
+                defense: -10,
+                ecm: 0,
+                armor: plating,
+                armor_max: plating,
+                structure: hp,
+                structure_max: hp,
+                engines: 1,
+                engines_max: 1,
+                crew,
+                shields: [capacity; 4],
+                shield_max: capacity,
+                absorption: absorb,
+                banks,
+                specials,
+                status: TacticalStatus::Flying,
+                waited: false,
+                reserved: false,
+                systems: TacticalSystems {
+                    ground: GroundStats::new(c, e, true),
+                    telepathic: e.race(c).trait_levels[25] == 1,
+                    ..Default::default()
+                },
+            });
+            row += 2;
+        }
+        self.size[1] = self.size[1].max(row + 1);
+        Ok(())
+    }
+    pub(crate) fn apply_net(&mut self, g: &mut GameState, c: &ContentRegistry) {
+        if !self
+            .target
+            .planet
+            .and_then(|p| g.planets[&p].colony_id)
+            .is_some_and(|id| g.colonies[&id].buildings.contains("artemis_system_net"))
+        {
+            return;
+        }
+        for i in 0..self.ships.len() {
+            let s = &mut self.ships[i];
+            if s.owner != self.target.attacker
+                || roll(&mut g.rng, 100) > c.equipment.classes[s.hull].net_chance
+            {
+                continue;
+            }
+            s.shields = [0; 4];
+            let cell = s.position;
+            let limit = 149 + roll(&mut g.rng, 401);
+            for _ in (0..limit).step_by(20) {
+                if !self.ships[i].live() {
+                    break;
+                }
+                self.strike(&mut g.rng, BattleId(i), cell, 20, 0, 0);
+            }
+            self.ships[i].shields = [self.ships[i].shield_max; 4];
+        }
+        self.begin_pass(false);
+    }
+}

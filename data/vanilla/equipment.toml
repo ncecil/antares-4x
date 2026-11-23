@@ -504,6 +504,8 @@ flags = 0
 min_damage = 0
 max_damage = 0
 id = "assault_shuttles"
+projectile_speed = 6
+projectile_hits = 4
 access = "Player"
 kind = "Craft"
 price = 10
@@ -518,6 +520,8 @@ flags = 0
 min_damage = 0
 max_damage = 0
 id = "heavy_fighter_bays"
+projectile_speed = 8
+projectile_hits = 6
 access = "Player"
 kind = "Craft"
 price = 50
@@ -532,6 +536,8 @@ flags = 0
 min_damage = 0
 max_damage = 0
 id = "bomber_bays"
+projectile_speed = 8
+projectile_hits = 4
 access = "Player"
 kind = "Craft"
 price = 30
@@ -546,6 +552,8 @@ flags = 0
 min_damage = 6
 max_damage = 15
 id = "fighter_bays"
+projectile_speed = 10
+projectile_hits = 2
 access = "Player"
 kind = "Craft"
 price = 10
@@ -1461,6 +1469,9 @@ specials = []
 
 [[orbitals]]
 building = "star_base"
+tactical_hp = 60
+space = 300
+crew = 20
 hits = 100
 beams = 3
 missiles = 3
@@ -1468,6 +1479,9 @@ dodge = -10
 
 [[orbitals]]
 building = "battlestation"
+tactical_hp = 90
+space = 600
+crew = 40
 hits = 200
 beams = 6
 missiles = 6
@@ -1475,7 +1489,65 @@ dodge = -10
 
 [[orbitals]]
 building = "star_fortress"
+tactical_hp = 120
+space = 1200
+crew = 80
 hits = 500
 beams = 10
 missiles = 10
 dodge = -10
+
+[[ground_gear]]
+family = "armor"
+tech = "titanium_armor"
+attack = 5
+
+[[ground_gear]]
+family = "armor"
+tech = "tritanium_armor"
+attack = 10
+
+[[ground_gear]]
+family = "armor"
+tech = "zortrium_armor"
+attack = 15
+
+[[ground_gear]]
+family = "armor"
+tech = "neutronium_armor"
+attack = 20
+
+[[ground_gear]]
+family = "armor"
+tech = "adamantium_armor"
+attack = 25
+
+[[ground_gear]]
+family = "armor"
+tech = "xentronium_armor"
+attack = 30
+
+[[ground_gear]]
+family = "rifle"
+tech = "laser_rifle"
+attack = 5
+
+[[ground_gear]]
+family = "rifle"
+tech = "fusion_rifle"
+attack = 10
+
+[[ground_gear]]
+family = "rifle"
+tech = "phasor_rifle"
+attack = 20
+
+[[ground_gear]]
+family = "rifle"
+tech = "plasma_rifle"
+attack = 30
+
+[[ground_gear]]
+family = "shield"
+tech = "personal_shield"
+attack = 20

@@ -270,6 +270,13 @@ impl FleetOps {
             .show(ui, |ui| {
                 if let Some(s) = self.focus.and_then(|id| g.ships().get(&id)) {
                     detail(ui, c, s);
+                    if let Some(builder) = s.builder.filter(|builder| *builder != s.owner) {
+                        ui.label(format!(
+                            "Captured · built by {} · {} crew",
+                            g.empires()[&builder].name,
+                            s.battle_wear.crew.unwrap_or(0)
+                        ));
+                    }
                     if let Some(y) = yard {
                         let fits = s.fitted.as_ref();
                         ui.horizontal_wrapped(|ui| {

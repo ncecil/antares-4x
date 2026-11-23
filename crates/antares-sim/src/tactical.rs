@@ -3,6 +3,9 @@
 use crate::*;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
+mod installations;
+mod systems;
+use installations::best_weapon;
 
 pub const DIRECTIONS: [[i32; 2]; 8] = [
     [1, 0],
@@ -49,13 +52,61 @@ pub struct TacticalBank {
     pub fit: WeaponBank,
     pub working: u16,
     pub ready: bool,
+    #[serde(default)]
+    pub deployed: u16,
+    #[serde(default)]
+    pub repeated: bool,
     pub ammunition: u8,
     pub recharge: u8,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum CombatObject {
+    Ship(ShipId),
+    Installation { colony: ColonyId, building: String },
+}
+impl CombatObject {
+    pub fn ship_id(&self) -> Option<ShipId> {
+        if let Self::Ship(id) = self {
+            Some(*id)
+        } else {
+            None
+        }
+    }
+    pub fn surface(&self) -> bool {
+        matches!(self, Self::Installation { building, .. } if matches!(building.as_str(), "missile_base" | "fighter_garrison" | "ground_batteries" | "stellar_converter"))
+    }
+}
+#[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TacticalSystems {
+    pub ground: GroundStats,
+    pub guidance: bool,
+    pub scan: i32,
+    pub drive_bonus: i32,
+    pub craft_armor: i32,
+    pub telepathic: bool,
+    pub crew_bonus: i32,
+    pub boarded: bool,
+    pub captured: bool,
+    pub previous_owner: Option<EmpireId>,
+    pub tractor: Option<BattleId>,
+    pub stasis: Option<BattleId>,
+    pub gravity_source: Option<BattleId>,
+    pub gravity_turns: u8,
+    pub web: i32,
+    pub energy: i32,
+    pub cloaked: bool,
+    pub cloak_delay: u8,
+    pub displaced: bool,
+    pub tractor_load: u32,
+    pub tractored: bool,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BattleShip {
+    #[serde(default)]
+    pub systems: TacticalSystems,
     pub id: BattleId,
-    pub ship: ShipId,
+    pub ship: CombatObject,
     pub owner: EmpireId,
     pub name: String,
     pub hull: usize,
@@ -95,7 +146,10 @@ impl BattleShip {
     pub fn current_speed(&self) -> i32 {
         {
             let half = self.engines_max / 2;
-            (self.speed * (self.engines - half) / (self.engines_max - half).max(1)).max(0)
+            let speed =
+                (self.speed * (self.engines - half) / (self.engines_max - half).max(1)).max(0);
+            let mass = self.hull as i32 + 1;
+            speed - speed * self.systems.tractor_load.min(mass as u32) as i32 / mass
         }
     }
     pub fn initiative(&self) -> i32 {
@@ -105,16 +159,31 @@ impl BattleShip {
         usize::from((heading(self.position, from) + 9 - self.facing) % 8) / 2
     }
     fn ready(&mut self) {
+        self.systems.boarded = false;
+        self.systems.displaced = false;
         self.movement = self.current_speed();
         self.reserved = false;
         self.waited = false;
         for b in &mut self.banks {
+            b.repeated = false;
             b.ready = b.working > 0 && b.recharge == 0;
         }
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Projectile {
+    #[serde(default)]
+    pub launched_by: Option<EmpireId>,
+    #[serde(default)]
+    pub craft: bool,
+    #[serde(default)]
+    pub guided: bool,
+    #[serde(default)]
+    pub bay: usize,
+    #[serde(default)]
+    pub returning: bool,
+    #[serde(default)]
+    pub passes: u8,
     pub id: u32,
     pub source: BattleId,
     pub target: BattleId,
@@ -136,6 +205,17 @@ pub struct BattleEffect {
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TacticalBattle {
+    #[serde(default)]
+    pub bio_losses: u32,
+    #[serde(default)]
+    barrier: bool,
+    #[serde(default)]
+    bio_resistance: i32,
+    #[serde(default)]
+    craft_beams: [String; 2],
+    #[serde(default)]
+    craft_bombs: [String; 2],
+
     pub target: BattleTarget,
     pub size: Cell,
     pub round: u32,
@@ -153,11 +233,25 @@ pub struct TacticalBattle {
 pub enum Maneuver {
     Turn(i8),
     Move(Cell),
-    Fire { banks: Vec<usize>, target: BattleId },
-    Intercept { bank: usize, projectile: u32 },
+    Fire {
+        banks: Vec<usize>,
+        target: BattleId,
+    },
+    Intercept {
+        bank: usize,
+        projectile: u32,
+    },
     Wait,
     Done,
     Retreat,
+    Board {
+        target: BattleId,
+        party: u16,
+        raid: bool,
+    },
+    Release,
+    SelfDestruct,
+    Teleport(Cell),
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TacticalCommand {
@@ -222,7 +316,38 @@ impl TacticalBattle {
                 [(rank + usize::from(g.empires[&s.owner].race(c).warlord)).min(4)];
             let unit = BattleShip {
                 id: BattleId(ships.len()),
-                ship: id,
+                ship: CombatObject::Ship(id),
+                systems: TacticalSystems {
+                    ground: GroundStats::new(c, &g.empires[&s.owner], false),
+                    guidance: g.empires[&s.owner]
+                        .known_techs
+                        .contains("dauntless_guidance_system"),
+                    scan: ["space_scanner", "tachyon_scanner", "sub_space_scanner"]
+                        .into_iter()
+                        .zip([20, 40, 70])
+                        .filter(|(k, _)| g.empires[&s.owner].known_techs.contains(*k))
+                        .map(|(_, n)| n)
+                        .max()
+                        .unwrap_or(0),
+                    drive_bonus: (c
+                        .equipment
+                        .drives
+                        .iter()
+                        .position(|d| d.tech == q.drive)
+                        .unwrap_or(1) as i32
+                        - 1)
+                        * 2,
+                    craft_armor: c
+                        .equipment
+                        .armor
+                        .iter()
+                        .find(|a| a.tech == q.armor)
+                        .map_or(0, |a| a.protection),
+                    crew_bonus: (rank as i32 * 5).min(20),
+                    telepathic: g.empires[&s.owner].race(c).trait_levels[25] == 1,
+                    cloaked: has("cloaking_device") || has("phasing_cloak"),
+                    ..Default::default()
+                },
                 owner: s.owner,
                 name: s.name.clone(),
                 hull,
@@ -257,7 +382,15 @@ impl TacticalBattle {
                             .count
                             .saturating_sub(s.battle_wear.banks.get(i).copied().unwrap_or(0)),
                         ready: true,
-                        ammunition: b.ammunition,
+                        deployed: 0,
+                        repeated: false,
+                        ammunition: if weapon(c, &b.weapon)
+                            .is_ok_and(|w| w.kind == WeaponKind::Bomb)
+                        {
+                            10
+                        } else {
+                            b.ammunition
+                        },
                         recharge: 0,
                     })
                     .collect(),
@@ -268,8 +401,19 @@ impl TacticalBattle {
             };
             ships.push(unit);
         }
+        let armament = |kind, fallback| -> Result<[String; 2], CommandError> {
+            Ok([
+                best_weapon(g, c, t.attacker, kind, fallback)?.id.clone(),
+                best_weapon(g, c, t.defender, kind, fallback)?.id.clone(),
+            ])
+        };
         let mut b = Self {
             target: t,
+            bio_losses: 0,
+            barrier: false,
+            bio_resistance: 1,
+            craft_beams: armament(WeaponKind::Beam, "laser_cannon")?,
+            craft_bombs: armament(WeaponKind::Bomb, "nuclear_bomb")?,
             size: [23, (rows[0].max(rows[1]) * 2 + 4).max(14)],
             round: 1,
             initiative,
@@ -285,6 +429,7 @@ impl TacticalBattle {
                 g.retreat_destination(t.defender, t.star),
             ],
         };
+        b.deploy_installations(g, c)?;
         b.begin_pass(false);
         Ok(b)
     }
@@ -293,7 +438,9 @@ impl TacticalBattle {
         let mut ids: Vec<_> = self
             .ships
             .iter()
-            .filter(|s| s.live() && (!extra || s.has("time_warp_facilitator")))
+            .filter(|s| {
+                s.live() && !s.systems.captured && (!extra || s.has("time_warp_facilitator"))
+            })
             .map(|s| s.id)
             .collect();
         if self.initiative {
@@ -310,7 +457,11 @@ impl TacticalBattle {
         self.order.front().and_then(|i| self.ships.get(i.0))
     }
     pub fn winner(&self) -> Option<EmpireId> {
-        let holds = |side| self.ships.iter().any(|s| s.owner == side && s.live());
+        let holds = |side| {
+            self.ships
+                .iter()
+                .any(|s| s.owner == side && s.live() && !s.systems.captured)
+        };
         if !holds(self.target.attacker) {
             Some(self.target.defender)
         } else if !holds(self.target.defender) {
@@ -345,6 +496,13 @@ impl TacticalBattle {
             .ok_or(error("Select a surviving enemy target"))?;
         let b = s.banks.get(bank).ok_or(error("Unknown weapon bank"))?;
         let w = weapon(c, &b.fit.weapon)?;
+        if self.in_stasis(t.id)
+            || (t.systems.cloaked
+                && t.has("phasing_cloak")
+                && cell_range(s.position, t.position) > 1)
+        {
+            return Err(error("Target is phased or in stasis"));
+        }
         if !s.live() || !b.ready || b.working == 0 || b.recharge > 0 {
             return Err(error("Bank unavailable"));
         }
@@ -369,7 +527,21 @@ impl TacticalBattle {
                 Err(error("Beyond torpedo range"))
             }
             WeaponKind::Beam | WeaponKind::Missile | WeaponKind::Torpedo => Ok(()),
-            _ => Err(error("This bank needs a different target or action")),
+            WeaponKind::Bomb
+                if t.ship.surface()
+                    && range <= if s.has("transporters") { 4 } else { 1 }
+                    && b.ammunition > 0 =>
+            {
+                Ok(())
+            }
+            WeaponKind::Craft
+                if b.deployed < b.working.saturating_mul(4)
+                    && (w.id != "assault_shuttles" || !t.ship.surface()) =>
+            {
+                Ok(())
+            }
+            WeaponKind::Device if self.device_in_range(w, s, t, range) => Ok(()),
+            _ => Err(error("Invalid target, range, or depleted bank")),
         }
     }
     fn open_cell(&self, p: Cell) -> bool {
@@ -380,7 +552,9 @@ impl TacticalBattle {
             && self.ships.iter().all(|s| !s.live() || s.position != p)
     }
     pub fn can_retreat(&self, s: &BattleShip) -> bool {
-        s.engines > 0
+        s.ship.ship_id().is_some()
+            && s.engines > 0
+            && !s.systems.tractored
             && self.retreat[usize::from(s.owner != self.target.attacker)].is_some()
             && !self
                 .ships
@@ -455,6 +629,46 @@ impl TacticalBattle {
             Maneuver::Intercept { bank, projectile } => {
                 self.intercept(c, rng, id, bank, projectile)?;
             }
+            Maneuver::Board {
+                target,
+                party,
+                raid,
+            } => {
+                self.board(rng, id, target, party, raid)?;
+            }
+            Maneuver::Release => {
+                let s = &mut self.ships[id.0];
+                if s.systems.tractor.is_none() && s.systems.stasis.is_none() {
+                    return Err(error("No sustained link to release"));
+                }
+                s.systems.tractor = None;
+                s.systems.stasis = None;
+            }
+            Maneuver::SelfDestruct => {
+                if s.ship.ship_id().is_none() {
+                    return Err(error("Select a ship to scuttle"));
+                }
+                self.destroy(rng, id);
+            }
+            Maneuver::Teleport(to) => {
+                if !(s.has("sub_space_teleporter") || s.has("phase_shifter"))
+                    || s.systems.displaced
+                    || !self.open_cell(to)
+                    || s.movement < 1
+                    || cell_range(from, to)
+                        > if s.has("sub_space_teleporter") {
+                            self.size[0].max(self.size[1])
+                        } else {
+                            s.movement
+                        }
+                {
+                    return Err(error("Destination outside legal displacement range"));
+                }
+                let s = &mut self.ships[id.0];
+                s.position = to;
+                s.systems.displaced = true;
+                self.reaction(c, rng, id)?;
+            }
             Maneuver::Wait => {
                 if s.waited || self.order.len() < 2 {
                     return Err(error("No remaining activation to wait for"));
@@ -486,8 +700,13 @@ impl TacticalBattle {
     }
     fn advance(&mut self, c: &ContentRegistry, rng: &mut SimRng) -> Result<(), CommandError> {
         loop {
-            self.order.retain(|id| self.ships[id.0].live());
-            self.projectiles.retain(|p| self.ships[p.target.0].live());
+            self.refresh_links();
+            self.order.retain(|id| {
+                self.ships[id.0].live()
+                    && !self.ships[id.0].systems.captured
+                    && !self.ships.iter().any(|s| s.systems.stasis == Some(*id))
+            });
+
             if self.winner().is_some() {
                 return Ok(());
             }
@@ -506,6 +725,7 @@ impl TacticalBattle {
                 self.begin_pass(true);
                 continue;
             }
+            self.sustained_damage(rng);
             self.fly_projectiles(c, rng)?;
             self.round += 1;
             for s in &mut self.ships {
@@ -568,20 +788,53 @@ impl TacticalBattle {
         target: BattleId,
     ) -> Result<(), CommandError> {
         let s = &mut self.ships[source.0];
+        let repeat_beam = s.has("hyper_x_capacitors");
+        let repeat_missile = s.has("fast_missile_racks");
+        let analyzer = s.has("structural_analyzer");
+        let achilles = s.has("achilles_targeting_unit");
+        s.systems.cloaked = false;
+        s.systems.cloak_delay = 1;
+        let energy = std::mem::take(&mut s.systems.energy);
+        if energy > 0 && cell_range(s.position, self.ships[target.0].position) < 8 {
+            self.strike(rng, target, self.ships[source.0].position, energy, 0, 0);
+            if !self.ships[target.0].live() {
+                return Ok(());
+            }
+        }
+        let s = &mut self.ships[source.0];
         let b = &mut s.banks[bank];
         let w = weapon(c, &b.fit.weapon)?;
         let (count, mods, from) = (b.working, b.fit.modifications, s.position);
-        b.ready = false;
-        if matches!(w.kind, WeaponKind::Missile | WeaponKind::Torpedo) {
+        b.ready = !b.repeated
+            && (repeat_beam && w.kind == WeaponKind::Beam
+                || repeat_missile && w.kind == WeaponKind::Missile);
+        b.repeated = true;
+        if matches!(
+            w.kind,
+            WeaponKind::Missile | WeaponKind::Torpedo | WeaponKind::Craft
+        ) {
             if w.kind == WeaponKind::Missile {
                 b.ammunition = b.ammunition.saturating_sub(1)
-            } else {
+            } else if w.kind == WeaponKind::Torpedo {
                 b.recharge = 2
             }
+            let count = if w.kind == WeaponKind::Craft {
+                let n = b.working.saturating_mul(4).saturating_sub(b.deployed);
+                b.deployed += n;
+                n
+            } else {
+                count
+            };
             self.projectiles.push(Projectile {
                 id: self.next_projectile,
                 source,
                 target,
+                launched_by: Some(s.owner),
+                craft: w.kind == WeaponKind::Craft,
+                guided: s.systems.guidance,
+                returning: false,
+                passes: 0,
+                bay: bank,
                 position: from,
                 weapon: w.id.clone(),
                 count,
@@ -601,6 +854,13 @@ impl TacticalBattle {
             );
             return Ok(());
         }
+        if matches!(w.kind, WeaponKind::Device | WeaponKind::Bomb) {
+            if w.kind == WeaponKind::Bomb {
+                b.ammunition = b.ammunition.saturating_sub(1);
+            }
+            self.device_attack(rng, w, source, target, count);
+            return Ok(());
+        }
         let to = self.ships[target.0].position;
         let profile = BeamShot::new(
             c,
@@ -618,7 +878,23 @@ impl TacticalBattle {
             let Some(damage) = profile.damage(rng) else {
                 continue;
             };
-            self.strike(rng, target, from, damage, profile.mods, w.flags);
+            if self.ships[target.0].has("displacement_device") && roll(rng, 100) <= 30
+                || self.ships[target.0].systems.cloaked && roll(rng, 100) <= 50
+            {
+                continue;
+            }
+            if self.ships[target.0].has("reflection_field") && roll(rng, 100) <= 50 {
+                self.strike(rng, source, to, damage, profile.mods, w.flags);
+            } else {
+                self.strike(
+                    rng,
+                    target,
+                    from,
+                    damage * if analyzer { 2 } else { 1 },
+                    profile.mods | if achilles { 8 } else { 0 },
+                    w.flags,
+                );
+            }
             hits += 1;
         }
         self.effect(
@@ -645,6 +921,14 @@ impl TacticalBattle {
             }
             let face = (face + n) % 4;
             let mut left = damage;
+            if s.has("energy_absorber") {
+                let divert = (left / 4).max(1).min(left);
+                left -= divert;
+                s.systems.energy += divert;
+            }
+            if s.has("damper_field") {
+                left /= 4;
+            }
             if mods & 64 == 0 || s.has("hard_shields") {
                 left = (left
                     - s.absorption
@@ -690,7 +974,12 @@ impl TacticalBattle {
             return;
         }
         s.status = TacticalStatus::Destroyed;
-        let (cell, power, name) = (s.position, s.structure_max, s.name.clone());
+        s.structure = 0;
+        let (cell, power, name) = (
+            s.position,
+            s.structure_max * if s.has("quantum_detonator") { 2 } else { 1 },
+            s.name.clone(),
+        );
         self.effect(cell, cell, format!("{name} exploded"));
         for other in 0..self.ships.len() {
             if self.ships[other].live() && cell_range(cell, self.ships[other].position) <= 1 {
@@ -707,12 +996,17 @@ impl TacticalBattle {
     ) -> bool {
         let s = &self.ships[id.0];
         s.live()
-            && s.owner != self.ships[p.source.0].owner
+            && s.owner != p.launched_by.unwrap_or(self.ships[p.source.0].owner)
             && s.banks.get(n).is_some_and(|b| {
                 b.ready
                     && b.working > 0
                     && b.fit.modifications & 2 == 0
-                    && weapon(c, &b.fit.weapon).is_ok_and(|w| w.kind == WeaponKind::Beam)
+                    && weapon(c, &b.fit.weapon).is_ok_and(|w| {
+                        w.kind == WeaponKind::Beam
+                            || w.id == "anti_missile_rockets"
+                                && cell_range(s.position, p.position) <= 5
+                                && weapon(c, &p.weapon).is_ok_and(|w| w.kind == WeaponKind::Missile)
+                    })
                     && effective_range(cell_range(s.position, p.position), b.fit.modifications) <= 8
             })
     }
@@ -735,9 +1029,37 @@ impl TacticalBattle {
         let s = &self.ships[id.0];
         let bank = &s.banks[n];
         let beam = weapon(c, &bank.fit.weapon)?;
+        if beam.id == "anti_missile_rockets" {
+            let n_rockets = bank.working;
+            let from = s.position;
+            let p = &mut self.projectiles[i];
+            let to = p.position;
+            let threshold = 71 - (cell_range(from, to) + 2) * 10 / 3;
+            for _ in 0..n_rockets {
+                if p.count == 0 {
+                    break;
+                }
+                if roll(rng, 100) < threshold {
+                    p.count = p.count.saturating_sub(1);
+                }
+            }
+            self.ships[id.0].banks[n].ready = false;
+            self.projectiles.retain(|p| p.count > 0);
+            self.effect(from, to, "Anti-missile rockets".into());
+            return Ok(());
+        }
         let p = &mut self.projectiles[i];
         let ordnance = weapon(c, &p.weapon)?;
-        let hull = (ordnance.projectile_hits * (1 + i32::from(p.mods & 2048 != 0))).max(1);
+        let hull = (ordnance.projectile_hits
+            * (1 + i32::from(p.mods & 2048 != 0))
+            * (100
+                + if p.craft {
+                    self.ships[p.source.0].systems.craft_armor
+                } else {
+                    0
+                })
+            / 100)
+            .max(1);
         let defense = ordnance.projectile_speed * 5 + ordnance.projectile_defense;
         let profile = BeamShot::new(
             c,
@@ -782,13 +1104,24 @@ impl TacticalBattle {
             let p = &mut self.projectiles[i];
             let target = p.target;
             let dest = self.ships[target.0].position;
-            if !self.ships[target.0].live() {
+            if !self.ships[target.0].live()
+                || !p.returning
+                    && self.ships[target.0].owner
+                        == p.launched_by.unwrap_or(self.ships[p.source.0].owner)
+            {
                 self.projectiles.remove(i);
                 continue;
             }
             let from = p.position;
             p.turns += 1;
-            let speed = weapon(c, &p.weapon)?.projectile_speed + 4 * i32::from(p.mods & 4096 != 0);
+            let w = weapon(c, &p.weapon)?;
+            let speed = w.projectile_speed
+                + 4 * i32::from(p.mods & 4096 != 0)
+                + if w.kind != WeaponKind::Torpedo {
+                    self.ships[p.source.0].systems.drive_bonus
+                } else {
+                    0
+                };
             for _ in 0..speed {
                 if p.position == dest {
                     break;
@@ -796,6 +1129,14 @@ impl TacticalBattle {
                 p.traveled += 1;
                 for (axis, &end) in p.position.iter_mut().zip(&dest) {
                     *axis += (end - *axis).signum();
+                }
+            }
+            if self.ships[target.0].has("lightning_field") && p.position == dest && !p.returning {
+                let losses = (0..p.count).filter(|_| roll(rng, 100) <= 50).count() as u16;
+                p.count -= losses;
+                if p.count == 0 {
+                    self.projectiles.remove(i);
+                    continue;
                 }
             }
             for j in 0..self.ships.len() {
@@ -819,15 +1160,40 @@ impl TacticalBattle {
                 continue;
             };
             let p = self.projectiles.remove(i);
+            if self.craft_arrives(c, rng, &p)? {
+                continue;
+            }
             let w = weapon(c, &p.weapon)?;
             let t = &self.ships[target.0];
-            let evasion = if p.mods & 1024 != 0 { t.ecm / 2 } else { t.ecm };
+            let fleet_jammer = self
+                .ships
+                .iter()
+                .any(|s| s.owner == t.owner && s.live() && s.has("wide_area_jammer"));
+            let local = if t.has("wide_area_jammer") {
+                130
+            } else if t.has("multi_wave_ecm_jammer") {
+                100
+            } else if t.has("ecm_jammer") {
+                70
+            } else {
+                0
+            };
+            let evasion = (t.ecm
+                + (if fleet_jammer { 70_i32 } else { 0 })
+                    .saturating_sub(local)
+                    .max(0)
+                - self.ships[p.source.0].systems.scan)
+                .max(0)
+                / (1 + i32::from(p.mods & 1024 != 0));
             let mut hit = 0;
             for _ in 0..u32::from(p.count) * (if p.mods & 512 != 0 { 4 } else { 1 }) {
                 if !self.ships[target.0].live() {
                     break;
                 }
-                if roll(rng, 100) <= evasion {
+                if roll(rng, 100) <= evasion
+                    || self.ships[target.0].has("displacement_device") && roll(rng, 100) < 30
+                    || self.ships[target.0].systems.cloaked && roll(rng, 100) < 50
+                {
                     continue;
                 }
                 let mut damage = w.max_damage * (2 + i32::from(p.mods & 16384 != 0)) / 2;
@@ -853,7 +1219,9 @@ impl TacticalBattle {
         }
         for p in &self.projectiles {
             if let Some(bank) = (0..s.banks.len()).find(|n| {
-                s.banks[*n].fit.modifications & 4 != 0 && self.can_intercept(c, s.id, *n, p)
+                (s.banks[*n].fit.modifications & 4 != 0
+                    || s.banks[*n].fit.weapon == "anti_missile_rockets")
+                    && self.can_intercept(c, s.id, *n, p)
             }) {
                 return Ok(Maneuver::Intercept {
                     bank,
@@ -864,7 +1232,9 @@ impl TacticalBattle {
         let mut enemies: Vec<_> = self
             .ships
             .iter()
-            .filter(|e| e.live() && e.owner != s.owner)
+            .filter(|e| {
+                e.live() && !e.systems.captured && e.owner != s.owner && !self.in_stasis(e.id)
+            })
             .collect();
         enemies.sort_by_key(|e| {
             (
@@ -874,6 +1244,13 @@ impl TacticalBattle {
             )
         });
         for e in &enemies {
+            if self.can_board(s.id, e.id) && s.crew.div_ceil(2) >= e.crew {
+                return Ok(Maneuver::Board {
+                    target: e.id,
+                    party: s.crew.div_ceil(2),
+                    raid: false,
+                });
+            }
             let banks: Vec<_> = (0..s.banks.len())
                 .filter(|n| self.inspect_fire(c, s.id, *n, e.id).is_ok())
                 .collect();
@@ -884,10 +1261,36 @@ impl TacticalBattle {
                 });
             }
         }
+        if enemies.is_empty() && s.systems.stasis.is_some() {
+            return Ok(Maneuver::Release);
+        }
         if let Some(t) = enemies.first()
             && s.movement > 0
         {
-            let dir = heading(s.position, t.position);
+            let mut dir = heading(s.position, t.position);
+            let advance = |n: usize| {
+                [
+                    s.position[0] + DIRECTIONS[n][0],
+                    s.position[1] + DIRECTIONS[n][1],
+                ]
+            };
+            if cell_range(s.position, t.position) > 1
+                && !self.open_cell(advance(dir as usize))
+                && let Some(n) = (0..8)
+                    .filter(|n| {
+                        self.open_cell(advance(*n))
+                            && cell_range(advance(*n), t.position)
+                                < cell_range(s.position, t.position)
+                    })
+                    .min_by_key(|n| {
+                        (cell_range(advance(*n), t.position), {
+                            let turns = n.abs_diff(usize::from(s.facing));
+                            turns.min(8 - turns)
+                        })
+                    })
+            {
+                dir = n as u8;
+            }
             if s.facing != dir {
                 return Ok(Maneuver::Turn(if (dir + 8 - s.facing) % 8 > 4 {
                     -1
@@ -1050,9 +1453,29 @@ impl GameState {
         let mut retreating =
             std::collections::BTreeMap::<FleetId, std::collections::BTreeSet<ShipId>>::new();
         for id in ids {
+            let unit = b.ships.iter().find(|u| u.ship.ship_id() == Some(id));
+            let previous = self.ships[&id].owner;
+            let owner = unit.map_or(previous, |u| u.owner);
+            let captured_from = (owner != previous).then_some(previous);
+            if captured_from.is_some() {
+                let mut prize = self.take_ship(id);
+                prize.builder.get_or_insert(previous);
+                prize.owner = owner;
+                prize.crew_experience = 0;
+                prize.captain_attack = 0;
+                let receiving = self
+                    .fleets
+                    .values()
+                    .find(|f| f.owner == owner && f.location == FleetLocation::Orbiting(t.star))
+                    .map(|f| f.id);
+                let fleet = match receiving {
+                    Some(f) => f,
+                    None => self.orbiting_fleet(owner, t.star)?,
+                };
+                self.ships.insert(id, prize);
+                self.fleets.get_mut(&fleet).unwrap().ships.push(id);
+            }
             let s = self.ships.get_mut(&id).unwrap();
-            let owner = s.owner;
-            let unit = b.ships.iter().find(|u| u.ship == id);
             if let Some(u) = unit {
                 if owner == winner && u.status != TacticalStatus::Destroyed {
                     s.crew_experience = s.crew_experience.saturating_add(experience);
@@ -1066,8 +1489,13 @@ impl GameState {
                 };
             }
             let fate = if unit.is_some_and(|u| u.status == TacticalStatus::Destroyed)
-                || unit.is_none() && owner != winner && !b.ships.iter().any(|u| u.owner == owner)
-            {
+                || unit.is_none()
+                    && owner != winner
+                    && !b.ships.iter().any(|u| {
+                        u.owner == owner
+                            && u.ship.ship_id().is_some()
+                            && u.status != TacticalStatus::Destroyed
+                    }) {
                 ShipFate::Destroyed
             } else if owner != winner || unit.is_some_and(|u| u.status == TacticalStatus::Escaped) {
                 b.retreat[usize::from(owner != t.attacker)]
@@ -1076,6 +1504,7 @@ impl GameState {
                 ShipFate::Holding
             };
             ships.push(ShipOutcome {
+                captured_from,
                 id,
                 name: s.name.clone(),
                 owner,
@@ -1107,12 +1536,40 @@ impl GameState {
                 destination: dest,
             };
         }
+        let mut lost_buildings = vec![];
+        for s in &b.ships {
+            if let CombatObject::Installation { colony, building } = &s.ship
+                && (s.status == TacticalStatus::Destroyed
+                    || s.owner != self.colonies[colony].owner && !attacker_won)
+            {
+                self.colonies
+                    .get_mut(colony)
+                    .unwrap()
+                    .buildings
+                    .remove(building);
+                lost_buildings.push(building.clone());
+            }
+        }
+        if b.bio_losses > 0
+            && let Some(col) = t.planet.and_then(|p| self.planets[&p].colony_id)
+        {
+            let colony = self.colonies.get_mut(&col).unwrap();
+            for _ in 0..b.bio_losses.min(colony.population()) {
+                let i = self.rng.index(colony.residents.len());
+                colony.residents.remove(i);
+            }
+            if colony.residents.is_empty() {
+                self.settlers.retain(|s| s.destination != col);
+                self.planets.get_mut(&colony.planet_id).unwrap().colony_id = None;
+                self.colonies.remove(&col);
+            }
+        }
         Ok(BattleReport {
             target: t,
             attacker_won,
             rounds: b.round.min(50),
             ships,
-            lost_buildings: vec![],
+            lost_buildings,
         })
     }
 }
@@ -1125,13 +1582,31 @@ impl TacticalBattle {
             && self.ships.iter().enumerate().all(|(i, s)| {
                 s.id.0 == i
                     && s.facing < 8
+                    && (s.owner == self.target.attacker || s.owner == self.target.defender)
+                    && [
+                        s.systems.tractor,
+                        s.systems.stasis,
+                        s.systems.gravity_source,
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .all(|id| id.0 < self.ships.len())
+                    && s.banks.iter().all(|b| b.working <= b.fit.count)
                     && s.structure_max > 0
                     && s.engines_max > 0
                     && s.position
                         .iter()
                         .zip(self.size)
                         .all(|(&v, b)| (0..b).contains(&v))
-                    && g.ships.get(&s.ship).is_some_and(|p| p.owner == s.owner)
+                    && match &s.ship {
+                        CombatObject::Ship(id) => g.ships.get(id).is_some_and(|p| {
+                            p.owner == s.owner || s.systems.previous_owner == Some(p.owner)
+                        }),
+                        CombatObject::Installation { colony, building } => g
+                            .colonies
+                            .get(colony)
+                            .is_some_and(|p| p.buildings.contains(building)),
+                    }
             })
             && self.order.iter().all(|id| id.0 < self.ships.len())
             && self
@@ -1264,6 +1739,8 @@ mod tests {
             working: 2,
             ammunition: 2,
             ready: true,
+            deployed: 0,
+            repeated: false,
             recharge: 0,
         }];
         let from = b.ships[0].position;
@@ -1309,6 +1786,8 @@ mod tests {
             working: 1,
             ammunition: 1,
             ready: true,
+            deployed: 0,
+            repeated: false,
             recharge: 0,
         };
         b.ships[0].banks = vec![bank("laser_cannon")];
@@ -1338,6 +1817,94 @@ mod tests {
         b.act(&c, &mut rng, a, Maneuver::Done).unwrap();
         b.act(&c, &mut rng, d, Maneuver::Done).unwrap();
         assert!(b.ships[1].banks[0].ready);
+    }
+    #[test]
+    fn concurrent_tractors_release_on_range_death_and_capture() {
+        let (_, c, mut b) = scene();
+        let target = BattleId(3);
+        for i in [0, 1] {
+            b.ships[i].position = [12, 3 + i as i32];
+            let mut bank = b.ships[i].banks[0].clone();
+            bank.fit = WeaponBank::standard(weapon(&c, "tractor_beam").unwrap(), 2);
+            bank.working = 2;
+            b.ships[i].banks = vec![bank];
+            b.ships[i].systems.tractor = Some(target);
+        }
+        b.ships[3].position = [15, 3];
+        let speed = b.ships[3].current_speed();
+        b.refresh_links();
+        assert_eq!(b.ships[3].current_speed(), 0);
+        b.ships[1].position = [2, 2];
+        b.refresh_links();
+        assert_eq!(b.ships[3].current_speed(), speed - speed * 2 / 4);
+        b.ships[0].status = TacticalStatus::Destroyed;
+        b.refresh_links();
+        assert_eq!(b.ships[3].current_speed(), speed);
+        assert!(b.ships.iter().all(|s| s.systems.tractor.is_none()));
+        b.ships[0].status = TacticalStatus::Flying;
+        b.ships[0].systems.tractor = Some(target);
+        b.ships[3].crew = 0;
+        b.capture_party(&mut SimRng::new(13), BattleId(0), target, 4);
+        assert_eq!(b.ships[3].owner, b.target.attacker);
+        assert_eq!(b.ships[3].crew, 4);
+        assert!(!b.can_board(BattleId(4), target));
+        assert!(b.ships[0].systems.tractor.is_none());
+    }
+    #[test]
+    fn web_and_gravity_persist_and_stasis_pauses_their_clock() {
+        let (_, c, mut b) = scene();
+        let (s, t) = (BattleId(0), BattleId(3));
+        let mut rng = SimRng::new(235);
+        b.ships[3].armor = 5000;
+        b.ships[3].absorption = 0;
+        b.ships[3].shields = [0; 4];
+        b.device_attack(&mut rng, weapon(&c, "plasma_web").unwrap(), s, t, 1);
+        let web = b.ships[3].systems.web;
+        assert!((5..=25).contains(&web));
+        b.device_attack(
+            &mut rng,
+            weapon(&c, "black_hole_generator").unwrap(),
+            s,
+            t,
+            1,
+        );
+        b.ships[1].systems.stasis = Some(t);
+        b.sustained_damage(&mut rng);
+        assert_eq!(b.ships[3].systems.gravity_turns, 1);
+        assert_eq!(b.ships[3].armor, 5000);
+        b.ships[1].systems.stasis = None;
+        b.sustained_damage(&mut rng);
+        assert_eq!(b.ships[3].armor, 5000 - 4 * web);
+        assert_eq!(b.ships[3].systems.web, web - 5);
+        b.sustained_damage(&mut rng);
+        assert!(!b.ships[3].live());
+    }
+    #[test]
+    fn a_surviving_fighter_returns_to_the_matching_bay_and_relaunches() {
+        let (_, c, mut b) = scene();
+        let (s, t) = (BattleId(0), BattleId(3));
+        b.ships[3].position = [5, 2];
+        b.ships[3].armor = 10000;
+        b.ships[3].shields = [10000; 4];
+        let slot = &mut b.ships[0].banks[0];
+        slot.fit = WeaponBank::standard(weapon(&c, "fighter_bays").unwrap(), 1);
+        slot.working = 1;
+        let mut rng = SimRng::new(83);
+        b.fire(&c, &mut rng, s, 0, t).unwrap();
+        assert_eq!(b.projectiles[0].count, 4);
+        b.projectiles[0].count = 3;
+        for _ in 0..4 {
+            b.fly_projectiles(&c, &mut rng).unwrap();
+        }
+        assert!(b.projectiles[0].returning);
+        b.fly_projectiles(&c, &mut rng).unwrap();
+        assert_eq!(b.ships[0].banks[0].deployed, 1);
+        b.ships[0].ready();
+        b.fire(&c, &mut rng, s, 0, t).unwrap();
+        assert_eq!(b.projectiles[0].count, 3);
+        b.ships[3].status = TacticalStatus::Destroyed;
+        b.refresh_links();
+        assert_ne!(b.projectiles[0].target, t);
     }
     #[test]
     fn nebula_disables_ordinary_shields_but_hard_shields_work() {

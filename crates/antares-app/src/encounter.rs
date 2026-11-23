@@ -142,7 +142,10 @@ pub fn show(
                                     s.structure_damage
                                 ),
                             };
-                            ui.label(format!("{} (#{})   {}", s.name, s.id.0, status));
+                            let prize = s.captured_from.map_or(String::new(), |old| {
+                                format!(" · captured from {}", g.empires()[&old].name)
+                            });
+                            ui.label(format!("{} (#{})   {}{}", s.name, s.id.0, status, prize));
                         }
                     }
                     for b in &r.lost_buildings {
