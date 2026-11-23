@@ -203,9 +203,15 @@ impl Art {
         };
         &self.hull_images[class]
     }
-    pub fn project(&self, content: &ContentRegistry, item: &BuildItem) -> Option<&TextureHandle> {
+    pub fn project(
+        &self,
+        content: &ContentRegistry,
+        item: &BuildItem,
+        race: Option<usize>,
+    ) -> Option<&TextureHandle> {
         match item {
             BuildItem::Project(id) => match content.projects().get(id)?.kind {
+                antares_sim::ProjectKind::Spy => self.citizens.get(41 + race?),
                 antares_sim::ProjectKind::Android(_) => self.citizens.get(39),
                 antares_sim::ProjectKind::Freight => {
                     self.ships.get(ShipIconKind::Freighter as usize)

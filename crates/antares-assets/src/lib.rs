@@ -327,7 +327,8 @@ impl AssetAtlas {
                 &colony_palette,
                 (0..13)
                     .flat_map(|race| [1, 3, 5].map(|job| race * 13 + job))
-                    .chain([169, 170]),
+                    .chain([169, 170])
+                    .chain((0..13).map(|race| race * 13 + 11)),
             )?,
             console,
             // The main map uses a bank of six sizes per spectral class.

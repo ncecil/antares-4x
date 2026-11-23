@@ -65,6 +65,7 @@ impl Account {
                     if preview.apply_command(c,owner,cmd.clone()).is_ok() && let (Ok(s),Ok(f))=(preview.empire_summary(c,owner),preview.forecast(c,owner)){
                         ui.label(format!("Treasury {} BC · next change {:+} BC",s.treasury,s.net_income));
                         ui.label(format!("Agreements {:+} BC · {:+} RP · tribute {:+} BC",s.treaty_bc,s.treaty_rp,s.tribute_net));
+                        ui.label(format!("Spy maintenance {} BC",s.spy_upkeep));
                         ui.label(format!("Command {} used / {} capacity · {} BC excess charges · {} BC freight",s.command_used,s.command_capacity,s.command_cost,s.freight_upkeep));
                         ui.label(format!("Food sales {} BC · {} food delivered · {} unmet · {} free freight",s.food_sale,s.freight_used,s.unmet_food,s.freight_free));
                         ScrollArea::vertical().max_height(280.).show(ui,|ui|{for (id,y) in f.colonies{ui.label(format!("{} · {:+} BC income − {} upkeep · {} PP tax · {} PP available",g.colonies()[&id].name,y.gross_income,y.maintenance,y.tax,y.production));}});

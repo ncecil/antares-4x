@@ -5,6 +5,15 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerCommand {
+    AssignSpies {
+        target: EmpireId,
+        count: u32,
+        mission: SpyMission,
+    },
+    ResolveFrame {
+        incident: u64,
+        frame: bool,
+    },
     OfferDeal {
         other: EmpireId,
         deal: Deal,
@@ -415,6 +424,14 @@ impl GameState {
             | PlayerCommand::Orbit(_)
             | PlayerCommand::AcknowledgeBattle
             | PlayerCommand::InspectTargets { .. } => unreachable!(),
+            PlayerCommand::AssignSpies {
+                target,
+                count,
+                mission,
+            } => self.assign_spies(empire, target, count, mission)?,
+            PlayerCommand::ResolveFrame { incident, frame } => {
+                self.resolve_frame(empire, incident, frame, &mut events)?
+            }
             PlayerCommand::OfferDeal { other, deal } => {
                 let mut next = self.clone();
                 next.offer_deal(content, empire, other, deal, &mut events)?;
@@ -856,6 +873,11 @@ impl GameState {
                 self.empires.get_mut(&empire).unwrap().active_research = Some(tech_id);
             }
             PlayerCommand::EndTurn => {
+                if self.pending_frames(empire).next().is_some() {
+                    return Err(CommandError::Order(
+                        "Resolve the intelligence report in Races before advancing",
+                    ));
+                }
                 // A missing pack definition or exhausted ID late in resolution must roll back
                 // fleet arrivals and production completed earlier in this same turn.
                 let mut next = self.clone();
@@ -909,6 +931,7 @@ impl GameState {
         self.refresh_contacts(content);
         self.register_contacts(false, events);
         self.emissaries(content, events)?;
+        self.resolve_agents(content, events)?;
         self.publish_relations(events);
         self.approach_warnings(content, events);
         self.archive_reports(content, events);

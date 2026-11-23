@@ -216,6 +216,7 @@ pub(crate) struct WorldRules {
 }
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 pub enum ProjectKind {
+    Spy,
     Freight,
     Housing,
     TradeGoods,
@@ -233,6 +234,7 @@ pub struct Project {
 }
 #[derive(Debug, Deserialize)]
 pub struct CivilizationRules {
+    pub spy_government_defense: [i16; 8],
     pub peace_duration: [u16; 7],
     pub relation_modifiers: [i16; 8],
     pub ai_production: [i8; 5],

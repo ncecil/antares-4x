@@ -225,6 +225,7 @@ impl GameState {
             difficulty,
             encounters: Default::default(),
             missions: BTreeMap::new(),
+            espionage: Default::default(),
             diplomacy: Default::default(),
             invasions: BTreeMap::new(),
             outposts: BTreeMap::new(),

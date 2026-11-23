@@ -38,3 +38,9 @@ name = "Android Scientist"
 kind = { Android = "Scientist" }
 cost = 50
 requires_tech = "android_scientists"
+
+[[projects]]
+id = "spy"
+name = "Spy"
+kind = "Spy"
+cost = 100

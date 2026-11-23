@@ -7,6 +7,8 @@ macro_rules! table_accessors {
     };
 }
 
+mod espionage;
+pub use espionage::*;
 mod agreements;
 mod deals;
 pub use agreements::TreatyAccount;

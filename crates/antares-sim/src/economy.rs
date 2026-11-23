@@ -52,6 +52,7 @@ pub struct EmpireSummary {
     pub treaty_bc: i32,
     pub treaty_rp: i32,
     pub tribute_net: i32,
+    pub spy_upkeep: i32,
     pub food_net: i32,
     pub research_per_turn: i32,
     /// Earliest possible breakthrough at the current output.
@@ -164,7 +165,9 @@ impl GameState {
         )?;
         let (treaty_bc, treaty_rp) = self.account_totals(id)?;
         let tribute_net = self.tribute_net(content, id)?;
-        income.tax = sum(sum(income.tax, treaty_bc)?, tribute_net)?;
+        let spy_upkeep =
+            i32::try_from(self.agent_count(id)).map_err(|_| CommandError::LimitReached)?;
+        income.tax = sum(sum(sum(income.tax, treaty_bc)?, tribute_net)?, -spy_upkeep)?;
         income.research = sum(income.research, treaty_rp)?;
         let mut range = 0.0f32;
         for fleet in self.fleets.values().filter(|f| f.owner == id) {
@@ -202,6 +205,7 @@ impl GameState {
             treaty_bc,
             treaty_rp,
             tribute_net,
+            spy_upkeep,
             food_net: income.food,
             research_per_turn: income.research,
             active_research_turns,
@@ -286,7 +290,19 @@ impl GameState {
                 match item.clone() {
                     BuildItem::Project(key) => {
                         let project = &content.projects[&key];
-                        if let ProjectKind::Android(job) = project.kind {
+                        if project.kind == ProjectKind::Spy {
+                            let home = self.espionage.defense.entry(owner).or_default();
+                            *home = home.checked_add(1).ok_or(CommandError::LimitReached)?;
+                            events.push(TurnEvent::ColonyReport {
+                                turn: self.turn,
+                                owner,
+                                colony: id,
+                                report: ColonyReport::Construction(format!(
+                                    "Spy trained · {} agents on defense",
+                                    home
+                                )),
+                            });
+                        } else if let ProjectKind::Android(job) = project.kind {
                             let resident = crate::galaxy::make_resident(
                                 &mut self.next_resident_id,
                                 owner,

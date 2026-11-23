@@ -152,7 +152,9 @@ impl Construction {
         if let Some(item) = self.selected.clone() {
             let name = item.label(c);
             let cost = g.project_cost(c, colony, &item).unwrap_or(0);
-            if let Some(tex) = a.project(c, &item) {
+            if let Some(tex) =
+                a.project(c, &item, g.empires()[&colony.owner].race(c).original_index)
+            {
                 fitted(ui, tex, p.area(206., 13., 78., 81.));
             }
             p.text(ui, p.area(299., 13., 163., 26.), name, 14., AMBER);
@@ -200,6 +202,9 @@ impl Construction {
             let info = match &item {
                 BuildItem::Project(id) => match c.projects()[id].kind {
                     ProjectKind::Android(job) => format!("Fixed {job:?} · 1 PP upkeep"),
+                    ProjectKind::Spy => {
+                        "One agent for home defense or foreign assignment · 1 BC/turn".into()
+                    }
                     ProjectKind::TradeGoods => "Industry earns treasury income".into(),
                     ProjectKind::Freight => format!("Adds {} freighters", c.projects()[id].units),
                     ProjectKind::Housing => "Industry accelerates population growth".into(),

@@ -11,6 +11,7 @@ pub enum Deal {
     DemandSystem(StarId),
     PayTribute(u8),
     DemandTribute(u8),
+    StopSpying,
     Withdraw,
     JointWar(EmpireId),
     Surrender,
@@ -57,6 +58,7 @@ impl Deal {
             Self::DemandTribute(rate) => {
                 format!("{target} pays {source} {}% of income each turn", rate * 5)
             }
+            Self::StopSpying => format!("{target} suspends spying against {source}"),
             Self::Withdraw => format!("{target} withdraws its fleets from {source} systems"),
             Self::JointWar(id) => {
                 format!("{target} joins {source} in war with {}", g.empires[id].name)
@@ -82,7 +84,7 @@ impl GameState {
                         }
                         Deal::DemandSystem(s) => self.stars.contains_key(s),
                         Deal::DemandTribute(rate) => (1..=2).contains(rate),
-                        Deal::Withdraw | Deal::Exchange { .. } => true,
+                        Deal::StopSpying | Deal::Withdraw | Deal::Exchange { .. } => true,
                         _ => false,
                     }
             })
@@ -357,6 +359,13 @@ impl GameState {
                 }
             }
         }
+        if self
+            .relationship(a, b)
+            .is_some_and(|r| r.last_incident == Some(b))
+            && self.spy_suspension(b, a) == 0
+        {
+            choices.push(Deal::StopSpying);
+        }
         if !self.withdrawing(a, b).is_empty() {
             choices.push(Deal::Withdraw);
         }
@@ -393,6 +402,7 @@ impl GameState {
                 | Deal::DemandSystem(_)
                 | Deal::DemandTribute(_)
                 | Deal::JointWar(_)
+                | Deal::StopSpying
                 | Deal::Withdraw
         );
         if negotiated && self.empires[&b].is_human {
@@ -608,6 +618,10 @@ impl GameState {
                 Deal::PayTribute(rate) => self.foreign_office(a, b).tribute = *rate,
                 Deal::DemandTribute(rate) => self.foreign_office(b, a).tribute = *rate,
                 Deal::JointWar(third) => self.negotiate(c, b, *third, Terms::War, events)?,
+                Deal::StopSpying => {
+                    let duration = 12 + self.rng.index(50) as u16 + self.rng.index(50) as u16;
+                    self.suspend_spies(b, a, duration)?;
+                }
                 Deal::Withdraw => {
                     for (id, origin, destination) in self.withdrawing(a, b) {
                         let f = self.fleets.get_mut(&id).unwrap();
@@ -743,6 +757,7 @@ impl GameState {
                     .checked_add(freight)
                     .ok_or(CommandError::LimitReached)?;
                 self.empires.get_mut(&from).unwrap().treasury = 0;
+                self.surrender_agents(from, to)?;
                 self.check_elimination(from);
                 for ally in self
                     .empires

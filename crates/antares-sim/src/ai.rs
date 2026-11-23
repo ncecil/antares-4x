@@ -26,6 +26,7 @@ impl GameState {
             {
                 self.apply_command(c, owner, PlayerCommand::SelectResearch { tech_id })?;
             }
+            self.plan_agents(c, owner)?;
             self.plan_defense(c, owner)?;
             self.plan_offense(c, owner)?;
             let sites = self.plan_frontier(c, owner)?;

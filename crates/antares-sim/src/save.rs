@@ -146,6 +146,7 @@ impl GameState {
             save.state.register_contacts(true, &mut vec![]);
         }
         save.state.validate_diplomacy()?;
+        save.state.validate_networks()?;
         Ok(save.state)
     }
 

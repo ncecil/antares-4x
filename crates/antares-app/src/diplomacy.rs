@@ -10,6 +10,7 @@ pub enum Action {
 pub struct Races {
     selected: Option<EmpireId>,
     audience: bool,
+    agents: bool,
     report: bool,
     confirm: Option<Terms>,
     deal: Option<Deal>,
@@ -38,9 +39,10 @@ impl Races {
             .collect();
         if self.selected.is_none() {
             self.selected = g
-                .incoming_offers(owner)
+                .pending_frames(owner)
                 .next()
-                .map(|o| o.from)
+                .map(|i| i.victim)
+                .or_else(|| g.incoming_offers(owner).next().map(|o| o.from))
                 .or_else(|| g.incoming_deals(owner).next().map(|o| o.from))
                 .or_else(|| contacts.first().map(|e| e.id));
         }
@@ -49,7 +51,9 @@ impl Races {
             && self.deal.take().is_none()
             && self.confirm.take().is_none()
         {
-            if self.dealing {
+            if self.agents {
+                self.agents = false;
+            } else if self.dealing {
                 self.dealing = false;
             } else if self.audience || self.report {
                 self.audience = false;
@@ -77,6 +81,7 @@ impl Races {
             .exact_width((ctx.screen_rect().width() * 0.21).clamp(145., 250.))
             .show(ctx, |ui| {
                 ui.heading("Governments");
+                ui.label(format!("{} agents on home defense", g.home_agents(owner)));
                 ScrollArea::vertical().show(ui, |ui| {
                     for e in &contacts {
                         let pending = g.incoming_offers(owner).any(|o| o.from == e.id)
@@ -157,6 +162,12 @@ impl Races {
                             ui.colored_label(AMBER, &self.reply);
                             ui.separator();
                         }
+                        for incident in g.pending_frames(owner).filter(|i|i.victim==b) {
+                            ui.heading("Intelligence decision");ui.label(&incident.outcome);
+                            for (frame,label) in [(true,format!("Implicate {}",g.empires()[&incident.candidate].name)),(false,"Leave evidence intact".into())]{
+                                if ui.button(label).clicked(){action=Some(Action::Order(PlayerCommand::ResolveFrame{incident:incident.id,frame}));}
+                            }ui.separator();
+                        }
                         let offer = g
                             .incoming_offers(owner)
                             .find(|o| o.from == b)
@@ -187,7 +198,19 @@ impl Races {
                             ui.separator();
                         }
                         let actions = g.political_actions(c, owner, b);
-                        if let Some(deal) = self.deal.clone() {
+                        if self.agents{
+                            ui.heading("Intelligence network");
+                            let net=g.network(owner,b);let home=g.home_agents(owner);let suspension=g.spy_suspension(owner,b);
+                            ui.label(format!("{home} home · {} assigned to {} · 1 BC per agent each turn",net.count,other.name));
+                            if suspension>0 {ui.label(format!("Spying suspended for {suspension} turns"));}
+                            ui.horizontal_wrapped(|ui|{
+                                if ui.add_enabled(home>0 && suspension==0,Button::new("Assign one")).clicked(){action=Some(Action::Order(PlayerCommand::AssignSpies{target:b,count:net.count+1,mission:net.mission}));}
+                                if ui.add_enabled(net.count>0,Button::new("Recall one")).clicked(){action=Some(Action::Order(PlayerCommand::AssignSpies{target:b,count:net.count-1,mission:net.mission}));}
+                            });
+                            ui.horizontal_wrapped(|ui|{for m in [SpyMission::Hide,SpyMission::Espionage,SpyMission::Sabotage]{if ui.add_enabled(net.count>0,Button::new(format!("{m:?}")).selected(net.mission==m)).clicked(){action=Some(Action::Order(PlayerCommand::AssignSpies{target:b,count:net.count,mission:m}));}}});
+                            ui.label("Train spies in colony construction. New agents begin on home defense.");
+                            if ui.button("Back to Races").clicked(){self.agents=false;}
+                        }else if let Some(deal) = self.deal.clone() {
                             ui.heading("Review terms");
                             ui.label(deal.describe(g, c, owner, b));
                             if ui.button("Deliver terms").clicked() {
@@ -312,6 +335,7 @@ impl Races {
                             if ui.button("Report").clicked() {
                                 self.report = true;
                             }
+                            if ui.button("Intelligence network").clicked(){self.agents=true;self.reply.clear();}
                             let admission = g.audience(owner, b);
                             if ui
                                 .add_enabled(admission.is_ok(), Button::new("Audience"))

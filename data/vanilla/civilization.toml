@@ -1,3 +1,4 @@
+spy_government_defense = [0, 0, 10, 15, -10, -10, 15, 15]
 # Starting colony and contextual research inputs, Steam DOS 1.40b23.
 building_order = ["star_fortress", "battlestation", "star_base", "hydroponic_farm", "marine_barracks", "biospheres", "automated_factory", "holo_simulator", "soil_enrichment", "astro_university", "pleasure_dome", "recyclotron", "robotic_factory", "spaceport", "armor_barracks", "deep_core_mine", "core_waste_dump", "pollution_processor", "research_lab", "cloning_center", "subterranean_farms", "food_replicators", "radiation_shield", "gravity_generator", "currency_exchange", "galactic_cybernet", "flux_shield", "missile_base", "fighter_garrison", "ground_batteries", "autolab", "atmosphere_renewer", "barrier_shield", "robo_miner_plant", "stock_exchange", "supercomputer", "weather_controller", "dimensional_portal", "warp_interdictor", "artemis_system_net", "stellar_converter", "space_academy"]
 building_limits = [3, 5, 9]

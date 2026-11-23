@@ -344,7 +344,7 @@ pub fn surface(
         }
     }
     if let Some(item) = colony.build_queue.first() {
-        if let Some(tex) = a.project(c, item) {
+        if let Some(tex) = a.project(c, item, g.empires()[&colony.owner].race(c).original_index) {
             fitted(ui, tex, p.area(538., 32., 78., 42.));
         }
         let name = item.label(c);
