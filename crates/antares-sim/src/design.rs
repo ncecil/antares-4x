@@ -4,7 +4,15 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 #[derive(Debug, Deserialize)]
+pub struct StrengthRules {
+    pub drive_speed: Vec<i32>,
+    pub crew_attack: [i32; 5],
+    pub damage_modifiers: [i32; 11],
+    pub crew_thresholds: [u32; 4],
+}
+#[derive(Debug, Deserialize)]
 pub struct Equipment {
+    pub strength: StrengthRules,
     pub templates: Vec<StartingTemplate>,
     pub classes: Vec<CombatHull>,
     pub weapons: Vec<Weapon>,
@@ -766,7 +774,22 @@ impl GameState {
                     let price = fit
                         .as_ref()
                         .map_or_else(|| e.ship_price(c, hull.cost), |f| f.original_price);
-                    (key.clone(), hull.name.clone(), price, fit.map(Box::new))
+                    let mut physical_hull = key.clone();
+                    let mut name = hull.name.clone();
+                    if let Some(f) = &fit {
+                        name.clone_from(&f.fit.name);
+                        let original = c
+                            .equipment
+                            .templates
+                            .iter()
+                            .find(|t| t.id == *key)
+                            .map_or(key.as_str(), |t| t.hull.as_str());
+                        if f.fit.hull != original {
+                            self.check_product(c, col, &BuildItem::Ship(f.fit.hull.clone()))?;
+                            physical_hull.clone_from(&f.fit.hull);
+                        }
+                    }
+                    (physical_hull, name, price, fit.map(Box::new))
                 }
                 BuildItem::Reserved(r) => {
                     if !ids.insert(r.ship)
@@ -836,6 +859,10 @@ impl GameState {
         self.ships.insert(
             r.ship,
             Ship {
+                ai_mission: 0,
+                captain_attack: r.veteran.as_ref().map_or(0, |s| s.captain_attack),
+                structure_damage: 0,
+                armor_damage: 0,
                 builder: Some(r.owner),
                 crew_experience: r.veteran.as_ref().map_or(0, |s| s.crew_experience),
                 id: r.ship,

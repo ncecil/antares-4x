@@ -314,6 +314,14 @@ impl Colony {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ship {
     #[serde(default)]
+    pub ai_mission: u8,
+    #[serde(default)]
+    pub captain_attack: i32,
+    #[serde(default)]
+    pub structure_damage: u32,
+    #[serde(default)]
+    pub armor_damage: u32,
+    #[serde(default)]
     pub builder: Option<EmpireId>,
     #[serde(default)]
     pub crew_experience: u32,
@@ -354,6 +362,10 @@ pub enum ShipRules {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Empire {
+    #[serde(default)]
+    pub visible_empires: BTreeSet<EmpireId>,
+    #[serde(default)]
+    pub eliminated: bool,
     #[serde(default)]
     pub library: BTreeMap<DesignId, LibraryEntry>,
     #[serde(default)]

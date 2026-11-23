@@ -1666,11 +1666,16 @@ fn tax_sale_command_charges_and_compulsory_ship_selection() {
     assert!(events.iter().any(|e| matches!(
         e,
         TurnEvent::ColonyReport {
-            report: ColonyReport::Disposal { refund: 10, .. },
+            report: ColonyReport::Disposal {
+                refund: 18,
+                ship: Some(ShipId(10)),
+                ..
+            },
             ..
         }
     )));
-    assert!(!g.ships.contains_key(&ShipId(1)));
+    assert!(!g.ships.contains_key(&ShipId(10)));
+    assert!(g.ships.contains_key(&ShipId(1)));
     assert!(g.ships.contains_key(&ShipId(0)));
     assert!(g.empires[&owner].treasury >= 0);
 }
@@ -2326,7 +2331,50 @@ fn advanced_campaign_earns_hyper_level_and_mutation() {
     let mut g =
         GameState::new_campaign(c, setup, Civilization::Advanced, ShipRules::Tactical).unwrap();
     let owner = g.player_empire;
+    let mut previous_fit = None;
     for key in ["evolutionary_mutation", "hyper_biology"] {
+        if key == "hyper_biology" {
+            let e = &g.empires[&owner];
+            let mut fit = Blueprint::empty("frigate", "Survey reserve");
+            fit.shield = Some("none".into());
+            fit.computer = Some("none".into());
+            let weapon = c
+                .equipment
+                .weapons
+                .iter()
+                .find(|w| w.id == "bio_terminator")
+                .unwrap();
+            fit.banks.push(WeaponBank::standard(weapon, 1));
+            let old = e.fit_quote(c, &fit).unwrap();
+            run(
+                &mut g,
+                PlayerCommand::PublishDesign {
+                    colony: ColonyId(0),
+                    previous: None,
+                    fit: fit.clone(),
+                    quoted: Box::new(old.clone()),
+                },
+            );
+            let id = *g.empires[&owner].library.keys().next_back().unwrap();
+            let offer = g.empires[&owner].design_offer(c, id).unwrap();
+            run(
+                &mut g,
+                PlayerCommand::SetBuildQueue {
+                    colony_id: ColonyId(0),
+                    queue: vec![BuildItem::Design(offer)],
+                },
+            );
+            let BuildItem::Reserved(r) = &g.colonies[&ColonyId(0)].build_queue[0] else {
+                panic!("missing reservation")
+            };
+            let ship = r.ship;
+            while !g.ships.contains_key(&ship) {
+                run(&mut g, PlayerCommand::EndTurn);
+                assert!(g.turn < 5999);
+            }
+            g = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+            previous_fit = Some((id, ship, old));
+        }
         let mut fields = vec![c.research_field(key).unwrap()];
         while let Some(prev) = fields.last().unwrap().previous.as_ref() {
             fields.push(&c.fields[prev]);
@@ -2379,6 +2427,24 @@ fn advanced_campaign_earns_hyper_level_and_mutation() {
             );
         }
     }
+    let (id, ship, old) = previous_fit.unwrap();
+    let updated = g.empires[&owner]
+        .fit_quote(c, &g.empires[&owner].library[&id].current.fit)
+        .unwrap();
+    // An 8 PP, 7-space bank moves from stage one (6 PP, 6 space)
+    // to stage two (4 PP, 5 space). Other components in this fit are fixed.
+    assert_eq!((old.price - updated.price, old.used - updated.used), (2, 1));
+    assert_eq!(g.ships[&ship].fitted.as_ref().unwrap().quote, old);
+    eprintln!(
+        "Hyper Biology turn {}: published quote {}→{} PP, {}→{} free; ship #{} retained {} PP.",
+        g.turn,
+        old.price,
+        updated.price,
+        old.free_space(),
+        updated.free_space(),
+        ship.0,
+        old.price
+    );
     assert_eq!(g.empires[&owner].hyper_levels["hyper_biology"], 1);
     assert_eq!(
         g.empires[&owner].research_cost(c, &c.techs["hyper_biology"]),
@@ -2934,4 +3000,341 @@ fn strategic_veteran_refits_to_the_regenerated_standard_for_the_hull_floor() {
             .iter()
             .any(|b| b.weapon == "phasor")
     );
+}
+
+#[test]
+fn opponent_fallback_prefers_contacts_then_surviving_humans() {
+    let mut g = GameState::new_game(pack(), config("medium", 4, 4)).unwrap();
+    let owner = g.player_empire;
+    g.empires.get_mut(&owner).unwrap().visible_empires.clear();
+    let ids = |g: &GameState| {
+        g.valuation_opponents(owner)
+            .iter()
+            .map(|e| e.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&g), [EmpireId(1), EmpireId(2), EmpireId(3)]);
+    g.empires.get_mut(&EmpireId(2)).unwrap().is_human = true;
+    assert_eq!(ids(&g), [EmpireId(2)]);
+    g.empires
+        .get_mut(&owner)
+        .unwrap()
+        .visible_empires
+        .insert(EmpireId(3));
+    assert_eq!(ids(&g), [EmpireId(3)]);
+    g.empires.get_mut(&owner).unwrap().visible_empires.clear();
+    for e in g.empires.values_mut().filter(|e| e.id != owner) {
+        e.eliminated = true;
+    }
+    assert!(ids(&g).is_empty());
+    assert!(g.ship_worths(pack(), owner).values().all(|v| *v == 0));
+}
+
+#[test]
+fn refitting_reverses_the_sale_and_retains_the_pre_retirement_payment() {
+    let c = pack();
+    let mut g = GameState::new_game(c, config("small", 2, 42)).unwrap();
+    let owner = g.player_empire;
+    let yard = ColonyId(0);
+    let fleet = FleetId(0);
+    let missile = c
+        .equipment
+        .weapons
+        .iter()
+        .find(|w| w.id == "nuclear_missile")
+        .unwrap();
+    // Leave other units committed. Two extra command points put this empire
+    // above the early ship-disposal threshold without removing its star base.
+    for _ in 0..2 {
+        g.add_ship(fleet, &c.hulls["frigate"]).unwrap();
+    }
+    for s in g.ships.values_mut().filter(|s| s.owner == owner) {
+        s.ai_mission = 2;
+    }
+    let make = |g: &mut GameState, hull: &str, count: u16, name: &str| {
+        let mut fit = Blueprint::empty(hull, name);
+        if count > 0 {
+            fit.banks.push(WeaponBank::standard(missile, count));
+        }
+        let quote = g.empires[&owner].fit_quote(c, &fit).unwrap();
+        let id = g.add_ship(fleet, &c.hulls[hull]).unwrap();
+        let s = g.ships.get_mut(&id).unwrap();
+        s.name = name.into();
+        s.recorded_price = quote.price;
+        s.fitted = Some(FittedShip {
+            origin: None,
+            fit,
+            original_price: quote.price,
+            quote,
+        });
+        id
+    };
+    let cheap = make(&mut g, "frigate", 2, "Picket");
+    let dear = make(&mut g, "battleship", 0, "Bulwark");
+    let mut upgraded = g.clone();
+    let mut fit = Blueprint::empty("battleship", "Missile battery");
+    fit.banks = vec![WeaponBank::standard(missile, 8)];
+    let quoted = upgraded.empires[&owner].fit_quote(c, &fit).unwrap();
+    run(
+        &mut upgraded,
+        PlayerCommand::PublishDesign {
+            colony: yard,
+            previous: None,
+            fit,
+            quoted: Box::new(quoted),
+        },
+    );
+    let design = *upgraded.empires[&owner].library.keys().next_back().unwrap();
+    let q = upgraded.refit_offer(c, owner, yard, dear, design).unwrap();
+    upgraded.empires.get_mut(&owner).unwrap().treasury = 5000;
+    run(
+        &mut upgraded,
+        PlayerCommand::BeginRefit { quote: Box::new(q) },
+    );
+    let (head, price) = upgraded.buy_quote(c, yard).unwrap();
+    run(
+        &mut upgraded,
+        PlayerCommand::Buy {
+            colony_id: yard,
+            head,
+            price,
+        },
+    );
+    run(&mut upgraded, PlayerCommand::EndTurn);
+    for (mut branch, expected, score, command_released) in
+        [(g, dear, 0, 4), (upgraded, cheap, 12, 1)]
+    {
+        // Two short magazines: 2 × 8 × 3/4 = 12, scaled by 17% hull hits = 2.
+        // Eight magazines on the new battleship yield 48 × 100% / 4 = 12.
+        let worth = branch.ship_worths(c, owner);
+        assert_eq!((worth[&cheap], worth[&dear]), (2, score));
+        assert!(branch.ships[&cheap].recorded_price < branch.ships[&dear].recorded_price);
+        let before = branch.empire_summary(c, owner).unwrap();
+        assert!(before.net_income < 0 && before.command_used > before.command_capacity * 4 / 3);
+        let cash = -before.net_income - 1;
+        let refund = branch.ships[&expected].recorded_price / 4;
+        branch.empires.get_mut(&owner).unwrap().treasury = cash;
+        let mut replay = GameState::load_from_json(&branch.save_to_json().unwrap()).unwrap();
+        let events = run(&mut branch, PlayerCommand::EndTurn);
+        let losses: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                TurnEvent::ColonyReport {
+                    owner: e,
+                    report: ColonyReport::Disposal { ship, refund, .. },
+                    ..
+                } if *e == owner => Some((*ship, *refund)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(losses, [(Some(expected), refund)]);
+        assert_eq!(events, run(&mut replay, PlayerCommand::EndTurn));
+        assert_eq!(replay, branch);
+        assert_eq!(
+            branch.empires[&owner].treasury,
+            cash + refund + before.net_income
+        );
+        let after = branch.empire_summary(c, owner).unwrap();
+        assert_eq!(after.command_used, before.command_used - command_released);
+        assert_eq!(
+            after.command_cost,
+            (before.command_used - command_released - before.command_capacity).max(0) * 10
+        );
+        assert_eq!(
+            run(&mut branch, PlayerCommand::EndTurn),
+            run(&mut replay, PlayerCommand::EndTurn)
+        );
+        assert_eq!(replay, branch);
+    }
+}
+
+#[test]
+fn published_m2_positions_replay_their_next_orders_when_present() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../saves/m2");
+    for name in ["frontier", "developed"] {
+        let path = root.join(format!("{name}.json"));
+        if !path.exists() {
+            continue;
+        }
+        let source = fs::read_to_string(path).unwrap();
+        let mut g = GameState::load_campaign_json(&source, Some(pack())).unwrap();
+        let mut replay = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+        let colony = g
+            .colonies
+            .values()
+            .find(|c| c.owner == g.player_empire)
+            .unwrap()
+            .id;
+        for _ in 0..2 {
+            assert_eq!(
+                g.offers(pack(), &g.colonies[&colony]),
+                replay.offers(pack(), &replay.colonies[&colony])
+            );
+            assert_eq!(
+                run(&mut g, PlayerCommand::EndTurn),
+                run(&mut replay, PlayerCommand::EndTurn)
+            );
+            assert_eq!(g, replay);
+        }
+        eprintln!(
+            "Continued {name} to turn {}, including RNG, offers and events.",
+            g.turn
+        );
+    }
+}
+
+#[test]
+fn strategic_empire_earns_and_commissions_a_better_standard() {
+    let c = pack();
+    let mut g = GameState::new_campaign(
+        c,
+        config("small", 1, 7),
+        Civilization::Average,
+        ShipRules::Strategic,
+    )
+    .unwrap();
+    let owner = g.player_empire;
+    let old = g.empires[&owner]
+        .stock_design("frigate")
+        .unwrap()
+        .current
+        .clone();
+    run(
+        &mut g,
+        PlayerCommand::SelectResearch {
+            tech_id: "fusion_beam".into(),
+        },
+    );
+    while !g.empires[&owner].known_techs.contains("fusion_beam") {
+        run(&mut g, PlayerCommand::EndTurn);
+        assert!(g.turn < 500);
+    }
+    let e = &g.empires[&owner];
+    let design = e.design_offer(c, old.id).unwrap();
+    assert!(design.revision > old.revision);
+    let saved = g.save_to_json().unwrap();
+    let mut reloaded = GameState::load_from_json(&saved).unwrap();
+    let build = PlayerCommand::SetBuildQueue {
+        colony_id: ColonyId(0),
+        queue: vec![BuildItem::Design(design)],
+    };
+    run(&mut g, build.clone());
+    run(&mut reloaded, build);
+    let BuildItem::Reserved(r) = &g.colonies[&ColonyId(0)].build_queue[0] else {
+        panic!("standard not reserved")
+    };
+    let ship = r.ship;
+    while !g.ships.contains_key(&ship) {
+        assert_eq!(
+            run(&mut g, PlayerCommand::EndTurn),
+            run(&mut reloaded, PlayerCommand::EndTurn)
+        );
+        assert!(g.turn < 600);
+    }
+    assert_eq!(g, reloaded);
+    assert!(
+        g.ships[&ship]
+            .fitted
+            .as_ref()
+            .unwrap()
+            .fit
+            .banks
+            .iter()
+            .any(|w| w.weapon == "fusion_beam")
+    );
+    eprintln!(
+        "Strategic seed 7: commissioned Fusion Beam frigate #{} on turn {}.",
+        ship.0, g.turn
+    );
+}
+
+#[test]
+fn small_yards_late_hulls_and_unlimited_fuel_keep_separate_requirements() {
+    let (mut g, _, yard, _) = two_colony_freight();
+    let c = pack();
+    let owner = g.player_empire;
+    g.colonies.get_mut(&yard).unwrap().buildings.clear();
+    let available = |g: &GameState, key: &str| {
+        g.check_product(c, &g.colonies[&yard], &BuildItem::Ship(key.into()))
+    };
+    assert!(available(&g, "frigate").is_ok());
+    assert!(available(&g, "cruiser").is_err());
+    assert!(available(&g, "transport").is_err());
+    g.colonies
+        .get_mut(&yard)
+        .unwrap()
+        .buildings
+        .insert("star_base".into());
+    assert!(available(&g, "cruiser").is_ok());
+    for hull in ["titan", "doom_star"] {
+        let tech = c.hulls[hull].requires_tech.clone().unwrap();
+        assert_eq!(
+            available(&g, hull),
+            Err(CommandError::MissingTech(tech.clone()))
+        );
+        g.empires.get_mut(&owner).unwrap().known_techs.insert(tech);
+        assert!(available(&g, hull).is_ok());
+    }
+    g.empires
+        .get_mut(&owner)
+        .unwrap()
+        .known_techs
+        .insert("thorium_fuel_cells".into());
+    let id = g.ships.values().find(|s| s.hull_id == "scout").unwrap().id;
+    assert!(g.ship_movement(c, id).unwrap().1.is_infinite());
+    let e = &g.empires[&owner];
+    assert_eq!(
+        e.fit_quote(c, &e.stock_design("frigate").unwrap().current.fit)
+            .unwrap()
+            .range,
+        FuelRange::Unlimited
+    );
+}
+
+#[test]
+fn liquidation_group_order_distinguishes_away_idle_and_home_committed_ships() {
+    let c = pack();
+    let mut g = GameState::new_game(c, config("small", 2, 42)).unwrap();
+    let e = g.player_empire;
+    let home = g.colonies[&ColonyId(0)].star_id;
+    let away = *g.stars.keys().find(|s| **s != home).unwrap();
+    for _ in 0..6 {
+        g.add_ship(FleetId(0), &c.hulls["frigate"]).unwrap();
+    }
+    for s in g.ships.values_mut().filter(|s| s.owner == e) {
+        s.ai_mission = 2;
+    }
+    let fleet = g.orbiting_fleet(e, away).unwrap();
+    let idle = g.add_ship(fleet, &c.hulls["frigate"]).unwrap();
+    let account = g.empire_summary(c, e).unwrap();
+    assert!(account.command_used > account.command_capacity * 4 / 3);
+    g.empires.get_mut(&e).unwrap().treasury = -account.net_income - 1;
+    let events = run(&mut g, PlayerCommand::EndTurn);
+    let first = events
+        .iter()
+        .find_map(|event| match event {
+            TurnEvent::ColonyReport {
+                owner,
+                report: ColonyReport::Disposal { ship, refund, .. },
+                ..
+            } if *owner == e => Some((*ship, *refund)),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(first, (Some(idle), 0));
+    let mut modest = game();
+    let owner = modest.player_empire;
+    let bill = modest.empire_summary(c, owner).unwrap();
+    assert!(bill.command_used <= bill.command_capacity * 4 / 3);
+    modest.empires.get_mut(&owner).unwrap().treasury = -bill.net_income - 1;
+    let old_ships = modest.ships.clone();
+    let events = run(&mut modest, PlayerCommand::EndTurn);
+    assert!(events.iter().any(|ev| matches!(
+        ev,
+        TurnEvent::ColonyReport {
+            report: ColonyReport::Disposal { ship: None, .. },
+            ..
+        }
+    )));
+    assert_eq!(modest.ships, old_ships);
 }

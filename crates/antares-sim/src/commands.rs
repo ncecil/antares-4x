@@ -177,7 +177,10 @@ pub enum TurnEvent {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ColonyReport {
-    Shortage { food: i32, industry: i32 },
+    Shortage {
+        food: i32,
+        industry: i32,
+    },
     Loss(ResidentId),
     Birth(ResidentId),
     Arrival(ResidentId),
@@ -185,7 +188,12 @@ pub enum ColonyReport {
     Freight(u32),
     HousingEnded,
     Construction(String),
-    Disposal { asset: String, refund: i32 },
+    Disposal {
+        asset: String,
+        refund: i32,
+        #[serde(default)]
+        ship: Option<ShipId>,
+    },
 }
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum CommandError {
@@ -726,6 +734,7 @@ impl GameState {
                 // A missing pack definition or exhausted ID late in resolution must roll back
                 // fleet arrivals and production completed earlier in this same turn.
                 let mut next = self.clone();
+                next.refresh_contacts(content);
                 next.advance_fleets(content, &mut events)?;
                 next.resolve_economy(content, &mut events)?;
                 let changed: BTreeSet<_> = events

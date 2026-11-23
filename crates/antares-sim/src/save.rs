@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, path::Path};
 use thiserror::Error;
 
-pub const SAVE_VERSION: u32 = 4;
+pub const SAVE_VERSION: u32 = 5;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveFile {
@@ -189,6 +189,14 @@ impl GameState {
             ));
         }
         for (owner, e) in &self.empires {
+            if e.visible_empires
+                .iter()
+                .any(|id| !self.empires.contains_key(id))
+            {
+                return Err(SaveError::InvalidState(
+                    "Unknown empire in visibility table".into(),
+                ));
+            }
             if e.library.iter().any(|(id, entry)| {
                 entry.current.owner != *owner
                     || entry.current.id != *id

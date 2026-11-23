@@ -1,5 +1,11 @@
 # Numeric fitting rules from the installed English tables. Prices are production points.
 
+[strength]
+drive_speed = [0, 6, 8, 10, 12, 14, 16]
+crew_attack = [0, 15, 30, 50, 75]
+damage_modifiers = [100, -50, 25, 50, 100, 100, 25, 25, 25, 300, 50]
+crew_thresholds = [50, 150, 500, 1000]
+
 [[classes]]
 id = "frigate"
 price = 20

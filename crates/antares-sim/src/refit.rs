@@ -74,7 +74,7 @@ impl GameState {
         })
     }
 
-    fn take_ship(&mut self, id: ShipId) -> Ship {
+    pub(crate) fn take_ship(&mut self, id: ShipId) -> Ship {
         let fleet = self.fleet_of(id).unwrap().id;
         let f = self.fleets.get_mut(&fleet).unwrap();
         f.ships.retain(|s| *s != id);

@@ -1,6 +1,23 @@
 use crate::economy::amount;
 use crate::*;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Vessel {
+    Combat,
+    Colony,
+    Transport,
+    Outpost,
+}
+#[derive(Clone, Copy)]
+enum Disposal {
+    Ship {
+        home: bool,
+        idle: bool,
+        kind: Vessel,
+    },
+    Building(u8),
+}
+use std::collections::BTreeMap;
 impl GameState {
     pub(crate) fn colony_income(
         &self,
@@ -95,45 +112,55 @@ impl GameState {
         Ok((amount(capacity)?, amount(used)?))
     }
 
-    fn scrap_ship(
-        &mut self,
-        c: &ContentRegistry,
+    fn liquidation_candidate(
+        &self,
         owner: EmpireId,
+        worth: &BTreeMap<ShipId, i32>,
         home_only: bool,
-        colony_ship: bool,
-    ) -> Result<Option<(String, i32)>, CommandError> {
+        idle_only: bool,
+        kind: Vessel,
+    ) -> Option<(ShipId, i32)> {
         let mut best = None;
-        for f in self.fleets.values().filter(|f| f.owner == owner) {
-            let home = matches!(f.location,FleetLocation::Orbiting(star) if self.colonies.values().any(|col|col.owner==owner && col.star_id==star));
+        let mut least = i32::from(i16::MAX);
+        for ship in self.ships.values().rev().filter(|s| s.owner == owner) {
+            let ty = match ship.hull_id.as_str() {
+                "colony_ship" => Vessel::Colony,
+                "transport" => Vessel::Transport,
+                "outpost_ship" => Vessel::Outpost,
+                _ => Vessel::Combat,
+            };
+            if ty != kind
+                || idle_only
+                    && (!matches!(ship.ai_mission, 0 | 3 | 7)
+                        || self.missions.contains_key(&ship.id))
+            {
+                continue;
+            }
+            let fleet = self.fleet_of(ship.id)?;
+            let at = match fleet.location {
+                FleetLocation::Orbiting(star) => Some(star),
+                FleetLocation::InTransit { origin, .. }
+                    if fleet.position == self.stars[&origin].position =>
+                {
+                    Some(origin)
+                }
+                _ => None,
+            };
+            let home = at.is_some_and(|star| {
+                self.colonies
+                    .values()
+                    .any(|c| c.owner == owner && c.star_id == star)
+            });
             if home_only && !home {
                 continue;
             }
-            for id in &f.ships {
-                let ship = &self.ships[id];
-                let hull = c
-                    .hulls
-                    .get(&ship.hull_id)
-                    .ok_or_else(|| missing("hull", &ship.hull_id))?;
-                if hull.can_colonize != colony_ship {
-                    continue;
-                }
-                let candidate = (hull.cost, std::cmp::Reverse(*id), f.id, home);
-                if best.is_none_or(|b| candidate < b) {
-                    best = Some(candidate);
-                }
+            let score = i32::from(worth[&ship.id] as i16);
+            if score < least {
+                least = score;
+                best = Some((ship.id, if home { ship.recorded_price / 4 } else { 0 }));
             }
         }
-        let Some((cost, std::cmp::Reverse(id), fleet, home)) = best else {
-            return Ok(None);
-        };
-        self.missions.remove(&id);
-        let ship = self.ships.remove(&id).unwrap();
-        let f = self.fleets.get_mut(&fleet).unwrap();
-        f.ships.retain(|s| *s != id);
-        if f.ships.is_empty() {
-            self.fleets.remove(&fleet);
-        }
-        Ok(Some((ship.name, if home { cost / 4 } else { 0 })))
+        best
     }
 
     fn scrap_building(
@@ -202,40 +229,94 @@ impl GameState {
         c: &ContentRegistry,
         owner: EmpireId,
         events: &mut Vec<TurnEvent>,
-    ) -> Result<(), CommandError> {
+    ) -> Result<i32, CommandError> {
+        let account = self.empire_summary(c, owner)?;
+        let mut payment = account.net_income;
         let Some(home) = self
             .colonies
             .values()
-            .find(|col| col.owner == owner && !col.outpost)
-            .map(|col| col.id)
+            .find(|w| w.owner == owner && !w.outpost)
+            .map(|w| w.id)
         else {
-            return Ok(());
+            return Ok(payment);
         };
-        let s = self.empire_summary(c, owner)?;
-        if i64::from(s.treasury) + i64::from(s.net_income) >= 0 {
-            return Ok(());
+        if i64::from(account.treasury) + i64::from(payment) >= 0 {
+            return Ok(payment);
         }
-        let mut phases = vec![];
-        if s.command_used > s.command_capacity * 4 / 3 {
-            phases.extend([0, 1]);
+        let worth = self.ship_worths(c, owner);
+        let ships = |home, idle, kind| Disposal::Ship { home, idle, kind };
+        use Vessel::*;
+        let early = [
+            ships(true, true, Outpost),
+            ships(true, false, Outpost),
+            ships(true, true, Transport),
+            ships(true, true, Combat),
+            ships(false, true, Outpost),
+            ships(false, false, Outpost),
+            ships(false, true, Transport),
+            ships(false, true, Combat),
+        ];
+        let mut groups = Vec::new();
+        if account.command_used > account.command_capacity * 4 / 3 {
+            groups.extend(early);
         }
-        phases.extend([2, 0, 1, 3, 4, 5, 6]);
-        for stage in phases {
-            loop {
-                let s = self.empire_summary(c, owner)?;
-                if i64::from(s.treasury) + i64::from(s.net_income) >= 0 {
-                    return Ok(());
-                }
-                let loss = match stage {
-                    2 | 3 | 6 => {
-                        self.scrap_building(c, owner, if stage == 6 { 3 } else { stage - 1 })
+        groups.push(Disposal::Building(1));
+        groups.extend(early);
+        groups.extend([
+            Disposal::Building(2),
+            ships(true, false, Transport),
+            ships(false, false, Transport),
+            ships(true, true, Colony),
+            ships(false, true, Colony),
+            ships(true, false, Colony),
+            ships(false, false, Colony),
+            ships(true, false, Combat),
+            ships(false, false, Combat),
+            Disposal::Building(3),
+        ]);
+        for group in groups {
+            while i64::from(self.empires[&owner].treasury) + i64::from(payment) < 0 {
+                let (colony, asset, refund, ship) = match group {
+                    Disposal::Building(phase) => {
+                        let Some((col, asset, refund)) = self.scrap_building(c, owner, phase)
+                        else {
+                            break;
+                        };
+                        payment = self.empire_summary(c, owner)?.net_income;
+                        (col, asset, refund, None)
                     }
-                    _ => self
-                        .scrap_ship(c, owner, matches!(stage, 0 | 4), stage >= 4)?
-                        .map(|(s, r)| (home, s, r)),
-                };
-                let Some((colony, asset, refund)) = loss else {
-                    break;
+                    Disposal::Ship {
+                        home: home_only,
+                        idle,
+                        kind,
+                    } => {
+                        let Some((id, refund)) =
+                            self.liquidation_candidate(owner, &worth, home_only, idle, kind)
+                        else {
+                            break;
+                        };
+                        // The original retains the income calculation made before this hull is retired.
+                        payment = self.empire_summary(c, owner)?.net_income;
+                        let site = self
+                            .fleet_of(id)
+                            .and_then(|f| match f.location {
+                                FleetLocation::Orbiting(at) => Some(at),
+                                FleetLocation::InTransit { origin, .. }
+                                    if self.stars[&origin].position == f.position =>
+                                {
+                                    Some(origin)
+                                }
+                                _ => None,
+                            })
+                            .and_then(|at| {
+                                self.colonies
+                                    .values()
+                                    .find(|w| w.owner == owner && w.star_id == at)
+                            })
+                            .map_or(home, |w| w.id);
+                        let ship = self.take_ship(id);
+                        (site, ship.name, refund, Some(id))
+                    }
                 };
                 let e = self.empires.get_mut(&owner).unwrap();
                 e.treasury =
@@ -244,10 +325,14 @@ impl GameState {
                     turn: self.turn,
                     owner,
                     colony,
-                    report: ColonyReport::Disposal { asset, refund },
+                    report: ColonyReport::Disposal {
+                        asset,
+                        refund,
+                        ship,
+                    },
                 });
             }
         }
-        Ok(())
+        Ok(payment)
     }
 }

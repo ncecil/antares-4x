@@ -436,6 +436,9 @@ fn modernization(c: &ContentRegistry, out: &Path) -> Result<()> {
     let paid = g.empires()[&owner].treasury;
     replay_turn(&mut g, c)?;
     let finished = g.turn();
+    if let Ok(dir) = env::var("ANTARES_QA_SAVES") {
+        g.save_to_file(Path::new(&dir).join("second-yard.json"))?;
+    }
     assert_eq!(g.ships()[&focus].name, veteran.name);
     assert_eq!(g.ships()[&focus].recorded_price, replacement.price);
     until(&mut g, c, |g| g.ships().contains_key(&new))?;
@@ -464,6 +467,85 @@ fn modernization(c: &ContentRegistry, out: &Path) -> Result<()> {
     );
     Ok(())
 }
+fn spending(c: &ContentRegistry, out: &Path) -> Result<()> {
+    let mut g = GameState::load_from_file(out.join("modernization.json"))?;
+    let owner = g.player_empire();
+    let yards: Vec<_> = g
+        .colonies()
+        .values()
+        .filter(|w| w.owner == owner)
+        .map(|w| w.id)
+        .collect();
+    let offer = g.empires()[&owner]
+        .library
+        .values()
+        .find(|d| d.current.fit.name == "Vanguard")
+        .ok_or("Missing frontier design")?
+        .current
+        .id;
+    let start = g.turn();
+    for id in &yards {
+        let build = g.empires()[&owner].design_offer(c, offer)?;
+        queue(&mut g, c, *id, vec![BuildItem::Design(build); 4])?;
+    }
+    for _ in 0..150 {
+        for id in &yards {
+            if let Ok((head, price)) = g.buy_quote(c, *id)
+                && g.empires()[&owner].treasury >= price
+                && matches!(head, BuildItem::Reserved(_))
+            {
+                order(
+                    &mut g,
+                    c,
+                    PlayerCommand::Buy {
+                        colony_id: *id,
+                        head,
+                        price,
+                    },
+                )?;
+            }
+        }
+        let mut replay = GameState::load_from_json(&g.save_to_json()?)?;
+        let account = g.empire_summary(c, owner)?;
+        let before = g.turn();
+        let events = order(&mut g, c, PlayerCommand::EndTurn)?;
+        let sales: Vec<_> = events
+            .iter()
+            .filter_map(|ev| match ev {
+                TurnEvent::ColonyReport {
+                    owner: e,
+                    report:
+                        ColonyReport::Disposal {
+                            ship: Some(id),
+                            asset,
+                            refund,
+                        },
+                    ..
+                } if *e == owner => Some((id, asset, refund)),
+                _ => None,
+            })
+            .collect();
+        if !sales.is_empty() {
+            assert!(account.command_used > account.command_capacity);
+            if let Ok(dir) = env::var("ANTARES_QA_SAVES") {
+                replay.save_to_file(Path::new(&dir).join("insolvency.json"))?;
+            }
+            assert_eq!(events, order(&mut replay, c, PlayerCommand::EndTurn)?);
+            assert_eq!(g, replay);
+            replay_turn(&mut g, c)?;
+            println!(
+                "Advanced spending branch from turn {start}: turn {before}, {} BC, projected income {}, command {}/{}, forced sales {:?}; reloaded payment reproduced.",
+                account.treasury,
+                account.net_income,
+                account.command_used,
+                account.command_capacity,
+                sales
+            );
+            return Ok(());
+        }
+    }
+    Err("Spending branch never forced a ship sale".into())
+}
 fn main() -> Result<()> {
     let c =
         ContentRegistry::load(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"))?;
@@ -474,5 +556,6 @@ fn main() -> Result<()> {
         .transpose()?
         .unwrap_or(1);
     frontier(&c, Path::new(&dir), seed)?;
-    modernization(&c, Path::new(&dir))
+    modernization(&c, Path::new(&dir))?;
+    spending(&c, Path::new(&dir))
 }

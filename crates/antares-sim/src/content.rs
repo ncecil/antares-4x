@@ -419,7 +419,8 @@ impl ContentRegistry {
                     .iter()
                     .all(|id| eq.specials.iter().any(|s| s.id == *id))
         });
-        if width == 0
+        if eq.strength.drive_speed.len() != eq.drives.len()
+            || width == 0
             || !valid_templates
             || eq
                 .classes

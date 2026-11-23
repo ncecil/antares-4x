@@ -21,9 +21,10 @@ pub struct FleetOps {
 }
 
 impl FleetOps {
-    pub fn at(yard: ColonyId) -> Self {
+    pub fn at(yard: ColonyId, remove: Option<ShipId>) -> Self {
         Self {
             yard: Some(yard),
+            confirm: remove.map(|ship| PlayerCommand::RemoveRefit { colony: yard, ship }),
             ..Default::default()
         }
     }

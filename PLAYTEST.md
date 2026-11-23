@@ -8,7 +8,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | --- | --- | --- |
 | **M1 — Playable Widescreen Core Loop** | Ready for Playtest | Scout from the galaxy console, inspect fleets and orbits, manage a colony on its surface, queue construction and follow turn reports. |
 | **M2 — Full Colony Economy & Population** | Ready for human playtest | Feed a frontier, transport a resident, fund construction, develop a planet and manage an empire from the Colonies screen. |
-| **M3 — Tech Tree, Ship Designer & Refit** | Planned | Full 8-field tech tree, ship designer, custom loadouts, upgrades & refits. |
+| **M3 — Tech Tree, Ship Designer & Refit** | Ready for human playtest | Earn research, fit and refit individual ships, deploy an outpost, and manage fleet upkeep. |
 | **M4 — Tactical Space Combat & Invasion** | Planned | Widescreen tactical grid, weapons/shields/specials, bombardment, ground invasion, auto-resolve. |
 | **M5 — AI Opponents & Empire Management** | Planned | Strategic AI opponents + Colonies/Planets/Fleets/Info/Turn Summary screens. |
 | **M6 — Diplomacy, Espionage & Leaders** | Planned | Audience screen, treaties, deals, spying/sabotage, ship & colony leaders. |
@@ -31,6 +31,41 @@ cargo run -p antares-app -- --save saves/quicksave.json
 ```
 
 **Save**, **Load**, and the title screen’s **Load Save** use `saves/quicksave.json` relative to the launch directory. Save your campaign before choosing **New Game**.
+
+## Milestone 3 playtest · about ten minutes
+
+Generate the two checkpoints from the repository root. The generator plays both campaigns through ordinary commands and checks the alternative outcomes. Regenerating resets the two M3 starting positions.
+
+```bash
+cargo run -p antares-sim --example m3_playtest -- saves/m3 1
+```
+
+### Four minutes at Hadar II
+
+```bash
+cargo run -p antares-app -- --save saves/m3/frontier.json
+```
+
+Pre-Warp, Tactical, Human, Small, one empire, seed 1. The campaign earned its foundations, fitted Wayfarer 1 with extended tanks, surveyed Hadar and sent Outpost Ship 3 to its second orbit. The save opens on turn 67. Capella is near the middle of the map and Skat is near the lower right. **Save** records the current position in the game's quicksave slot. You can also relaunch the command above to revisit the checkpoint.
+
+1. Select the fleet marker beside **Capella**. Fleet 0 contains **Sentinel 2** (#1). Right-click **Skat**. The ship has 4 pc of range and the order is refused.
+2. Advance one turn and close the report if it appears. At **Establish outpost**, choose **Decline · retain vessel**. Outpost Ship 3 survives at Hadar. Try the same Skat order.
+3. Reload the checkpoint. Advance one turn and choose **Deploy**. Hadar II now supplies ships. The empire still has one populated colony. Select Capella's fleet marker and right-click Skat again. The panel shows **Skat · 4t** and the ship still has 4 pc range. Advance four turns. The turn-72 state has Sentinel at Skat and the report links to the arrival.
+
+### Six minutes at Xami 3
+
+```bash
+cargo run -p antares-app -- --save saves/m3/modernization.json
+```
+
+Advanced, Tactical, Human, Medium, two empires, seed 1. On turn 46 the treasury holds **1,935 BC**, with **31 of 29 command** in use. Xami 3 built Courier 17 and Vanguard 18. Vanguard is on duty at Rhombus. After earning Stealth Field the empire published Courier II. Both existing frigates still carry their original laser fit.
+
+1. Open **Fleets** and type **Courier** in **Find ship**. Click **Courier 17** (#16). The roster selects Xami 3 and Courier II. Compare its **24 PP** installed fit with the **34 PP** replacement. Refit costs **20 PP** and the estimate is **seven turns**. Search for **Vanguard** to inspect the unchanged sister (#17).
+2. Select Courier again and choose **Refit this ship…**. Cancel once and verify the ship is still available. Confirm the second time. The order replaces the first Trade Goods entry. The yard holds #16 and the empire uses 30 command.
+3. In the same window choose **Buy Refit Courier 17 … for 80 BC**. Cancel, then accept. The treasury falls to **1,855 BC** and Courier remains in the yard. Return to the map. Use **Save**, then **Load**, then advance one turn. Open the refit report. It takes you to **Courier 17, #16**, with its laser, Stealth Field and **8 space free**. Trade Goods follows at Xami. Industry alone returns the same ship on turn 53.
+4. To compare a new hull, relaunch the checkpoint. Open **Home colony** (Rhombus 1) → **Change**. Remove Trade Goods from the build list, select **Courier II** in Ships, choose **Add to build list**, then **OK**. Advance two turns. The launch report opens **Courier II 19 (#18)**. Rhombus sends it toward Xami under its saved relocation order. The veteran stays available and command usage rises to **32**.
+
+The same generator plays a separate spending branch. Funding frigates across the empire produced **55 of 29 command**, 30 BC and projected income of −225 BC on turn 48. The first sale retired Vanguard 64 (#63) for 6 BC. Twelve more 6 BC sales followed. Reloading reproduced the payment, selected ships and reports.
 
 ## Milestone 2 playtest · about 10 minutes
 

@@ -5,9 +5,11 @@ use eframe::egui::*;
 pub struct Construction {
     pub colony: ColonyId,
     pub show_fleet_ops: bool,
+    pub remove_refit: Option<ShipId>,
     pub designer: Option<super::designer::Designer>,
     auto_build: bool,
     repeat: bool,
+    original_queue: Vec<BuildItem>,
     queue: Vec<BuildItem>,
     selected: Option<BuildItem>,
     row: Option<usize>,
@@ -17,12 +19,19 @@ impl Construction {
         Self {
             colony: colony.id,
             show_fleet_ops: false,
+            remove_refit: None,
             designer: None,
             auto_build: colony.auto_build,
             repeat: colony.repeat,
             selected: colony.build_queue.first().cloned(),
+            original_queue: colony.build_queue.clone(),
             queue: colony.build_queue.clone(),
             row: (!colony.build_queue.is_empty()).then_some(0),
+        }
+    }
+    pub fn refresh_after_fleet_order(&mut self, colony: &Colony) {
+        if self.original_queue != colony.build_queue {
+            *self = Self::new(colony);
         }
     }
     pub fn show(
@@ -89,15 +98,6 @@ impl Construction {
                     }
                 });
             });
-        }
-        if ui
-            .put(
-                p.area(481., 384., 145., 22.),
-                Button::new("Refit / fleet operations"),
-            )
-            .clicked()
-        {
-            self.show_fleet_ops = true;
         }
         let design = match &self.selected {
             Some(BuildItem::Design(o)) => Some(o.id),
@@ -268,8 +268,15 @@ impl Construction {
                     )
                     .clicked()
             {
-                self.queue.remove(i);
-                self.row = None;
+                if let BuildItem::Reserved(r) = &self.queue[i]
+                    && r.veteran.is_some()
+                {
+                    self.remove_refit = Some(r.ship);
+                    self.show_fleet_ops = true;
+                } else {
+                    self.queue.remove(i);
+                    self.row = None;
+                }
             }
         } else {
             p.text(
@@ -322,6 +329,15 @@ impl Construction {
             p.area(490., 381., 130., 26.),
             Checkbox::new(&mut self.repeat, "Repeat"),
         );
+        if ui
+            .put(
+                p.area(482., 410., 145., 22.),
+                Button::new("Refit / fleet operations"),
+            )
+            .clicked()
+        {
+            self.show_fleet_ops = true;
+        }
         if plate(ui, p.area(491., 443., 65., 25.), "cancel", "Cancel").clicked() {
             return true;
         }

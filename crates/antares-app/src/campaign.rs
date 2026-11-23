@@ -95,11 +95,17 @@ impl Campaign {
         match target {
             Destination::Research => self.research = true,
             Destination::Ship(id, star) => {
-                if let Some(f) = self.game.fleet_of(id) {
+                let at = if let Some(f) = self.game.fleet_of(id) {
                     self.map.fleet = Some(f.id);
                     self.detail = Some(id);
-                }
-                self.map.focus(&self.game.stars()[&star]);
+                    match f.location {
+                        FleetLocation::Orbiting(at) => at,
+                        FleetLocation::InTransit { destination, .. } => destination,
+                    }
+                } else {
+                    star
+                };
+                self.map.focus(&self.game.stars()[&at]);
             }
             Destination::System(id) => self.map.focus(&self.game.stars()[&id]),
             Destination::Fleet(id, at) => {
@@ -365,7 +371,10 @@ impl Campaign {
                     .show(ctx, |ui| draft.show(ui, &self.game, c, a, &mut command))
                     .inner;
                 if std::mem::take(&mut draft.show_fleet_ops) {
-                    self.ops = Some(super::fleet_ops::FleetOps::at(draft.colony));
+                    self.ops = Some(super::fleet_ops::FleetOps::at(
+                        draft.colony,
+                        draft.remove_refit.take(),
+                    ));
                 }
                 if done {
                     self.screen = if self.queue_from_list {
@@ -381,7 +390,7 @@ impl Campaign {
         {
             self.ops = None;
             if let Screen::Build(d) = &mut self.screen {
-                **d = Construction::new(&self.game.colonies()[&d.colony]);
+                d.refresh_after_fleet_order(&self.game.colonies()[&d.colony]);
             }
         }
         if let Some(food) = open_list {
@@ -722,12 +731,30 @@ impl Report {
                 turn,
                 owner,
                 colony,
+                report:
+                    ColonyReport::Disposal {
+                        ship: Some(id),
+                        asset,
+                        refund,
+                        ..
+                    },
+            } if *owner == player => (
+                format!(
+                    "Turn {turn} · Sold {asset} (#{}) for {refund} BC to meet expenses.",
+                    id.0
+                ),
+                Destination::Colony(*colony),
+            ),
+            TurnEvent::ColonyReport {
+                turn,
+                owner,
+                colony,
                 report,
             } if *owner == player => {
                 let name = &g.colonies().get(colony)?.name;
                 let detail = match report {
                     ColonyReport::Construction(s) => s.clone(),
-                    ColonyReport::Disposal { asset, refund } => {
+                    ColonyReport::Disposal { asset, refund, .. } => {
                         format!("sold {asset} for {refund} BC to meet expenses")
                     }
                     ColonyReport::Birth(r) => format!("resident #{} born", r.0),

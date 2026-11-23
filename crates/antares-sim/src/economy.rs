@@ -217,12 +217,12 @@ impl GameState {
         let mut incomes = BTreeMap::<EmpireId, Income>::new();
         let mut forecasts = BTreeMap::new();
         for owner in self.empires.keys().copied().collect::<Vec<_>>() {
-            self.cover_shortfall(content, owner, events)?;
+            let payment = self.cover_shortfall(content, owner, events)?;
             let summary = self.empire_summary(content, owner)?;
             incomes.insert(
                 owner,
                 Income {
-                    tax: summary.net_income,
+                    tax: payment,
                     research: summary.research_per_turn,
                     food: summary.food_net,
                 },

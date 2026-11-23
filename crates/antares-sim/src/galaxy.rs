@@ -306,6 +306,8 @@ impl GameState {
             state.empires.insert(
                 owner,
                 Empire {
+                    visible_empires: Default::default(),
+                    eliminated: false,
                     ship_rules,
                     evolved_traits: None,
                     hyper_levels: BTreeMap::new(),
@@ -404,6 +406,7 @@ impl GameState {
                 });
             }
         }
+        state.refresh_contacts(content);
         Ok(state)
     }
 
@@ -535,6 +538,10 @@ impl GameState {
         self.ships.insert(
             id,
             Ship {
+                ai_mission: 0,
+                captain_attack: 0,
+                structure_damage: 0,
+                armor_damage: 0,
                 builder: Some(fleet.owner),
                 crew_experience: 0,
                 id,

@@ -27,6 +27,7 @@ mod research;
 pub use refit::*;
 mod save;
 mod starting_research;
+mod strength;
 pub use research::{FieldKind, ResearchField};
 
 pub use commands::*;
