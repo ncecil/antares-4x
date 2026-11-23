@@ -44,7 +44,10 @@ The [whole-game design](game-design.md) describes the original campaign and its 
 **What you can play:** Real multi-empire campaigns against strategic AI opponents (scouting, expansion, colony management, ship design, offensive/defensive fleet staging, difficulty levels) plus empire overview screens: Colonies list, Info/Graphs and Turn Summary, with rival activity visible in the Planets and Fleets views introduced in M3.
 
 ## M6 — Diplomacy, Espionage & Leaders
-**Spec:** `docs/specs/m6-diplomacy-espionage-leaders.md` *(upcoming)*  
+**Spec.** [Govern a galaxy of rivals, agents and officers](specs/m6-diplomacy-espionage-leaders.md)
+
+**Execution order.** [COR-1569](https://linear.app/corvyd/issue/COR-1569) → [COR-1570](https://linear.app/corvyd/issue/COR-1570) → [COR-1571](https://linear.app/corvyd/issue/COR-1571) → [COR-1572](https://linear.app/corvyd/issue/COR-1572).
+
 **What you can play:** First contact, Audience screen, diplomatic relations & treaties (Trade, Research, NAP, Alliance, Peace, War), trading techs/systems/tribute, spying (Hide/Espionage/Sabotage/Framing), and hiring/assigning/leveling Ship and Colony Leaders.
 
 ## M7 — Events, Antarans, Council & Audio
