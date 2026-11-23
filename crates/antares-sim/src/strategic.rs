@@ -213,6 +213,41 @@ fn rounds(
     (round, !present(false, units) && present(true, units))
 }
 impl GameState {
+    pub(crate) fn strategic_bombing(
+        &mut self,
+        c: &ContentRegistry,
+        t: BattleTarget,
+        ships: &[ShipId],
+        shield: i32,
+    ) -> Result<u32, CommandError> {
+        let mut us = vec![Unit {
+            object: Object::Surface(vec![]),
+            owner: t.defender,
+            capacity: i32::MAX,
+            damage: 0,
+            shield,
+            accuracy: 0,
+            dodge: 0,
+            ecm: 0,
+            scanner: 0,
+            battery: vec![],
+            net_chance: 0,
+        }];
+        self.quick_ships(c, ships, &mut us)?;
+        for _ in 0..3 {
+            for i in 1..us.len() {
+                for fire in [Fire::Missile, Fire::Beam, Fire::Bomb] {
+                    for b in us[i].battery.clone().into_iter().filter(|b| b.fire == fire) {
+                        salvo(&mut us, i, 0, b, t.attacker, &mut self.rng);
+                    }
+                }
+                if us[0].damage > 30000 {
+                    return Ok((us[0].damage / 40) as u32);
+                }
+            }
+        }
+        Ok((us[0].damage / 40) as u32)
+    }
     fn quick_ships(
         &self,
         c: &ContentRegistry,

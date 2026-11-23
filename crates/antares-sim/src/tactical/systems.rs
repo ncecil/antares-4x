@@ -216,6 +216,9 @@ impl TacticalBattle {
                     && !ships.iter().any(|a| a.systems.stasis == Some(s.id))
                     && !(s.systems.cloaked && s.has("phasing_cloak"))
             };
+            if p.intercepting.is_some() {
+                return true;
+            }
             if p.returning {
                 return source.live() && source.owner == owner;
             }
@@ -393,6 +396,46 @@ impl TacticalBattle {
             return Ok(false);
         }
         let source = &self.ships[p.source.0];
+        if let Some(key) = p.intercepting {
+            let side = usize::from(p.launched_by.unwrap_or(source.owner) != self.target.attacker);
+            if let Some(m) = self.projectiles.iter_mut().find(|m| m.id == key) {
+                let warhead = weapon(c, &m.weapon)?;
+                let hull = (warhead.projectile_hits * (1 + i32::from(m.mods & 2048 != 0))).max(1);
+                let gun = weapon(c, &self.craft_beams[side])?;
+                let shot = BeamShot::new(
+                    c,
+                    gun,
+                    0,
+                    source,
+                    warhead.projectile_speed * 5 + warhead.projectile_defense,
+                    0,
+                );
+                for _ in 0..p.count {
+                    if m.count == 0 {
+                        break;
+                    }
+                    if let Some(hit) = shot.damage(rng) {
+                        m.damage += hit.min(hull);
+                        m.count = m.count.saturating_sub((m.damage / hull) as u16);
+                        m.damage %= hull;
+                    }
+                }
+            }
+            self.projectiles.retain(|m| m.count > 0);
+            if source.live() && Some(source.owner) == p.launched_by {
+                let mut returning = p.clone();
+                returning.intercepting = None;
+                returning.target = p.source;
+                returning.returning = true;
+                self.projectiles.push(returning);
+            }
+            self.effect(
+                p.position,
+                p.position,
+                format!("Fighters intercepted salvo {key}"),
+            );
+            return Ok(true);
+        }
         if p.returning {
             if source.live()
                 && p.launched_by == Some(source.owner)

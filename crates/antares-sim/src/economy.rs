@@ -208,7 +208,7 @@ impl GameState {
         for id in self
             .colonies
             .values()
-            .filter(|c| !c.outpost)
+            .filter(|c| !c.outpost && !c.occupation.vacant)
             .map(|c| c.id)
             .collect::<Vec<_>>()
         {
@@ -216,7 +216,13 @@ impl GameState {
         }
         let mut incomes = BTreeMap::<EmpireId, Income>::new();
         let mut forecasts = BTreeMap::new();
-        for owner in self.empires.keys().copied().collect::<Vec<_>>() {
+        for owner in self
+            .empires
+            .values()
+            .filter(|e| !e.eliminated)
+            .map(|e| e.id)
+            .collect::<Vec<_>>()
+        {
             let payment = self.cover_shortfall(content, owner, events)?;
             let summary = self.empire_summary(content, owner)?;
             incomes.insert(

@@ -52,7 +52,7 @@ impl GameState {
         for c in self
             .colonies
             .values()
-            .filter(|c| c.owner == owner && !c.outpost)
+            .filter(|c| c.owner == owner && !c.outpost && !c.occupation.vacant)
         {
             let y = self.local_yields(content, c.id)?;
             if !c.blockaded {
@@ -424,11 +424,9 @@ impl GameState {
             {
                 s.resident.job = Job::Scientist;
             }
-            self.colonies
-                .get_mut(&s.destination)
-                .unwrap()
-                .residents
-                .push(s.resident);
+            let d = self.colonies.get_mut(&s.destination).unwrap();
+            d.occupation.vacant = false;
+            d.residents.push(s.resident);
         }
         events.push(TurnEvent::ColonyReport {
             turn: self.turn,

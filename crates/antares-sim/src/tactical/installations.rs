@@ -60,7 +60,7 @@ impl TacticalBattle {
             },
             working: count,
             ready: true,
-            ammunition: ammo,
+            ammunition: u32::from(ammo),
             recharge: 0,
             repeated: false,
             deployed: 0,
@@ -264,5 +264,71 @@ impl TacticalBattle {
             self.ships[i].shields = [self.ships[i].shield_max; 4];
         }
         self.begin_pass(false);
+    }
+}
+
+impl TacticalBattle {
+    pub(crate) fn surface_bombardment(
+        &self,
+        c: &ContentRegistry,
+        rng: &mut SimRng,
+        shield: i32,
+    ) -> Result<(u32, u32), CommandError> {
+        let mut ships: Vec<_> = self
+            .ships
+            .iter()
+            .filter(|s| s.owner == self.target.attacker && s.ship.ship_id().is_some())
+            .collect();
+        ships.sort_by_key(|s| std::cmp::Reverse(s.hull));
+        let mut damage = 0i32;
+        let mut bio = 0;
+        for turn in 0..10 {
+            for &ship in &ships {
+                for bank in &ship.banks {
+                    let w = weapon(c, &bank.fit.weapon)?;
+                    let mods = bank.fit.modifications;
+                    let mut count = u32::from(bank.working);
+                    let beam = BeamShot::new(c, w, mods, ship, -10, 0);
+                    match w.kind {
+                        WeaponKind::Beam => count *= beam.shots,
+                        WeaponKind::Missile if turn < bank.ammunition => {
+                            count *= if mods & 512 != 0 { 4 } else { 1 }
+                        }
+                        WeaponKind::Torpedo if turn % 2 == 0 => {}
+                        WeaponKind::Bomb => {}
+                        WeaponKind::Device if w.id == "stellar_converter" => count *= 4,
+                        // In the original ten-round surface caller reload exhausts the
+                        // one-shot craft ammunition before the launch is admitted.
+                        _ => continue,
+                    }
+                    for _ in 0..count {
+                        let power =
+                            match w.kind {
+                                WeaponKind::Beam => {
+                                    let Some(n) = beam.damage(rng) else { continue };
+                                    n
+                                }
+                                WeaponKind::Bomb => w.min_damage
+                                    + rng.index((w.max_damage - w.min_damage + 1).max(1) as usize)
+                                        as i32,
+                                _ => w.max_damage * (2 + i32::from(mods & 16384 != 0)) / 2,
+                            };
+                        if w.flags & 128 != 0 {
+                            if !self.barrier && roll(rng, 100) <= power / self.bio_resistance.max(1)
+                            {
+                                bio += 1;
+                            }
+                        } else if w.flags & 8 == 0 {
+                            damage = damage
+                                .saturating_add(
+                                    (power - shield).max(0) * (1 + i32::from(w.flags & 32 != 0)),
+                                )
+                                .min(32000);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(((damage / 100) as u32, bio))
     }
 }

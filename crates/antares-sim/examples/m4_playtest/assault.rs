@@ -456,8 +456,115 @@ fn orbital_sortie(
                     .filter(|id| g.ships()[id].hull_id == "transport")
                     .collect::<Vec<_>>()
             );
+            order(&mut g, c, PlayerCommand::AcknowledgeBattle)?;
+            g.save_to_file(out.join("orbital.json"))?;
+            occupation_branches(c, out, col.id)?;
             return Ok(());
         }
     }
     Err("No orbital defense fell to the commissioned escort".into())
+}
+
+fn occupation_branches(c: &ContentRegistry, out: &Path, id: ColonyId) -> Result<()> {
+    let path = out.join("orbital.json");
+    for (label, actions) in [
+        ("refrain", vec![OrbitOrder::Refrain]),
+        (
+            "landing",
+            vec![OrbitOrder::Bombard, OrbitOrder::Halt, OrbitOrder::Invade],
+        ),
+        ("destruction", vec![OrbitOrder::DropAll]),
+    ] {
+        let mut g = GameState::load_from_file(&path)?;
+        let mut replay = GameState::load_from_file(&path)?;
+        for action in actions {
+            order(&mut g, c, PlayerCommand::Orbit(action))?;
+            order(&mut replay, c, PlayerCommand::Orbit(action))?;
+            assert_eq!(g, replay);
+        }
+        let Some(Encounter::Orbit(o)) = g.encounter() else {
+            return Err("Missing occupation report".into());
+        };
+        let attacker = o.target.attacker;
+        let defender = o.target.defender;
+        println!(
+            "{label} · {} · people {:?} · structures {:?} · ground {:?}",
+            o.summary(&g),
+            o.lost_people,
+            o.lost_buildings,
+            o.landing
+        );
+        g.save_to_file(out.join(format!("{label}-result.json")))?;
+        replay = GameState::load_from_file(out.join(format!("{label}-result.json")))?;
+        for state in [&mut g, &mut replay] {
+            order(state, c, PlayerCommand::Orbit(OrbitOrder::Continue))?;
+        }
+        assert_eq!(g, replay);
+        let col = g.colonies().get(&id);
+        println!(
+            "{label} turn {} · colony {:?} · accounts {:?}",
+            g.turn(),
+            col.map(|col| (
+                col.owner,
+                col.buildings.clone(),
+                col.residents
+                    .iter()
+                    .map(|r| (r.id, r.job, r.conquered))
+                    .collect::<Vec<_>>(),
+                col.occupation.marines
+            )),
+            [attacker, defender].map(|owner| {
+                let s = g.empire_summary(c, owner).unwrap();
+                (
+                    s.treasury,
+                    s.net_income,
+                    s.command_used,
+                    s.research_per_turn,
+                )
+            })
+        );
+        match label {
+            "refrain" => {
+                assert!(col.is_some_and(|col| col.owner == defender && col.blockaded));
+            }
+            "destruction" => assert!(col.is_none()),
+            _ => {
+                let col = col.ok_or("Colony lost in limited bombardment")?;
+                if col.owner != attacker {
+                    return Err("Landing failed in the earned battle".into());
+                }
+                let resident = col
+                    .residents
+                    .iter()
+                    .find(|r| r.job != Job::Scientist && matches!(r.species, Species::Stock(_)))
+                    .ok_or("No assignable resident")?
+                    .id;
+                for state in [&mut g, &mut replay] {
+                    order(
+                        state,
+                        c,
+                        PlayerCommand::AssignResident {
+                            colony_id: id,
+                            resident_id: resident,
+                            job: Job::Scientist,
+                        },
+                    )?;
+                }
+                let mut integrated = false;
+                for _ in 0..12 {
+                    let events = order(&mut g, c, PlayerCommand::EndTurn)?;
+                    let other = order(&mut replay, c, PlayerCommand::EndTurn)?;
+                    assert_eq!(events, other);
+                    assert_eq!(g, replay);
+                    if events.iter().any(|e|matches!(e,TurnEvent::Occupation{message,..} if message.contains("assimilated"))){
+                        println!("Assimilation turn {} · {:?} · reassigned #{}",g.turn(),events.iter().filter(|e|matches!(e,TurnEvent::Occupation{..})).collect::<Vec<_>>(),resident.0);
+                        integrated=true;break;
+                    }
+                }
+                assert!(integrated);
+                g.save_to_file(out.join("assimilated.json"))?;
+            }
+        }
+    }
+    Ok(())
 }

@@ -93,6 +93,7 @@ requires_tech = "outpost_ship"
 
 [[hulls]]
 id = "transport"
+landing_troops = 4
 name = "Troop Transport"
 cost = 100
 speed = 2.0

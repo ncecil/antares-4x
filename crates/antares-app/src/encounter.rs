@@ -108,6 +108,122 @@ pub fn show(
                         });
                     }
                 }
+                Encounter::Orbit(o) => {
+                    ui.heading(&o.name);
+                    ui.label(format!(
+                        "{} fleet in orbit · defending empire {}",
+                        g.empires()[&o.target.attacker].name,
+                        g.empires()[&o.target.defender].name
+                    ));
+                    if let Some(col) = o.colony.and_then(|id| g.colonies().get(&id)) {
+                        ui.strong(format!(
+                            "{} governs · {} residents · {} marines · {} armor",
+                            g.empires()[&col.owner].name,
+                            col.population(),
+                            col.occupation.marines,
+                            col.occupation.armor
+                        ));
+                        ui.label(
+                            col.buildings
+                                .iter()
+                                .map(|b| c.buildings()[b].name.as_str())
+                                .collect::<Vec<_>>()
+                                .join(" · "),
+                        );
+                    }
+                    let ships = g.landing_transports(c, o.target);
+                    ui.label(format!(
+                        "{} transports · {} troops aboard",
+                        ships.len(),
+                        ships
+                            .iter()
+                            .map(|id| u64::from(g.troops_aboard(c, *id)))
+                            .sum::<u64>()
+                    ));
+                    if o.result.is_none() {
+                        ui.label(format!(
+                            "Available bombardment · {} conventional hits · {} biological hits",
+                            o.hits, o.biological
+                        ));
+                    }
+                    if !o.lost_people.is_empty()
+                        || !o.lost_buildings.is_empty()
+                        || o.lost_marines + o.lost_armor > 0
+                    {
+                        ui.separator();
+                        ui.strong("Bombardment losses");
+                        ui.label(format!(
+                            "{} residents · {} marines · {} armor",
+                            o.lost_people.len(),
+                            o.lost_marines,
+                            o.lost_armor
+                        ));
+                        for b in &o.lost_buildings {
+                            ui.label(&c.buildings()[b].name);
+                        }
+                    }
+                    if let Some(r) = &o.landing {
+                        ui.separator();
+                        ui.strong("Ground battle");
+                        ui.label("Survivors / starting force");
+                        Grid::new("ground forces").show(ui, |ui| {
+                            for h in ["Force", "Armor", "Marines", "Militia", "Insurgents"] {
+                                ui.strong(h);
+                            }
+                            ui.end_row();
+                            for (label, before, after) in [
+                                (
+                                    &g.empires()[&o.target.attacker].name,
+                                    r.attackers,
+                                    r.surviving_attackers,
+                                ),
+                                (
+                                    &g.empires()[&o.target.defender].name,
+                                    r.defenders,
+                                    r.surviving_defenders,
+                                ),
+                            ] {
+                                ui.label(label);
+                                for i in 0..4 {
+                                    ui.label(format!("{} / {}", after[i], before[i]));
+                                }
+                                ui.end_row();
+                            }
+                        });
+                        for (verb, ships) in [
+                            ("Expended", &r.consumed),
+                            ("Returned to fleet", &r.retained),
+                        ] {
+                            for ship in ships {
+                                ui.label(format!("Transport #{} · {verb}", ship.0));
+                            }
+                        }
+                        for key in &r.spoils {
+                            ui.label(format!("Captured technology · {}", c.techs()[key].name));
+                        }
+                    }
+                    if o.result.is_some() {
+                        ui.separator();
+                        ui.strong(o.summary(g));
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        for order in g.orbit_options(c, o) {
+                            let label = match order {
+                                OrbitOrder::Refrain => "Refrain",
+                                OrbitOrder::Bombard => "Bombard once",
+                                OrbitOrder::DropAll => "Drop all",
+                                OrbitOrder::Halt => "Halt bombardment",
+                                OrbitOrder::Invade => "Land troops",
+                                OrbitOrder::MindControl => "Mind control",
+                                OrbitOrder::Destroy => "Destroy planet",
+                                OrbitOrder::Continue => "Continue",
+                            };
+                            if ui.button(label).clicked() {
+                                *cmd = Some(PlayerCommand::Orbit(order));
+                            }
+                        }
+                    });
+                }
                 Encounter::Result(r) => {
                     ui.heading(format!("Battle of {}", g.stars()[&r.target.star].name));
                     let victor = if r.attacker_won {

@@ -95,6 +95,23 @@ pub fn surface(
             .on_hover_text(&building.name);
     }
     picture(ui, &a.panels[&PanelArt::Colony], p.rect);
+    if colony.occupation.vacant {
+        p.text(
+            ui,
+            p.area(4., 0., 632., 24.),
+            format!(
+                "{} · no residents · {} remaining facilities",
+                colony.name,
+                colony.buildings.len()
+            ),
+            14.,
+            Color32::WHITE,
+        );
+        return ui
+            .put(p.area(550., 455., 89., 25.), Button::new("Return"))
+            .clicked()
+            .then_some(ColonyAction::Return);
+    }
     let y = match g.colony_yields(c, colony.id) {
         Ok(y) => y,
         Err(e) => {
@@ -110,6 +127,45 @@ pub fn surface(
         14.,
         Color32::from_rgb(190, 183, 225),
     );
+    let conquered = colony.residents.iter().filter(|r| r.conquered).count();
+    if conquered > 0
+        || colony.occupation.eradicate
+        || colony
+            .residents
+            .iter()
+            .any(|r| r.species == Species::Native)
+    {
+        let rect = p.area(6., 382., 396., 55.);
+        ui.painter()
+            .rect_filled(rect, 3., Color32::from_black_alpha(225));
+        p.text(
+            ui,
+            p.area(12., 385., 380., 22.),
+            format!(
+                "{} occupied · assimilation {} / 240 · {} garrison",
+                conquered, colony.occupation.assimilation, colony.occupation.marines
+            ),
+            12.,
+            Color32::WHITE,
+        );
+        if g.empires()[&colony.owner].race(c).government != Government::Democracy
+            && ui
+                .put(
+                    p.area(13., 409., 174., 24.),
+                    Button::new(if colony.occupation.eradicate {
+                        "Resume assimilation"
+                    } else {
+                        "Order eradication"
+                    }),
+                )
+                .clicked()
+        {
+            *command = Some(PlayerCommand::Eradication {
+                colony: colony.id,
+                enabled: !colony.occupation.eradicate,
+            });
+        }
+    }
     let globe = &a.colony_planets[planet.climate as usize * 5 + planet.size as usize];
     let size = globe.size_vec2();
     fitted(

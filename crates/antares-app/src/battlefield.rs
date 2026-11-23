@@ -212,7 +212,10 @@ impl Battlefield {
                             "{} × {} toward {}",
                             p.count,
                             p.weapon.replace('_', " "),
-                            b.ships[p.target.0].name
+                            p.intercepting.map_or_else(
+                                || b.ships[p.target.0].name.clone(),
+                                |id| format!("salvo {id}")
+                            )
                         ));
                         if let Some(n) = banks
                             .iter()

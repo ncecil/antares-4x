@@ -119,7 +119,14 @@ impl Campaign {
                 self.map.fleet = self.game.fleets().get(&id).map(|f| f.id);
             }
             Destination::Colony(id) => {
-                let col = &self.game.colonies()[&id];
+                let Some(col) = self
+                    .game
+                    .colonies()
+                    .get(&id)
+                    .filter(|col| col.owner == self.game.player_empire())
+                else {
+                    return;
+                };
                 self.map.focus(&self.game.stars()[&col.star_id]);
                 self.planet = Some(col.planet_id);
                 self.screen = Screen::Colony(id);
@@ -134,6 +141,30 @@ impl Campaign {
             {
                 return Some(MenuAction::Notice(e.to_string()));
             }
+            return menu;
+        }
+        if self.game.encounter().is_none()
+            && (self.game.conventional_winner().is_some()
+                || self.game.empires()[&self.game.player_empire()].eliminated)
+        {
+            let mut menu = None;
+            CentralPanel::default().show(ctx, |ui| {
+                ui.centered_and_justified(|ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.heading(if let Some(w) = self.game.conventional_winner() {
+                            format!("{} wins by conquest", self.game.empires()[&w].name)
+                        } else {
+                            "Your empire has lost its last colony".into()
+                        });
+                        if ui.button("New game").clicked() {
+                            menu = Some(MenuAction::Setup);
+                        }
+                        if ui.button("Load campaign").clicked() {
+                            menu = Some(MenuAction::Load);
+                        }
+                    });
+                });
+            });
             return menu;
         }
         self.battlefield = Default::default();
@@ -742,6 +773,18 @@ impl Report {
     fn from_event(g: &GameState, c: &ContentRegistry, event: &TurnEvent) -> Option<Self> {
         let player = g.player_empire();
         let (message, target) = match event {
+            TurnEvent::Occupation {
+                colony,
+                star,
+                owner,
+                previous,
+                message,
+            } if *owner == player || *previous == player => (
+                message.clone(),
+                colony
+                    .filter(|id| g.colonies().get(id).is_some_and(|col| col.owner == player))
+                    .map_or(Destination::System(*star), Destination::Colony),
+            ),
             TurnEvent::Battle(r) => (
                 format!(
                     "Battle of {} · {} holds orbit after {} rounds",

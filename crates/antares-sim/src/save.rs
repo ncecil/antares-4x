@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, path::Path};
 use thiserror::Error;
 
-pub const SAVE_VERSION: u32 = 6;
+pub const SAVE_VERSION: u32 = 7;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveFile {
@@ -400,10 +400,11 @@ impl GameState {
                 .get(&c.planet_id)
                 .is_none_or(|p| p.colony_id != Some(c.id) || p.star_id != c.star_id)
                 || !self.empires.contains_key(&c.owner)
-                || c.residents.is_empty() != c.outpost
+                || c.residents.is_empty() != (c.outpost || c.occupation.vacant)
                 || !c.residents.iter().all(|r| {
                     r.id.0 < self.next_resident_id
                         && residents.insert(r.id)
+                        && r.origin.is_none_or(|id| self.empires.contains_key(&id))
                         && self.empires.contains_key(&r.allegiance)
                         && match &r.species {
                             Species::Stock(key) => !key.is_empty() && r.specialty.is_none(),
@@ -413,6 +414,7 @@ impl GameState {
                             Species::Android => r.specialty == Some(r.job),
                         }
                 })
+                || !c.occupation.valid()
                 || c.growth.values().any(|v| !(0..1000).contains(v))
                 || c.last_sale.is_some_and(|turn| turn > self.turn)
                 || c.paid_work > 0 && c.build_queue.is_empty()

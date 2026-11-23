@@ -56,7 +56,7 @@ pub struct TacticalBank {
     pub deployed: u16,
     #[serde(default)]
     pub repeated: bool,
-    pub ammunition: u8,
+    pub ammunition: u32,
     pub recharge: u8,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -172,6 +172,8 @@ impl BattleShip {
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Projectile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intercepting: Option<u32>,
     #[serde(default)]
     pub launched_by: Option<EmpireId>,
     #[serde(default)]
@@ -389,7 +391,13 @@ impl TacticalBattle {
                         {
                             10
                         } else {
-                            b.ammunition
+                            weapon(c, &b.weapon).map_or(u32::from(b.ammunition), |w| {
+                                if w.rounds_per_launcher > 0 {
+                                    u32::from(b.count) * u32::from(w.rounds_per_launcher)
+                                } else {
+                                    u32::from(b.ammunition)
+                                }
+                            })
                         },
                         recharge: 0,
                     })
@@ -826,6 +834,7 @@ impl TacticalBattle {
                 count
             };
             self.projectiles.push(Projectile {
+                intercepting: None,
                 id: self.next_projectile,
                 source,
                 target,
@@ -996,6 +1005,7 @@ impl TacticalBattle {
     ) -> bool {
         let s = &self.ships[id.0];
         s.live()
+            && weapon(c, &p.weapon).is_ok_and(|w| w.kind != WeaponKind::Torpedo)
             && s.owner != p.launched_by.unwrap_or(self.ships[p.source.0].owner)
             && s.banks.get(n).is_some_and(|b| {
                 b.ready
@@ -1003,7 +1013,10 @@ impl TacticalBattle {
                     && b.fit.modifications & 2 == 0
                     && weapon(c, &b.fit.weapon).is_ok_and(|w| {
                         w.kind == WeaponKind::Beam
+                            || w.id == "fighter_bays"
+                                && u32::from(b.working) * 4 > u32::from(b.deployed)
                             || w.id == "anti_missile_rockets"
+                                && b.ammunition > 0
                                 && cell_range(s.position, p.position) <= 5
                                 && weapon(c, &p.weapon).is_ok_and(|w| w.kind == WeaponKind::Missile)
                     })
@@ -1029,8 +1042,45 @@ impl TacticalBattle {
         let s = &self.ships[id.0];
         let bank = &s.banks[n];
         let beam = weapon(c, &bank.fit.weapon)?;
+        if beam.id == "fighter_bays" {
+            let count = bank.working.saturating_mul(4).saturating_sub(bank.deployed);
+            let from = s.position;
+            let owner = s.owner;
+            let to = self.projectiles[i].position;
+            let group = Projectile {
+                id: self.next_projectile,
+                intercepting: Some(key),
+                source: id,
+                target: self.projectiles[i].source,
+                launched_by: Some(owner),
+                position: from,
+                weapon: beam.id.clone(),
+                craft: true,
+                returning: false,
+                guided: false,
+                bay: n,
+                count,
+                mods: 0,
+                turns: 0,
+                traveled: 0,
+                damage: 0,
+                passes: 0,
+            };
+            self.next_projectile += 1;
+            let bank = &mut self.ships[id.0].banks[n];
+            bank.deployed += count;
+            bank.ready = false;
+            self.projectiles.push(group);
+            self.effect(
+                from,
+                to,
+                format!("{count} interceptors launched at salvo {key}"),
+            );
+            return Ok(());
+        }
         if beam.id == "anti_missile_rockets" {
-            let n_rockets = bank.working;
+            let n_rockets = u32::from(bank.working).min(bank.ammunition);
+            let mut fired = 0;
             let from = s.position;
             let p = &mut self.projectiles[i];
             let to = p.position;
@@ -1039,10 +1089,12 @@ impl TacticalBattle {
                 if p.count == 0 {
                     break;
                 }
+                fired += 1;
                 if roll(rng, 100) < threshold {
                     p.count = p.count.saturating_sub(1);
                 }
             }
+            self.ships[id.0].banks[n].ammunition -= fired;
             self.ships[id.0].banks[n].ready = false;
             self.projectiles.retain(|p| p.count > 0);
             self.effect(from, to, "Anti-missile rockets".into());
@@ -1101,13 +1153,25 @@ impl TacticalBattle {
             let Some(i) = self.projectiles.iter().position(|p| p.id == key) else {
                 continue;
             };
+            let victim = self.projectiles[i].intercepting.and_then(|key| {
+                self.projectiles
+                    .iter()
+                    .find(|p| p.id == key)
+                    .map(|p| p.position)
+            });
             let p = &mut self.projectiles[i];
+            if p.intercepting.is_some() && victim.is_none() {
+                p.intercepting = None;
+                p.returning = true;
+                p.target = p.source;
+            }
             let target = p.target;
-            let dest = self.ships[target.0].position;
-            if !self.ships[target.0].live()
-                || !p.returning
-                    && self.ships[target.0].owner
-                        == p.launched_by.unwrap_or(self.ships[p.source.0].owner)
+            let dest = victim.unwrap_or(self.ships[target.0].position);
+            if victim.is_none()
+                && (!self.ships[target.0].live()
+                    || !p.returning
+                        && self.ships[target.0].owner
+                            == p.launched_by.unwrap_or(self.ships[p.source.0].owner))
             {
                 self.projectiles.remove(i);
                 continue;
@@ -1131,7 +1195,11 @@ impl TacticalBattle {
                     *axis += (end - *axis).signum();
                 }
             }
-            if self.ships[target.0].has("lightning_field") && p.position == dest && !p.returning {
+            if victim.is_none()
+                && self.ships[target.0].has("lightning_field")
+                && p.position == dest
+                && !p.returning
+            {
                 let losses = (0..p.count).filter(|_| roll(rng, 100) <= 50).count() as u16;
                 p.count -= losses;
                 if p.count == 0 {
@@ -1147,8 +1215,9 @@ impl TacticalBattle {
                 if !s.reserved {
                     continue;
                 }
-                if let Some(bank) = (0..s.banks.len()).find(|n| self.can_intercept(c, s.id, *n, p))
-                {
+                if let Some(bank) = (0..s.banks.len()).find(|n| {
+                    s.banks[*n].fit.weapon != "fighter_bays" && self.can_intercept(c, s.id, *n, p)
+                }) {
                     self.intercept(c, rng, BattleId(j), bank, key)?
                 }
             }
@@ -1220,7 +1289,10 @@ impl TacticalBattle {
         for p in &self.projectiles {
             if let Some(bank) = (0..s.banks.len()).find(|n| {
                 (s.banks[*n].fit.modifications & 4 != 0
-                    || s.banks[*n].fit.weapon == "anti_missile_rockets")
+                    || matches!(
+                        s.banks[*n].fit.weapon.as_str(),
+                        "anti_missile_rockets" | "fighter_bays"
+                    ))
                     && self.can_intercept(c, s.id, *n, p)
             }) {
                 return Ok(Maneuver::Intercept {
@@ -1553,16 +1625,17 @@ impl GameState {
         if b.bio_losses > 0
             && let Some(col) = t.planet.and_then(|p| self.planets[&p].colony_id)
         {
-            let colony = self.colonies.get_mut(&col).unwrap();
-            for _ in 0..b.bio_losses.min(colony.population()) {
-                let i = self.rng.index(colony.residents.len());
-                colony.residents.remove(i);
+            for _ in 0..b.bio_losses {
+                self.biological_hit(col);
+                if self
+                    .colonies
+                    .get(&col)
+                    .is_none_or(|col| col.occupation.vacant)
+                {
+                    break;
+                }
             }
-            if colony.residents.is_empty() {
-                self.settlers.retain(|s| s.destination != col);
-                self.planets.get_mut(&colony.planet_id).unwrap().colony_id = None;
-                self.colonies.remove(&col);
-            }
+            self.check_elimination(t.defender);
         }
         Ok(BattleReport {
             target: t,
@@ -1878,6 +1951,52 @@ mod tests {
         assert_eq!(b.ships[3].systems.web, web - 5);
         b.sustained_damage(&mut rng);
         assert!(!b.ships[3].live());
+    }
+    #[test]
+    fn interceptor_flight_replays_and_rocket_launchers_exhaust_their_ammunition() {
+        let (_, c, mut b) = scene();
+        let (carrier, attacker) = (BattleId(0), BattleId(3));
+        b.ships[0].position = [2, 2];
+        b.ships[3].position = [7, 2];
+        let bank = |key, count, ammo| TacticalBank {
+            fit: WeaponBank::standard(weapon(&c, key).unwrap(), count),
+            working: count,
+            ammunition: ammo,
+            ready: true,
+            deployed: 0,
+            repeated: false,
+            recharge: 0,
+        };
+        b.ships[0].banks = vec![
+            bank("fighter_bays", 1, 0),
+            bank("anti_missile_rockets", 8, 2),
+        ];
+        b.ships[3].banks = vec![bank("nuclear_missile", 8, 1)];
+        let mut rng = SimRng::new(64);
+        b.fire(&c, &mut rng, attacker, 0, carrier).unwrap();
+        let key = b.projectiles[0].id;
+        let mut torpedo = b.projectiles[0].clone();
+        torpedo.weapon = "anti_matter_torpedoes".into();
+        assert!(!b.can_intercept(&c, carrier, 0, &torpedo));
+        assert!(!b.can_intercept(&c, carrier, 1, &torpedo));
+        b.intercept(&c, &mut rng, carrier, 1, key).unwrap();
+        assert_eq!(b.ships[0].banks[1].ammunition, 0);
+        b.ships[0].ready();
+        assert!(!b.can_intercept(&c, carrier, 1, &b.projectiles[0]));
+        b.intercept(&c, &mut rng, carrier, 0, key).unwrap();
+        assert_eq!(b.ships[0].banks[0].deployed, 4);
+        assert_eq!(b.projectiles[1].intercepting, Some(key));
+        let mut restored: TacticalBattle =
+            serde_json::from_str(&serde_json::to_string(&b).unwrap()).unwrap();
+        let mut replay_rng = rng;
+        for _ in 0..4 {
+            b.fly_projectiles(&c, &mut rng).unwrap();
+            restored.fly_projectiles(&c, &mut replay_rng).unwrap();
+        }
+        assert_eq!(b, restored);
+        assert_eq!(rng, replay_rng);
+        assert_eq!(b.ships[0].banks[0].deployed, 0);
+        assert!(b.projectiles.is_empty());
     }
     #[test]
     fn a_surviving_fighter_returns_to_the_matching_bay_and_relaunches() {

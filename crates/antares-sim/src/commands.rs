@@ -12,6 +12,11 @@ pub enum PlayerCommand {
         engage: bool,
     },
     AcknowledgeBattle,
+    Orbit(OrbitOrder),
+    Eradication {
+        colony: ColonyId,
+        enabled: bool,
+    },
     InspectTargets {
         fleet: FleetId,
     },
@@ -118,6 +123,13 @@ pub enum PlayerCommand {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TurnEvent {
+    Occupation {
+        colony: Option<ColonyId>,
+        star: StarId,
+        owner: EmpireId,
+        previous: EmpireId,
+        message: String,
+    },
     Battle(Box<BattleReport>),
     ShipRefitted {
         colony: ColonyId,
@@ -327,11 +339,18 @@ impl GameState {
             .empires
             .get(&empire)
             .ok_or(CommandError::UnknownEmpire(empire))?;
+        if self.encounter().is_none() && (self.conventional_winner().is_some() || actor.eliminated)
+        {
+            return Err(CommandError::Order(
+                "The campaign has ended for this empire",
+            ));
+        }
         if matches!(
             cmd,
             PlayerCommand::Tactical(_)
                 | PlayerCommand::ShipInitiative(_)
                 | PlayerCommand::DecideBattle { .. }
+                | PlayerCommand::Orbit(_)
                 | PlayerCommand::AcknowledgeBattle
                 | PlayerCommand::InspectTargets { .. }
         ) {
@@ -350,8 +369,12 @@ impl GameState {
             PlayerCommand::Tactical(_)
             | PlayerCommand::ShipInitiative(_)
             | PlayerCommand::DecideBattle { .. }
+            | PlayerCommand::Orbit(_)
             | PlayerCommand::AcknowledgeBattle
             | PlayerCommand::InspectTargets { .. } => unreachable!(),
+            PlayerCommand::Eradication { colony, enabled } => {
+                self.set_eradication(content, empire, colony, enabled)?
+            }
             PlayerCommand::BeginRefit { quote } => self.begin_refit(content, empire, *quote)?,
             PlayerCommand::RemoveRefit { colony, ship } => {
                 self.remove_refit(empire, colony, ship)?
@@ -787,6 +810,7 @@ impl GameState {
         content: &ContentRegistry,
         events: &mut Vec<TurnEvent>,
     ) -> Result<(), CommandError> {
+        self.advance_occupation(content, events)?;
         self.train_crews(content);
         self.resolve_economy(content, events)?;
         let changed: BTreeSet<_> = events

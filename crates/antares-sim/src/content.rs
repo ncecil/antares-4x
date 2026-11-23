@@ -171,6 +171,8 @@ pub struct Tech {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Hull {
+    #[serde(default)]
+    pub landing_troops: u16,
     #[serde(default = "one_point")]
     pub command_points: i32,
     pub id: String,

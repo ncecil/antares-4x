@@ -9,7 +9,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M1 — Playable Widescreen Core Loop** | Ready for Playtest | Scout from the galaxy console, inspect fleets and orbits, manage a colony on its surface, queue construction and follow turn reports. |
 | **M2 — Full Colony Economy & Population** | Ready for human playtest | Feed a frontier, transport a resident, fund construction, develop a planet and manage an empire from the Colonies screen. |
 | **M3 — Tech Tree, Ship Designer & Refit** | Ready for human playtest | Earn research, fit and refit individual ships, deploy an outpost, and manage fleet upkeep. |
-| **M4 — Tactical Space Combat & Invasion** | Planned | Widescreen tactical grid, weapons/shields/specials, bombardment, ground invasion, auto-resolve. |
+| **M4 — Tactical Space Combat & Invasion** | Agent playtested, coordinator review pending | Engage or decline, fly and capture fitted ships, break orbital defenses, invade and govern a colony. |
 | **M5 — AI Opponents & Empire Management** | Planned | Strategic AI opponents + Colonies/Planets/Fleets/Info/Turn Summary screens. |
 | **M6 — Diplomacy, Espionage & Leaders** | Planned | Audience screen, treaties, deals, spying/sabotage, ship & colony leaders. |
 | **M7 — Events, Antarans, Council & Audio** | Planned | Galactic events, Orion Guardian, Antarans, Galactic Council, victory screens, LBX audio. |
@@ -31,6 +31,50 @@ cargo run -p antares-app -- --save saves/quicksave.json
 ```
 
 **Save**, **Load**, and the title screen’s **Load Save** use `saves/quicksave.json` relative to the launch directory. Save your campaign before choosing **New Game**.
+
+## Milestone 4 agent playtest
+
+Run these commands from the repository root. The first plays three campaigns through normal orders and writes local JSON saves. The next two open the tactical and orbital decisions separately. Relaunch either command to replay its branches.
+
+```bash
+cargo run -p antares-sim --example m4_playtest -- saves/m4
+cargo run -p antares-app -- --save saves/m4/boarding.json
+cargo run -p antares-app -- --save saves/m4/orbital.json
+```
+
+All three journeys use a Small galaxy, Advanced civilization, two empires and seed 6. The first two start as Humans and the assault starts as Bulrathi. All three face the Alkari. The generator prints physical ship IDs, turn reports and both post-occupation budgets. Save names below refer to that output directory. The two primary saves open with a decision pending. Both published M3 saves also reopened in the M4 client. An invalid install directory exits with the accepted path options, `--data-dir` and `ANTARES_DATA_DIR`.
+
+### Wazn in Strategic mode
+
+Launch `cargo run -p antares-app -- --save saves/m4/strategic.json`. Human Fleet 1 is at Wazn (star 13, planet 40) on turn 3. **Pass this target** returns six ships to the campaign at peace on turn 4. Reload and choose **Declare war and engage**. After two rounds the Alkari hold. Human ships #3, #4 and #5 are lost. Alkari #0 is intact and #1 and #2 each have 14 structure damage. Continue and advance to turn 5. The three defenders remain and Human ships use zero command points. To issue the approach yourself, open `strategic-launch.json` and order Fleet 1 to Wazn.
+
+### Manual flight and a prize in Tactical mode
+
+- Open `tactical.json` for the Human campaign on turn 8. The yard delivered Frigate #6 and Destroyer #7. Approach with the frigate, launch a nuclear salvo with the destroyer, then order both to retreat. Both reached Regulus (star 6) on turn 11 with their IDs and hulls intact. From the same save, **Auto** and **Fast finish** both lost #6 and #7 after three rounds. Alkari Cruiser #2 took seven armor damage. The generator compares the two autonomous paths through final state and RNG.
+- Open `boarding.json` for the Bulrathi campaign on turn 203. Boarding cruiser #10 has Battleship 1 (#0) immobilized one cell away. Leave the party at ten, choose **Capture**, then **Fast finish**. Three marines occupy the prize. The Alkari hold at round 50. The captured ship retreats toward Regulus with 50 armor and 28 structure damage. Choose **Continue**, open **Fleets**, and inspect #0 for its Alkari builder, crew and fit. Select only that ship to see its scrap quotation. In transit, scrapping the battleship releases four command points and returns zero BC.
+- Relaunch `boarding.json` and choose **Raid**. All ten marines return after six system hits and the Alkari retain #0. To operate the tractor yourself, open `tractor.json` in round 2, select only the tractor bank, fire at the selected ship and finish the activation. The link persists across activations. The missile escorts can attack at range but lack the boarding cruiser's tractor.
+- Open `colony-assault.json` and choose **Fast finish** to see how this fleet earned its second checkpoint. At Alderamin 2 the escorts destroy the Battlestation in three rounds. Transports #13 and #14 hold orbit. The generator also scuttles the escorts in a replay. Both transports are then lost.
+
+### Alderamin 2 from orbit
+
+Open `orbital.json`. On turn 200, Bulrathi Fleet 1 holds orbit above Alkari colony #2 (star 0, planet 1). The planet still has five residents, two marines, Hydroponic Farm and Marine Barracks. Two transports carry eight troops. Replay each row from this save.
+
+| Order | Result | Turn 201 colony and accounts |
+| --- | --- | --- |
+| **Refrain**, then **Continue** | The Alkari retain the blockaded colony, both facilities and their garrison. Both Bulrathi transports hold orbit. | Four Alkari residents after deprivation. Bulrathi 125 BC (−25/turn), Alkari 3,281 BC (+19/turn). |
+| **Bombard once**, **Halt bombardment**, **Land troops** | The hit kills a marine. Eight invaders defeat the remaining marine and one militia. All eight attackers survive. Four stay aboard #14 and four garrison the world. #13 is expended. | Bulrathi retain Hydroponic Farm. Marine Barracks is removed on capture. Resident #18 is lost to deprivation during turn processing. Bulrathi 138 BC (−13/turn), Alkari 3,276 BC (+18/turn). |
+| **Drop all**, then **Continue** | Bombardment destroys both named facilities, both marines and all five residents. Both transports survive. | The planet is uncolonized. Bulrathi 125 BC (−25/turn), Alkari 3,276 BC (+18/turn). |
+
+After landing, continue to the turn report and click the Alderamin 2 entry. Its four Alkari residents are #16 and #17 farming, #19 researching and #52 working. The occupation panel shows 30/240 assimilation and four garrison marines. Select #16, then **Scientist**. Local research changes from 2 to 3 RP. Return to the map and advance seven more turns, closing each report. On turn 208 the report identifies #19 as assimilated. That resident retains Alkari species and origin and now has Bulrathi allegiance.
+
+### Comparisons and verification
+
+- Initiative 15 beats 14 for speed 12/+30 offense versus speed 8/+60. Strategic shields absorb each hit separately, and a surviving defender holds at round 50. The tactical tests resume a waiting ship or ordnance in flight and compare the resulting shield face, next activation and legal orders. Fighter bays can intercept hostile salvos and recover survivors. Anti-missile launchers carry twenty rockets apiece.
+- Each vanilla transport carries four marines on delivery from a yard with Marine Barracks. A ground victory reserves one garrison marine, then returns whole transport loads in reverse fleet order and lands the remainder up to the garrison cap. The defended-loss fixture expends the transport when four marines lose to armor.
+- At an unshielded planet, ten eight-damage nuclear missiles with two salvos yield 160/100 = 1 conventional hit in Tactical. Three Strategic rounds yield 240/40 = 6. A Barrier Shield absorbs each missile. The ground fixtures also exercise telepathic eligibility, a working versus disabled Stellar Converter, rebellion and final-colony elimination.
+- A Bulrathi Dictatorship adds 30 assimilation points per turn. The ordinary 240-point threshold takes eight turns. With an Alien Control Center it takes two. A Democratic colony refuses eradication.
+- Run `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace`. Regenerating replays the orbital choice and the post-transfer save through subsequent reports, resident IDs and empire accounts.
+- The installed-client playtest covered the map, original ship and station art, battlefield controls, orbital choices and occupied surface at 1600×900 and 1000×640. The defense installations have individual targets on the Antares grid. Exact original station weapon mixes, pilot choices and action-by-action damage beyond the worked cases remain unverified. The original native campaign evidence also lacks a complete transported landing at this particular armed world.
 
 ## Milestone 3 playtest · about ten minutes
 

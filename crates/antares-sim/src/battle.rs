@@ -44,6 +44,7 @@ pub enum Encounter {
     Tactical(Box<TacticalBattle>),
     Targets(Vec<BattleTarget>),
     Result(BattleReport),
+    Orbit(Box<OrbitalDecision>),
 }
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Encounters {
@@ -161,6 +162,11 @@ impl GameState {
             let Some(&first) = self.encounters.queue.first() else {
                 break;
             };
+            if self.empires[&first.attacker].eliminated || self.empires[&first.defender].eliminated
+            {
+                self.encounters.queue.remove(0);
+                continue;
+            }
             let targets: Vec<_> = self
                 .encounters
                 .queue
@@ -176,7 +182,8 @@ impl GameState {
                 return Ok(vec![]);
             }
             self.encounters.queue.retain(|t| t.fleet != first.fleet);
-            self.fight(c, first)?;
+            let report = self.fight(c, first)?;
+            self.open_orbit(c, &report)?;
         }
         self.encounters.pending = None;
         self.refresh_blockades();
@@ -270,17 +277,49 @@ impl GameState {
                     return self.next_encounter(c);
                 }
             }
+            PlayerCommand::Orbit(order) => {
+                let Some(Encounter::Orbit(mut o)) = self.encounters.pending.take() else {
+                    return Err(CommandError::Order("No colony decision pending"));
+                };
+                if self.orbit_order(c, &mut o, order)? {
+                    let event = TurnEvent::Occupation {
+                        colony: o.colony,
+                        star: o.target.star,
+                        owner: o.target.attacker,
+                        previous: o.target.defender,
+                        message: o.summary(self),
+                    };
+                    self.refresh_blockades();
+                    if let Some(events) = &mut self.encounters.turn_events {
+                        events.push(event);
+                        return self.next_encounter(c);
+                    }
+                    self.event_log.push(event.clone());
+                    self.next_encounter(c)?;
+                    return Ok(vec![event]);
+                }
+                self.encounters.pending = Some(Encounter::Orbit(o));
+            }
             PlayerCommand::AcknowledgeBattle => {
                 let Some(Encounter::Result(report)) = self.encounters.pending.take() else {
                     return Err(CommandError::Order("No battle report to acknowledge"));
                 };
+                let orbit = self.open_orbit(c, &report)?;
                 let event = TurnEvent::Battle(Box::new(report));
                 if let Some(events) = &mut self.encounters.turn_events {
                     events.push(event)
                 } else {
                     self.event_log.push(event.clone());
+                    if let Some(o) = orbit {
+                        self.encounters.pending = Some(Encounter::Orbit(o));
+                        return Ok(vec![event]);
+                    }
                     self.next_encounter(c)?;
                     return Ok(vec![event]);
+                }
+                if let Some(o) = orbit {
+                    self.encounters.pending = Some(Encounter::Orbit(o));
+                    return Ok(vec![]);
                 }
                 return self.next_encounter(c);
             }
@@ -391,6 +430,7 @@ impl GameState {
                                 || !self.battle_targets(t.fleet).contains(t)
                         })
                 }
+                Some(Encounter::Orbit(o)) => !valid(&o.target) || !o.valid(self),
                 Some(Encounter::Tactical(b)) => !valid(&b.target) || !b.valid(self),
                 Some(Encounter::Result(r)) => !valid(&r.target) || r.ships.iter().any(|s| {
                     !self.empires.contains_key(&s.owner)

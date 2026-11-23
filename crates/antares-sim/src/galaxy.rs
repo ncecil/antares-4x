@@ -494,6 +494,7 @@ impl GameState {
         self.colonies.insert(
             id,
             Colony {
+                occupation: Default::default(),
                 relocation: None,
                 id,
                 planet_id,
@@ -576,6 +577,7 @@ pub(crate) fn make_resident(
         _ => Some(job),
     };
     Ok(Resident {
+        origin: None,
         id: ResidentId(next_id(next)?),
         allegiance,
         species,

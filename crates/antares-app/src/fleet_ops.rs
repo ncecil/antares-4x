@@ -192,7 +192,7 @@ impl FleetOps {
                     let place = match f.location {
                         FleetLocation::Orbiting(at) => g.stars()[&at].name.clone(),
                         FleetLocation::InTransit { destination, .. } => {
-                            format!("→ {}", g.stars()[&destination].name)
+                            format!("To {}", g.stars()[&destination].name)
                         }
                     };
                     ui.horizontal(|ui| {
@@ -270,6 +270,10 @@ impl FleetOps {
             .show(ui, |ui| {
                 if let Some(s) = self.focus.and_then(|id| g.ships().get(&id)) {
                     detail(ui, c, s);
+                    let troops = g.troops_aboard(c, s.id);
+                    if troops > 0 {
+                        ui.label(format!("Landing force · {troops} marines aboard"));
+                    }
                     if let Some(builder) = s.builder.filter(|builder| *builder != s.owner) {
                         ui.label(format!(
                             "Captured · built by {} · {} crew",

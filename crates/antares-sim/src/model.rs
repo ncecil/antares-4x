@@ -253,6 +253,8 @@ pub enum Species {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Resident {
+    #[serde(default)]
+    pub origin: Option<EmpireId>,
     pub id: ResidentId,
     pub species: Species,
     pub allegiance: EmpireId,
@@ -262,6 +264,8 @@ pub struct Resident {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Colony {
+    #[serde(default)]
+    pub occupation: crate::Occupation,
     #[serde(default)]
     pub relocation: Option<StarId>,
     pub id: ColonyId,
