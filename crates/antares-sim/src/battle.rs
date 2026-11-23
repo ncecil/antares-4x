@@ -51,7 +51,7 @@ pub(crate) struct Encounters {
     #[serde(default)]
     pub(crate) officer_reports: Vec<TurnEvent>,
     #[serde(default)]
-    initiative: bool,
+    pub(crate) initiative: bool,
     pub(crate) wars: BTreeSet<(EmpireId, EmpireId)>,
     blockades: BTreeSet<ColonyId>,
     queue: Vec<BattleTarget>,

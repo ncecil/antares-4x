@@ -41,7 +41,7 @@ personalities = [1, 1, 2, 2, 3, 3, 3, 5, 5, 5]
 name = "Gnolam"
 color_rgb = [194, 155, 84]
 gravity = "Low"
-income_bonus = 1
+income_bonus = 2 # half-BC units
 fantastic_traders = true
 
 [[races]]

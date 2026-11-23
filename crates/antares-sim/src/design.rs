@@ -469,7 +469,7 @@ impl Empire {
                 i32::from(c.civilization.trait_bonuses[i][race.trait_levels[i] as usize - 1])
             }
         };
-        let trans = i32::from(race.trait_levels[28] == 1);
+        let trans = i32::from(race.trait_levels[29] == 1);
         let defense = 5 * speed
             + 100 * has("inertial_nullifier")
             + 50 * has("inertial_stabilizer")
@@ -1026,7 +1026,7 @@ impl GameState {
             .find(|d| e.known_techs.contains(&d.tech))
             .map_or(0, |d| d.warp);
         Ok((
-            (warp + 2 * i32::from(e.race(c).trait_levels[28] == 1)) as f32,
+            (warp + 2 * i32::from(e.race(c).trait_levels[29] == 1)) as f32,
             range,
         ))
     }

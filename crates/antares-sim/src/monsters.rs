@@ -483,6 +483,7 @@ impl GameState {
             id,
             name: f.name.clone(),
             race_id: self.empires[&self.player_empire].race_id.clone(),
+            custom_race: None,
             evolved_traits: Some([0; 31]),
             color_rgb: [160, 160, 160],
             ship_rules: self.empires[&self.player_empire].ship_rules,

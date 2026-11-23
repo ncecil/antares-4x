@@ -180,12 +180,9 @@ impl GameState {
                 Species::Android => -500 * industry[1],
                 Species::Native => -25 * food[3],
                 Species::Stock(id) => {
-                    let effective = empire.race(content);
-                    let race = if *id == empire.race_id {
-                        &*effective
-                    } else {
-                        &content.races[id]
-                    };
+                    let race = self
+                        .resident_race(content, c.owner, species)?
+                        .ok_or_else(|| missing("race", id))?;
                     let penalty = if *id == empire.race_id {
                         25 * (food[0] + industry[0])
                     } else if foreign_demand > 0 && race.diet != Diet::Lithovore {
@@ -334,11 +331,9 @@ impl GameState {
                 }
                 let job = if self.farmland(content, c)?
                     && y.local_net <= 0
-                    && (if *key == self.empires[&owner].race_id {
-                        self.empires[&owner].race(content).diet
-                    } else {
-                        content.races[key].diet
-                    }) == Diet::Organic
+                    && self
+                        .resident_race(content, owner, &species)?
+                        .is_some_and(|r| r.diet == Diet::Organic)
                 {
                     Job::Farmer
                 } else {

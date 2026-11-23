@@ -400,6 +400,8 @@ pub struct Empire {
     #[serde(default)]
     pub ship_rules: ShipRules,
     #[serde(default)]
+    pub custom_race: Option<crate::RaceDraft>,
+    #[serde(default)]
     pub evolved_traits: Option<[i8; 31]>,
     #[serde(default)]
     pub hyper_levels: BTreeMap<String, u32>,
@@ -423,6 +425,8 @@ pub struct Empire {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameState {
+    #[serde(default = "crate::GalaxyAge::legacy")]
+    pub galaxy_age: crate::GalaxyAge,
     #[serde(default)]
     pub(crate) campaign_id: String,
     #[serde(default)]

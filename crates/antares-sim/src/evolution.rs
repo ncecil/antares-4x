@@ -23,11 +23,7 @@ impl EvolutionDraft {
         if !e.can_evolve() {
             return Err(CommandError::Order("Evolutionary Mutation is unavailable"));
         }
-        let baseline = c
-            .races
-            .get(&e.race_id)
-            .ok_or_else(|| missing("race", &e.race_id))?
-            .trait_levels;
+        let baseline = e.race(c).trait_levels;
         let mut draft = Self {
             ratings: std::array::from_fn(|i| baseline[1 + i] as u8),
             toggles: std::array::from_fn(|i| match i {
@@ -183,10 +179,22 @@ impl Empire {
     }
     pub fn race<'a>(&self, c: &'a ContentRegistry) -> Cow<'a, Race> {
         let stock = &c.races[&self.race_id];
-        let Some(t) = self.evolved_traits else {
-            return Cow::Borrowed(stock);
-        };
-        let mut race = stock.clone();
+        if let Some(draft) = &self.custom_race {
+            let base = draft.race(c);
+            return Cow::Owned(match self.evolved_traits {
+                Some(t) => base.with_traits(c, t),
+                None => base,
+            });
+        }
+        match self.evolved_traits {
+            Some(t) => Cow::Owned(stock.with_traits(c, t)),
+            None => Cow::Borrowed(stock),
+        }
+    }
+}
+impl Race {
+    pub(crate) fn with_traits(&self, c: &ContentRegistry, t: [i8; 31]) -> Self {
+        let mut race = self.clone();
         let bonus = |i: usize| {
             if t[i] == 0 {
                 0
@@ -199,9 +207,16 @@ impl Empire {
         race.food_bonus = bonus(2) / 2;
         race.production_bonus = bonus(3);
         race.research_bonus = bonus(4);
-        if t[5] != stock.trait_levels[5] {
-            race.income_bonus = bonus(5);
-        }
+        race.income_bonus = bonus(5);
+        race.government = match t[0] {
+            0 => Government::Feudal,
+            4 => Government::Democracy,
+            6 => Government::Unification,
+            _ => Government::Dictatorship,
+        };
+        race.large_home = t[14] == 1;
+        race.rich_home = t[15] == 1;
+        race.artifact_home = t[16] == 1;
         race.gravity = if t[10] == 1 {
             Gravity::Low
         } else if t[11] == 1 {
@@ -223,6 +238,6 @@ impl Empire {
         race.tolerant = t[23] == 1;
         race.fantastic_traders = t[24] == 1;
         race.warlord = t[30] == 1;
-        Cow::Owned(race)
+        race
     }
 }

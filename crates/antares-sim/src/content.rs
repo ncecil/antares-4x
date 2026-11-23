@@ -212,6 +212,8 @@ pub(crate) struct WorldRules {
     pub gravity: [[usize; 5]; 5],
     pub satellite_type: [[usize; 5]; 10],
     pub planet_group: [[usize; 5]; 6],
+    pub stellar_weights: [[usize; 3]; 6],
+    pub old_climate: [[usize; 4]; 10],
     pub normal_climate: [[usize; 4]; 10],
     pub special_weights: [usize; 12],
     pub no_special_percent: usize,
@@ -356,6 +358,16 @@ impl ContentRegistry {
         }
     }
 
+    pub fn pick_cost(&self, slot: usize) -> Option<i32> {
+        self.civilization.pick_costs.get(slot).copied()
+    }
+    pub fn set_race_names(&mut self, names: &[String]) {
+        for race in self.races.values_mut() {
+            if let Some(name) = race.original_index.and_then(|i| names.get(i)) {
+                race.name.clone_from(name);
+            }
+        }
+    }
     pub fn set_system_names(&mut self, homes: Vec<String>, systems: Vec<String>) {
         self.home_names = homes;
         self.original_names = systems;
@@ -552,7 +564,10 @@ impl ContentRegistry {
             || w.gravity.iter().flatten().any(|v| *v > 2)
             || w.minerals.iter().flatten().any(|v| *v > 4)
             || w.planet_group.iter().flatten().any(|v| *v > 3)
-            || (0..4).any(|group| w.normal_climate.iter().all(|row| row[group] == 0))
+            || (0..3).any(|age| w.stellar_weights.iter().all(|row| row[age] == 0))
+            || [&w.old_climate, &w.normal_climate]
+                .iter()
+                .any(|table| (0..4).any(|group| table.iter().all(|row| row[group] == 0)))
             || w.satellite_type
                 .iter()
                 .flatten()
@@ -560,6 +575,8 @@ impl ContentRegistry {
             || w.special_weights
                 .iter()
                 .chain(w.normal_climate.iter().flatten())
+                .chain(w.old_climate.iter().flatten())
+                .chain(w.stellar_weights.iter().flatten())
                 .any(|v| *v > 255)
         {
             return Err(Invalid("worlds.toml: invalid generation table".into()));

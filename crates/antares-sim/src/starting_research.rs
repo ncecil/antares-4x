@@ -234,7 +234,7 @@ impl GameState {
         c: &ContentRegistry,
         owner: EmpireId,
     ) -> Result<(), CommandError> {
-        let r = &c.races[&self.empires[&owner].race_id];
+        let r = &*self.empires[&owner].race(c);
         let prefs = Preferences::new(r, &mut self.rng, self.empires[&owner].is_human);
         if !self.empires[&owner].is_human {
             self.empires.get_mut(&owner).unwrap().government_plan = Some(prefs);
@@ -282,7 +282,7 @@ impl GameState {
         prefs: Preferences,
         player_zero_output: Option<i32>,
     ) -> Result<Option<String>, CommandError> {
-        let r = &c.races[&self.empires[&owner].race_id];
+        let r = &*self.empires[&owner].race(c);
         let rank = |t: &Tech| c.research_field(&t.id).map_or(0, |f| f.rank);
         let mut techs: Vec<_> = c
             .techs

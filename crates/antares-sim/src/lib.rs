@@ -41,6 +41,8 @@ pub use design::*;
 pub use tactical::*;
 mod evolution;
 mod expedition;
+mod founding;
+pub use founding::*;
 mod freight;
 mod frontier;
 pub use evolution::*;

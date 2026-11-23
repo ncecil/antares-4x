@@ -167,7 +167,7 @@ pub(crate) fn normal_strength(
     let drive = best_tier(eq.drives.iter().map(|j| &j.tech), observer);
     let dodge = rules.drive_speed[drive] * 5
         + racial_bonus(c, observer, 6)
-        + 20 * i32::from(observer.race(c).trait_levels[28] == 1);
+        + 20 * i32::from(observer.race(c).trait_levels[29] == 1);
     let shield = eq.shields[shield_tier(observer)].value;
     let accuracy = if strategic {
         eq.computers[best_tier(eq.computers.iter().map(|j| &j.tech), owner)].value

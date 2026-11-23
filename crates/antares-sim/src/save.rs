@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, path::Path};
 use thiserror::Error;
 
-pub const SAVE_VERSION: u32 = 15;
+pub const SAVE_VERSION: u32 = 16;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveFile {
@@ -127,6 +127,24 @@ impl GameState {
         }
         if save.state.campaign_id.is_empty() {
             return Err(SaveError::InvalidState("Missing campaign identity".into()));
+        }
+        for e in save.state.empires.values() {
+            if let Some(draft) = &e.custom_race {
+                let vanilla;
+                let rules = if let Some(c) = content {
+                    c
+                } else {
+                    vanilla = ContentRegistry::vanilla()
+                        .map_err(|e| SaveError::InvalidState(e.to_string()))?;
+                    &vanilla
+                };
+                if e.race_id != draft.template {
+                    return Err(SaveError::InvalidState("Mismatched race template".into()));
+                }
+                draft
+                    .validate(rules)
+                    .map_err(|e| SaveError::InvalidState(e.to_string()))?;
+            }
         }
         save.state.validate_links()?;
         if header.save_version < 4 {

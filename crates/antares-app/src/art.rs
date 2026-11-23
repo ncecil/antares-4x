@@ -11,6 +11,7 @@ pub const UV: Rect = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
 
 pub struct Art {
     pub data_dir: std::path::PathBuf,
+    pub race_portraits: Vec<TextureHandle>,
     pub officer_portraits: Vec<TextureHandle>,
     pub officer_names: Vec<(String, String)>,
     pub officer_labels: Vec<String>,
@@ -70,6 +71,12 @@ impl Art {
         };
         Self {
             data_dir: a.data_dir().to_owned(),
+            race_portraits: a
+                .race_portraits
+                .iter()
+                .enumerate()
+                .map(|(i, p)| pixel_art(format!("Race {i}"), p))
+                .collect(),
             officer_names: a.officer_names.clone(),
             officer_labels: a.officer_labels.clone(),
             officer_portraits: a

@@ -119,7 +119,7 @@ pub fn surface(
             return None;
         }
     };
-    let race = &c.races()[&g.empires()[&colony.owner].race_id];
+    let race = g.empires()[&colony.owner].race(c);
     p.text(
         ui,
         p.area(4., 0., 632., 17.),
@@ -298,7 +298,7 @@ pub fn surface(
                     .map(|next| {
                         format!(
                             "{} #{} as {job:?}\nFood {:+} · {} net PP · {} RP\nHead ETA {}",
-                            species_label(c, r),
+                            species_label(g, c, colony.owner, r),
                             r.id.0,
                             next.food_net,
                             next.production,
@@ -324,7 +324,7 @@ pub fn surface(
                 dropped = true;
             }
         }
-        resident_portraits(ui, portraits, job, colony, c, &a.citizens, selected);
+        resident_portraits(ui, portraits, job, colony, (g, c), &a.citizens, selected);
     }
     if let Some(r) = picked {
         let strip = p.area(10., 151., 488., 26.);
@@ -335,7 +335,7 @@ pub fn surface(
             strip,
             format!(
                 "{} #{} · {:?}     Choose a highlighted job     Esc to cancel",
-                species_label(c, r),
+                species_label(g, c, colony.owner, r),
                 r.id.0,
                 r.job
             ),
@@ -415,13 +415,13 @@ pub fn surface(
     None
 }
 
-fn species_label(c: &ContentRegistry, r: &Resident) -> String {
+fn species_label(g: &GameState, c: &ContentRegistry, owner: EmpireId, r: &Resident) -> String {
     match &r.species {
-        Species::Stock(id) => c
-            .races()
-            .get(id)
-            .map_or(id.as_str(), |s| s.name.as_str())
-            .to_owned(),
+        Species::Stock(id) => g
+            .resident_race(c, owner, &r.species)
+            .ok()
+            .flatten()
+            .map_or_else(|| id.clone(), |race| race.name.clone()),
         Species::Native => "Native".into(),
         Species::Android => "Android".into(),
     }
@@ -438,10 +438,11 @@ fn resident_portraits(
     portraits: Rect,
     job: Job,
     colony: &Colony,
-    c: &ContentRegistry,
+    catalogs: (&GameState, &ContentRegistry),
     citizens: &[TextureHandle],
     selected: &mut Option<ResidentId>,
 ) {
+    let (g, c) = catalogs;
     let residents = colony.residents.iter().filter(|r| r.job == job);
     let count = residents.clone().count();
     if count == 0 {
@@ -484,7 +485,11 @@ fn resident_portraits(
                     if hit.clicked() || hit.drag_started() {
                         *selected = Some(r.id);
                     }
-                    hit.on_hover_text(format!("{} #{} · {job:?}", species_label(c, r), r.id.0));
+                    hit.on_hover_text(format!(
+                        "{} #{} · {job:?}",
+                        species_label(g, c, colony.owner, r),
+                        r.id.0
+                    ));
                 }
             });
     });
@@ -551,7 +556,13 @@ mod tests {
                     for job in Job::ALL {
                         let (_, portraits) = workforce_row(p, job);
                         resident_portraits(
-                            ui, portraits, job, &colony, &catalog, &citizens, &mut None,
+                            ui,
+                            portraits,
+                            job,
+                            &colony,
+                            (&game, &catalog),
+                            &citizens,
+                            &mut None,
                         );
                     }
                 });

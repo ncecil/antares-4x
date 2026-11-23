@@ -15,7 +15,7 @@ impl Species {
 }
 
 impl GameState {
-    fn resident_race<'a>(
+    pub fn resident_race<'a>(
         &self,
         c: &'a ContentRegistry,
         owner: EmpireId,
@@ -25,6 +25,14 @@ impl GameState {
             && self.empires[&owner].race_id == *key
         {
             return Ok(Some(self.empires[&owner].race(c)));
+        }
+        if let Species::Stock(key) = species
+            && let Some(empire) = self
+                .empires
+                .values()
+                .find(|e| e.custom_race.is_some() && e.race_id == *key)
+        {
+            return Ok(Some(empire.race(c)));
         }
         Ok(species.race(c)?.map(std::borrow::Cow::Borrowed))
     }
@@ -302,21 +310,25 @@ impl GameState {
             let percent = 100 + job_bonus[job as usize] + gravity + government + morale
                 - 25 * i32::from(r.conquered)
                 - 50 * i32::from(c.blockaded && job != Job::Scientist);
-            labor[job as usize] += (base.max(1) * i64::from(percent)
+            let half_penalty =
+                i64::from(job == Job::Farmer && race.is_some_and(|r| r.trait_levels[2] == 1));
+            // Food is measured in halves. Retain the fraction until all residents contribute.
+            let minimum = if job == Job::Farmer { 1 } else { 2 };
+            labor[job as usize] += ((2 * base - half_penalty).max(minimum) * i64::from(percent)
                 + if empire.is_human {
                     0
                 } else {
                     let bonus =
                         i64::from(content.civilization.ai_production[self.difficulty as usize]);
                     if job == Job::Farmer {
-                        bonus * 5 / 2
-                    } else {
                         bonus * 5
+                    } else {
+                        bonus * 10
                     }
                 })
             .max(0);
         }
-        let [farm, work, science] = labor.map(|v| (v + 50) / 100);
+        let [farm, work, science] = labor.map(|v| (v + 100) / 200);
         let polluting = work
             + if installed("robotic_factory") {
                 [5, 8, 10, 15, 20][p.richness as usize]

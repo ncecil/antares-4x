@@ -197,7 +197,7 @@ impl GameState {
                 {
                     continue;
                 }
-                let gov = c.races[&self.empires[&owner].race_id].government;
+                let gov = self.empires[&owner].race(c).government;
                 let multiplier = match key.as_str() {
                     "biospheres" | "automated_factory" => 8,
                     "marine_barracks" | "armor_barracks"

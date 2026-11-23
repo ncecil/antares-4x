@@ -132,6 +132,29 @@ impl GameState {
         difficulty: Difficulty,
         options: CampaignOptions,
     ) -> Result<Self, GalaxyError> {
+        Self::found_empire(
+            content,
+            config,
+            civilization,
+            ship_rules,
+            difficulty,
+            options,
+            &Founding {
+                age: GalaxyAge::Legacy,
+                ..Founding::default()
+            },
+        )
+    }
+
+    pub fn found_empire(
+        content: &ContentRegistry,
+        config: GalaxyConfig,
+        civilization: Civilization,
+        ship_rules: ShipRules,
+        difficulty: Difficulty,
+        options: CampaignOptions,
+        founding: &Founding,
+    ) -> Result<Self, GalaxyError> {
         let size = content
             .sizes
             .get(&config.size_id)
@@ -146,6 +169,17 @@ impl GameState {
                 max: size.max_empires,
             });
         }
+        let custom;
+        let player = if let Some(draft) = &founding.custom {
+            draft.validate(content)?;
+            if draft.template != player.id {
+                return Err(CommandError::Order("Choose the matching race template").into());
+            }
+            custom = draft.race(content);
+            &custom
+        } else {
+            player
+        };
         let mut rng = SimRng::new(config.seed);
         let mut name_draws = Vec::new();
         let mut discoveries = Vec::new();
@@ -161,7 +195,18 @@ impl GameState {
                 id,
                 name: String::new(),
                 position,
-                class: StarClass::ALL[rng.index(StarClass::ALL.len())],
+                class: StarClass::ALL[if founding.age == GalaxyAge::Legacy {
+                    rng.index(StarClass::ALL.len())
+                } else {
+                    weighted(
+                        &mut rng,
+                        content
+                            .worlds
+                            .stellar_weights
+                            .map(|row| row[founding.age as usize]),
+                    )
+                    .unwrap()
+                }],
                 planets: vec![],
             };
             for orbit in 0..=rng.index(5) as u8 {
@@ -173,7 +218,12 @@ impl GameState {
                 let size = w.size_threshold.partition_point(|&n| n < draw);
                 let mineral = w.minerals[rng.index(10)][spectral];
                 let group = w.planet_group[spectral][slot];
-                let climate = weighted(&mut rng, w.normal_climate.map(|row| row[group])).unwrap();
+                let climates = if founding.age == GalaxyAge::Old {
+                    &w.old_climate
+                } else {
+                    &w.normal_climate
+                };
+                let climate = weighted(&mut rng, climates.map(|row| row[group])).unwrap();
                 let body = match w.satellite_type[rng.index(10)][slot] {
                     1 | 4 => Body::AsteroidBelt,
                     2 => Body::GasGiant,
@@ -250,6 +300,7 @@ impl GameState {
         let first = StarId(rng.index(stars.len()) as u32);
         let homes = home_stars(&stars, first, config.empire_count);
         let mut state = Self {
+            galaxy_age: founding.age,
             campaign_id: format!(
                 "headless-v1-{:016x}-{}-{}-{}-{civilization:?}-{ship_rules:?}-{difficulty:?}-{}-{}",
                 config.seed,
@@ -300,9 +351,22 @@ impl GameState {
         let races = std::iter::once(player)
             .chain(content.races.values().filter(|race| race.id != player.id))
             .collect::<Vec<_>>();
+        let race_for = |i: usize| {
+            if founding.custom.is_some() && i >= races.len() && races.len() > 1 {
+                races[1 + (i - 1) % (races.len() - 1)]
+            } else {
+                races[i % races.len()]
+            }
+        };
         let mut used = BTreeSet::new();
         for (index, home) in homes.iter().enumerate() {
-            let race = races[index % races.len()];
+            let race = race_for(index);
+            if index == 0 && !founding.home.trim().is_empty() {
+                let name = founding.home.trim();
+                state.stars.get_mut(home).unwrap().name = name.to_owned();
+                used.insert(name.to_lowercase());
+                continue;
+            }
             if let Some(name) = race.original_index.and_then(|i| content.home_names.get(i))
                 && used.insert(name.to_lowercase())
             {
@@ -342,7 +406,7 @@ impl GameState {
             };
         }
         for (i, home) in homes.iter().copied().enumerate() {
-            let race = races[i % races.len()];
+            let race = race_for(i);
             let owner = EmpireId(i as u32);
             let planet_id = state.stars[&home].planets[0];
             let planet = state.planets.get_mut(&planet_id).unwrap();
@@ -359,6 +423,8 @@ impl GameState {
             };
             planet.richness = if race.rich_home {
                 MineralRichness::Rich
+            } else if race.trait_levels[15] == -1 {
+                MineralRichness::Poor
             } else {
                 MineralRichness::Abundant
             };
@@ -378,16 +444,29 @@ impl GameState {
                     visible_empires: Default::default(),
                     eliminated: false,
                     ship_rules,
+                    custom_race: if i == 0 {
+                        founding.custom.clone()
+                    } else {
+                        None
+                    },
                     evolved_traits: None,
                     hyper_levels: BTreeMap::new(),
                     id: owner,
-                    name: if i < races.len() {
+                    name: if i == 0 && !founding.ruler.trim().is_empty() {
+                        founding.ruler.trim().to_owned()
+                    } else if i < races.len() {
                         race.name.clone()
                     } else {
                         format!("{} {}", race.name, i / races.len() + 1)
                     },
                     race_id: race.id.clone(),
-                    color_rgb: race.color_rgb,
+                    color_rgb: if i == 0 {
+                        founding.banner.unwrap_or(race.color_rgb)
+                    } else if founding.banner == Some(race.color_rgb) {
+                        player.color_rgb
+                    } else {
+                        race.color_rgb
+                    },
                     is_human: i == 0,
                     library: BTreeMap::new(),
                     treasury: race.starting_treasury,
@@ -486,6 +565,7 @@ impl GameState {
         state.populate_discoveries(content, &discoveries, wormholes);
         state.populate_monsters(content, guard_sites, encounter_rng)?;
         state.record_surveys(content);
+        state.encounters.initiative = founding.initiative;
         Ok(state)
     }
 
@@ -529,11 +609,7 @@ impl GameState {
         owner: EmpireId,
         planet_id: PlanetId,
     ) -> Result<ColonyId, CommandError> {
-        let race_id = &self.empires[&owner].race_id;
-        let race = content
-            .races
-            .get(race_id)
-            .ok_or_else(|| missing("race", race_id))?;
+        let race = self.empires[&owner].race(content);
         let target = &self.planets[&planet_id];
         if target.body != Body::Planet {
             return Err(CommandError::Uninhabitable);
@@ -689,7 +765,7 @@ impl GameState {
     ) -> Result<(), CommandError> {
         let owner = self.colonies[&id].owner;
         let empire = &self.empires[&owner];
-        let race = &c.races[&empire.race_id];
+        let race = empire.race(c);
         let species = Species::Stock(race.id.clone());
         let capacity = self.species_limit(
             c,
@@ -762,7 +838,7 @@ impl GameState {
         p: &Planet,
     ) -> Result<i64, CommandError> {
         let e = &self.empires[&owner];
-        let race = &c.races[&e.race_id];
+        let race = e.race(c);
         let capacity =
             i64::from(self.species_limit(c, p, owner, &Species::Stock(e.race_id.clone()))?)
                 + 5 * i64::from(e.known_techs.contains("advanced_city_planning"))
@@ -1028,7 +1104,7 @@ impl GameState {
             let net: i32 = forecast.colonies.values().map(|y| y.local_net).sum();
             let e = self.empires.get_mut(&owner).unwrap();
             e.freight = (10 + deficits as u32 + (-net).max(0) as u32).div_ceil(5) * 5;
-            let tax_level = c.races[&e.race_id].trait_levels[5];
+            let tax_level = e.race(c).trait_levels[5];
             let tax_bonus = if tax_level > 0 {
                 i32::from(c.civilization.trait_bonuses[5][tax_level as usize - 1])
             } else {
