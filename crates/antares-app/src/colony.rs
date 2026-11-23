@@ -324,7 +324,15 @@ pub fn surface(
                 dropped = true;
             }
         }
-        resident_portraits(ui, portraits, job, colony, (g, c), &a.citizens, selected);
+        resident_portraits(
+            ui,
+            portraits,
+            job,
+            colony,
+            (g, c),
+            (&a.citizens, &a.mod_portraits),
+            selected,
+        );
     }
     if let Some(r) = picked {
         let strip = p.area(10., 151., 488., 26.);
@@ -439,7 +447,10 @@ fn resident_portraits(
     job: Job,
     colony: &Colony,
     catalogs: (&GameState, &ContentRegistry),
-    citizens: &[TextureHandle],
+    art: (
+        &[TextureHandle],
+        &std::collections::BTreeMap<String, TextureHandle>,
+    ),
     selected: &mut Option<ResidentId>,
 ) {
     let (g, c) = catalogs;
@@ -466,14 +477,15 @@ fn resident_portraits(
                         vec2(cell_width, height),
                     );
                     let hit = ui.interact(cell, ui.id().with(r.id), Sense::click_and_drag());
-                    let idx = match &r.species {
-                        Species::Stock(id) => {
-                            c.races()[id].original_index.unwrap_or(5).min(12) * 3 + job as usize
-                        }
-                        Species::Native => 40,
-                        Species::Android => 39,
-                    };
-                    fitted(ui, &citizens[idx], cell.shrink(height / 23.));
+                    if let Some(tex) = Art::citizen(art.0, art.1, c, &r.species, job as usize) {
+                        fitted(ui, tex, cell.shrink(height / 23.));
+                    } else {
+                        ui.painter().circle_filled(
+                            cell.center(),
+                            cell.width().min(cell.height()) * 0.3,
+                            ACCENT,
+                        );
+                    }
                     if *selected == Some(r.id) {
                         ui.painter().rect_stroke(
                             cell,
@@ -561,7 +573,7 @@ mod tests {
                             job,
                             &colony,
                             (&game, &catalog),
-                            &citizens,
+                            (&citizens, &Default::default()),
                             &mut None,
                         );
                     }

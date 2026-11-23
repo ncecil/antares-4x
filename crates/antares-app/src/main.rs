@@ -20,6 +20,7 @@ mod info;
 mod inspector;
 mod map;
 mod officers;
+mod packs;
 mod prospects;
 mod research;
 
@@ -43,11 +44,25 @@ struct Cli {
     #[arg(long)]
     data_dir: Option<PathBuf>,
 
+    /// Ordered mod directories (repeat the flag).
+    #[arg(long = "pack", global = true)]
+    packs: Vec<PathBuf>,
+    /// Load Pack 0 from this directory instead of the copy embedded in the binary.
+    #[arg(long, global = true)]
+    base_pack: Option<PathBuf>,
+    #[command(subcommand)]
+    action: Option<CliAction>,
+
     /// Load a JSON save file directly on startup.
     #[arg(long)]
     save: Option<PathBuf>,
 }
 
+#[derive(Debug, clap::Subcommand)]
+enum CliAction {
+    /// Validate Pack 0, ordered overrides and authored portraits without a MOO2 install.
+    Validate,
+}
 const QUICK_SAVE: &str = "saves/quicksave.json";
 
 fn main() -> std::process::ExitCode {
@@ -62,6 +77,17 @@ fn main() -> std::process::ExitCode {
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
+    let catalog = packs::Catalog::load(cli.base_pack.as_deref(), &cli.packs)?;
+    if cli.action.is_some() {
+        println!(
+            "Valid: {} ({} species, {} ordinary and special fields, {} presets)",
+            catalog.rules.packs,
+            catalog.rules.races().len(),
+            catalog.rules.fields().len(),
+            catalog.rules.sizes().len()
+        );
+        return Ok(());
+    }
     let mut atlas = AssetAtlas::load(cli.data_dir.as_deref()).map_err(|e| format!("{e}. Point --data-dir or ANTARES_DATA_DIR at your Master of Orion II installation or its data directory."))?;
     eprintln!("Antares assets: {}", atlas.data_dir().display());
     let options = eframe::NativeOptions {
@@ -75,24 +101,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "Antares",
         options,
         Box::new(move |cc| {
-            let mut content = ContentRegistry::load(
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"),
-            )?;
-            content.set_race_names(
-                atlas
-                    .officer_labels
-                    .get(0x285..0x292)
-                    .ok_or("ESTRINGS.LBX is missing the race names")?,
-            );
-            let names = &atlas.technology_names;
-            content.set_technology_names(&names[..83], &names[83..295], &names[295..344]);
-            content.set_system_names(
-                std::mem::take(&mut atlas.home_names),
-                std::mem::take(&mut atlas.system_names),
-            );
+            let names = packs::InstalledNames::take(&mut atlas)?;
             Ok(Box::new(Client::new(
                 &cc.egui_ctx,
-                content,
+                catalog,
+                names,
+                cli.base_pack,
                 atlas,
                 cli.save.as_deref(),
             )))
@@ -101,10 +115,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+type ActivePacks = (
+    std::sync::Arc<ContentRegistry>,
+    Vec<PathBuf>,
+    std::collections::BTreeMap<String, TextureHandle>,
+);
 struct Client {
     hall: Option<hall::Hall>,
     audio: audio::Audio,
-    content: ContentRegistry,
+    content: std::sync::Arc<ContentRegistry>,
+    names: packs::InstalledNames,
+    base_pack: Option<PathBuf>,
+    paths: Vec<PathBuf>,
+    manager: Option<packs::Manager>,
+    suspended: Option<ActivePacks>,
     art: Art,
     setup: Setup,
     campaign: Option<Campaign>,
@@ -114,7 +138,9 @@ struct Client {
 impl Client {
     fn new(
         ctx: &Context,
-        content: ContentRegistry,
+        mut catalog: packs::Catalog,
+        names: packs::InstalledNames,
+        base_pack: Option<PathBuf>,
         atlas: AssetAtlas,
         save: Option<&Path>,
     ) -> Self {
@@ -128,13 +154,21 @@ impl Client {
             style.spacing.item_spacing = vec2(8., 7.);
             style.spacing.button_padding = vec2(10., 5.);
         });
-        let setup = Setup::new(&content);
+        names.apply(&mut catalog.rules);
+        let setup = Setup::new(&catalog.rules);
+        let mut art = Art::new(ctx, &atlas);
+        art.set_portraits(ctx, catalog.portraits);
         let mut client = Self {
             hall: None,
             audio: audio::Audio::new(atlas.data_dir()),
-            content,
+            content: catalog.rules.into(),
+            paths: catalog.paths,
+            manager: None,
+            suspended: None,
+            names,
+            base_pack,
             setup,
-            art: Art::new(ctx, &atlas),
+            art,
             campaign: None,
             in_setup: true,
             notice: None,
@@ -148,10 +182,14 @@ impl Client {
         self.notice = Some((s.into(), Instant::now()));
     }
     fn load(&mut self, path: &Path) {
-        match GameState::load_from_file(path) {
+        match std::fs::read_to_string(path)
+            .map_err(antares_sim::SaveError::from)
+            .and_then(|json| GameState::load_campaign_json(&json, Some(&self.content)))
+        {
             Ok(game) => {
                 self.campaign = Some(Campaign::new(game, &self.content));
                 self.in_setup = false;
+                self.suspended = None;
                 self.notify(format!("Loaded {}", path.display()));
             }
             Err(e) => self.notify(e.to_string()),
@@ -205,12 +243,21 @@ impl eframe::App for Client {
                 .show(ctx, &self.content, &self.art, self.campaign.is_some())
             {
                 Some(SetupAction::Audio) => self.audio.settings_open = true,
-                Some(SetupAction::Resume) => self.in_setup = false,
+                Some(SetupAction::Resume) => {
+                    if let Some((c, paths, portraits)) = self.suspended.take() {
+                        self.content = c;
+                        self.paths = paths;
+                        self.art.mod_portraits = portraits;
+                    }
+                    self.in_setup = false;
+                }
+                Some(SetupAction::Packs) => self.manager = Some(packs::Manager::new(&self.paths)),
                 Some(SetupAction::Start) => match self.setup.generate(&self.content) {
                     Ok(game) => {
                         self.audio.cue(41);
                         self.campaign = Some(Campaign::new(game, &self.content));
                         self.in_setup = false;
+                        self.suspended = None;
                         self.notice = None;
                         if let Err(e) = self.setup.remember() {
                             self.notify(format!("Campaign started. Could not remember race: {e}"));
@@ -225,6 +272,34 @@ impl eframe::App for Client {
                     }
                 }
                 Some(SetupAction::Load) => self.load(Path::new(QUICK_SAVE)),
+                None => {}
+            }
+        }
+        if let Some(manager) = &mut self.manager {
+            let root = std::env::var_os("ANTARES_MOD_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("mods"));
+            match manager.show(ctx, &root) {
+                Some(false) => self.manager = None,
+                Some(true) => match packs::Catalog::load(self.base_pack.as_deref(), &manager.order)
+                {
+                    Ok(mut catalog) => {
+                        self.names.apply(&mut catalog.rules);
+                        if self.campaign.is_some() && self.suspended.is_none() {
+                            self.suspended = Some((
+                                self.content.clone(),
+                                self.paths.clone(),
+                                self.art.mod_portraits.clone(),
+                            ));
+                        }
+                        self.art.set_portraits(ctx, catalog.portraits);
+                        self.paths = catalog.paths;
+                        self.content = catalog.rules.into();
+                        self.setup = Setup::new(&self.content);
+                        self.manager = None;
+                    }
+                    Err(e) => manager.failure(e),
+                },
                 None => {}
             }
         }

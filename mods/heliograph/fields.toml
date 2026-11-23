@@ -1,0 +1,16 @@
+[[fields]]
+id = "light_collection"
+name = "Light Collection"
+discipline = "Heliography"
+rank = 1
+cost = 16
+members = ["solar_film"]
+
+[[fields]]
+id = "industrial_optics"
+name = "Industrial Optics"
+discipline = "Heliography"
+rank = 2
+previous = "light_collection"
+cost = 32
+members = ["furnace_optics"]

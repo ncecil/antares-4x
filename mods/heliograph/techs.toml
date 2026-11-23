@@ -1,0 +1,15 @@
+[[techs]]
+id = "solar_film"
+name = "Solar Film"
+field = "Heliography"
+cost = 16
+requires = []
+effects = {}
+
+[[techs]]
+id = "furnace_optics"
+name = "Furnace Optics"
+field = "Heliography"
+cost = 32
+requires = ["solar_film"]
+effects = { unlocks = ["solar_foundry"] }

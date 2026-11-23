@@ -208,31 +208,29 @@ impl Colonies {
                                     for (i, job) in Job::ALL.into_iter().enumerate() {
                                         ui.label(format!("{job:?} {}", col.jobs(job)));
                                         for r in col.residents.iter().filter(|r| r.job == job) {
-                                            let idx = match &r.species {
-                                                Species::Stock(id) => {
-                                                    c.races()[id]
-                                                        .original_index
-                                                        .unwrap_or(5)
-                                                        .min(12)
-                                                        * 3
-                                                        + i
-                                                }
-                                                Species::Native => 40,
-                                                Species::Android => 39,
-                                            };
-                                            let hit = ui
-                                                .add(
+                                            let selected = self.person == Some((id, r.id));
+                                            let hit = if let Some(tex) = Art::citizen(
+                                                &a.citizens,
+                                                &a.mod_portraits,
+                                                c,
+                                                &r.species,
+                                                i,
+                                            ) {
+                                                ui.add(
                                                     ImageButton::new(Image::new((
-                                                        a.citizens[idx].id(),
+                                                        tex.id(),
                                                         vec2(22., 24.),
                                                     )))
-                                                    .selected(self.person == Some((id, r.id))),
+                                                    .selected(selected),
                                                 )
-                                                .on_hover_text(format!(
-                                                    "{} #{} · {job:?}",
-                                                    who(r),
-                                                    r.id.0
-                                                ));
+                                            } else {
+                                                ui.selectable_label(selected, who(r))
+                                            }
+                                            .on_hover_text(format!(
+                                                "{} #{} · {job:?}",
+                                                who(r),
+                                                r.id.0
+                                            ));
                                             if hit.clicked() {
                                                 self.person = Some((id, r.id));
                                                 self.selected = Some(id);

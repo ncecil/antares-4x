@@ -1,6 +1,7 @@
 use super::*;
 use antares_sim::{Founding, GalaxyAge, RaceDraft};
 pub(super) enum SetupAction {
+    Packs,
     Resume,
     Hall,
     Audio,
@@ -235,10 +236,10 @@ impl Setup {
                     .id_salt(format!("setup-{page:?}"))
                     .max_height((ctx.screen_rect().height() - 215.).max(150.))
                     .show(ui, |ui| match page {
-                        Page::Galaxy => self.galaxy(ui, c),
+                        Page::Galaxy => {self.galaxy(ui, c);if c.packs.order.len()>1 {ui.label(format!("Packs: {}", c.packs.order.iter().map(|p|p.id.as_str()).collect::<Vec<_>>().join(" → ")));}},
                         Page::Race => {
                             ui.horizontal_top(|ui| {
-                                if let Some(tex) = c.races()[&self.race].original_index.and_then(|i| art.race_portraits.get(i)) {
+                                if let Some(tex) = art.portrait(&c.races()[&self.race]) {
                                     ui.image((tex.id(), vec2(172., 190.)));
                                 }
                                 ui.vertical(|ui| {
@@ -382,6 +383,7 @@ impl Setup {
                                 self.page = Page::Race;
                                 self.error.clear();
                             }
+                            if ui.button("Packs…").on_hover_text(c.packs.to_string()).clicked(){action=Some(SetupAction::Packs);}
                             if ui.button("Audio").clicked() {
                                 action = Some(SetupAction::Audio);
                             }

@@ -425,6 +425,8 @@ pub struct Empire {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameState {
+    #[serde(skip)]
+    pub(crate) packs: crate::PackSet,
     #[serde(default = "crate::GalaxyAge::legacy")]
     pub galaxy_age: crate::GalaxyAge,
     #[serde(default)]

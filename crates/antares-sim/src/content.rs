@@ -2,7 +2,6 @@ use crate::{Diet, Government, Gravity};
 use serde::{Deserialize, de::DeserializeOwned};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
     path::Path,
 };
 use thiserror::Error;
@@ -255,6 +254,9 @@ pub struct CivilizationRules {
 }
 #[derive(Debug)]
 pub struct ContentRegistry {
+    pub packs: crate::PackSet,
+    pub portraits: BTreeMap<String, (String, std::path::PathBuf)>,
+    pub(crate) authored: BTreeSet<(String, String)>,
     pub events: Vec<crate::EventRule>,
     pub(crate) antarans: crate::AntaranRules,
     pub(crate) encounter_designs: BTreeMap<String, crate::EncounterDesign>,
@@ -339,11 +341,23 @@ impl ContentRegistry {
         buildings: &[String],
     ) {
         for field in self.fields.values_mut() {
+            if self
+                .authored
+                .contains(&("fields.toml".into(), field.id.clone()))
+            {
+                continue;
+            }
             if let Some(name) = fields.get(usize::from(field.original)) {
                 field.name.clone_from(name);
             }
         }
         for tech in self.techs.values_mut() {
+            if self
+                .authored
+                .contains(&("techs.toml".into(), tech.id.clone()))
+            {
+                continue;
+            }
             if let Some(name) = tech
                 .application
                 .and_then(|id| applications.get(usize::from(id)))
@@ -352,6 +366,12 @@ impl ContentRegistry {
             }
         }
         for building in self.buildings.values_mut() {
+            if self
+                .authored
+                .contains(&("buildings.toml".into(), building.id.clone()))
+            {
+                continue;
+            }
             if let Some(name) = building.original_product.and_then(|id| buildings.get(id)) {
                 building.name.clone_from(name);
             }
@@ -363,6 +383,12 @@ impl ContentRegistry {
     }
     pub fn set_race_names(&mut self, names: &[String]) {
         for race in self.races.values_mut() {
+            if self
+                .authored
+                .contains(&("races.toml".into(), race.id.clone()))
+            {
+                continue;
+            }
             if let Some(name) = race.original_index.and_then(|i| names.get(i)) {
                 race.name.clone_from(name);
             }
@@ -375,42 +401,34 @@ impl ContentRegistry {
 
     /// Read a complete pack from the caller's directory.
     pub fn load(dir: impl AsRef<Path>) -> Result<Self, ContentError> {
-        let dir = dir.as_ref();
-        let read = |name: &str| {
-            let path = dir.join(name);
-            fs::read_to_string(&path).map_err(|source| ContentError::Read {
-                file: path.display().to_string(),
-                source,
-            })
-        };
-        Self::read_pack(dir, read)
+        Self::load_packs(Some(dir.as_ref()), &[])
     }
     pub(crate) fn vanilla() -> Result<Self, ContentError> {
-        Self::read_pack(Path::new("vanilla"), |file| {
-            Ok(match file {
-                "encounters.toml" => include_str!("../../../data/vanilla/encounters.toml"),
-                "events.toml" => include_str!("../../../data/vanilla/events.toml"),
-                "officers.toml" => include_str!("../../../data/vanilla/officers.toml"),
-                "buildings.toml" => include_str!("../../../data/vanilla/buildings.toml"),
-                "civilization.toml" => include_str!("../../../data/vanilla/civilization.toml"),
-                "equipment.toml" => include_str!("../../../data/vanilla/equipment.toml"),
-                "fields.toml" => include_str!("../../../data/vanilla/fields.toml"),
-                "galaxy.toml" => include_str!("../../../data/vanilla/galaxy.toml"),
-                "hulls.toml" => include_str!("../../../data/vanilla/hulls.toml"),
-                "projects.toml" => include_str!("../../../data/vanilla/projects.toml"),
-                "races.toml" => include_str!("../../../data/vanilla/races.toml"),
-                "techs.toml" => include_str!("../../../data/vanilla/techs.toml"),
-                "worlds.toml" => include_str!("../../../data/vanilla/worlds.toml"),
-                _ => {
-                    return Err(ContentError::Invalid(format!(
-                        "Unknown vanilla file {file}"
-                    )));
-                }
+        Self::load_packs(None, &[])
+    }
+    pub(crate) fn embedded(file: &str) -> Result<&'static str, ContentError> {
+        Ok(match file {
+            "encounters.toml" => include_str!("../../../data/vanilla/encounters.toml"),
+            "events.toml" => include_str!("../../../data/vanilla/events.toml"),
+            "officers.toml" => include_str!("../../../data/vanilla/officers.toml"),
+            "buildings.toml" => include_str!("../../../data/vanilla/buildings.toml"),
+            "civilization.toml" => include_str!("../../../data/vanilla/civilization.toml"),
+            "equipment.toml" => include_str!("../../../data/vanilla/equipment.toml"),
+            "fields.toml" => include_str!("../../../data/vanilla/fields.toml"),
+            "galaxy.toml" => include_str!("../../../data/vanilla/galaxy.toml"),
+            "hulls.toml" => include_str!("../../../data/vanilla/hulls.toml"),
+            "projects.toml" => include_str!("../../../data/vanilla/projects.toml"),
+            "races.toml" => include_str!("../../../data/vanilla/races.toml"),
+            "techs.toml" => include_str!("../../../data/vanilla/techs.toml"),
+            "worlds.toml" => include_str!("../../../data/vanilla/worlds.toml"),
+            _ => {
+                return Err(ContentError::Invalid(format!(
+                    "Unknown vanilla file {file}"
+                )));
             }
-            .to_owned())
         })
     }
-    fn read_pack(
+    pub(crate) fn read_pack(
         dir: &Path,
         read: impl Fn(&str) -> Result<String, ContentError>,
     ) -> Result<Self, ContentError> {
@@ -454,6 +472,9 @@ impl ContentRegistry {
         let designs: EncountersPack =
             parse(&dir.join("encounters.toml"), &read("encounters.toml")?)?;
         let mut registry = Self {
+            packs: Default::default(),
+            portraits: Default::default(),
+            authored: Default::default(),
             antarans: designs.antarans,
             encounter_designs: index("encounters.toml", designs.designs, |d| &d.id)?,
 
@@ -533,7 +554,6 @@ impl ContentRegistry {
             || self.civilization.pick_costs.len() != 57
             || self.civilization.category_weights.len() != 50
             || self.civilization.category_additive.len() != 50
-            || self.techs.values().any(|t| t.category >= 50)
             || self
                 .civilization
                 .building_order
@@ -682,7 +702,8 @@ impl ContentRegistry {
             }
         }
         for tech in self.techs.values() {
-            if tech.cost <= 0
+            if tech.category >= 50
+                || tech.cost <= 0
                 || !tech.effects.fuel_range_bonus.is_finite()
                 || !tech.effects.fleet_speed_bonus.is_finite()
                 || tech.effects.fuel_range_bonus < 0.0

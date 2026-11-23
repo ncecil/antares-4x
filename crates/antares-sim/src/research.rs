@@ -16,6 +16,7 @@ pub struct ResearchField {
     pub id: String,
     pub name: String,
     pub discipline: String,
+    #[serde(default = "no_original_field")]
     pub original: u16,
     #[serde(default)]
     pub rank: usize,
@@ -29,6 +30,9 @@ pub struct ResearchField {
     pub starting: bool,
     #[serde(default)]
     pub kind: FieldKind,
+}
+fn no_original_field() -> u16 {
+    u16::MAX
 }
 impl Empire {
     pub(crate) fn initialize_fields(&mut self, fields: &BTreeMap<String, ResearchField>) {
@@ -123,7 +127,8 @@ impl Empire {
             return false;
         }
         match tech.application {
-            None | Some(0 | 32 | 125 | 204..) => false,
+            None => tech.source == ApplicationSource::Research && self.legal_application(c, tech),
+            Some(0 | 32 | 125 | 204..) => false,
             Some(42 | 65 | 77 | 92) => self.legal_application(c, tech),
             _ => true,
         }
@@ -154,7 +159,14 @@ impl Empire {
                 .filter(|key| self.legal_application(c, &c.techs[*key]))
                 .collect();
             let mut rng = SimRng::new(
-                self.research_seed ^ u64::from(field.original).wrapping_mul(0x9e3779b97f4a7c15),
+                self.research_seed
+                    ^ if field.original == u16::MAX {
+                        field.id.bytes().fold(0xcbf29ce484222325u64, |n, b| {
+                            (n ^ u64::from(b)).wrapping_mul(0x100000001b3)
+                        })
+                    } else {
+                        u64::from(field.original).wrapping_mul(0x9e3779b97f4a7c15)
+                    },
             );
             while !choices.is_empty() {
                 let choice = choices.swap_remove(rng.index(choices.len()));
@@ -199,10 +211,9 @@ impl Empire {
         while let Some(field) = c.fields.values().find(|f| {
             f.kind == FieldKind::Ordinary
                 && self.open_field(f)
-                && !f
-                    .members
-                    .iter()
-                    .any(|key| self.can_research(c, &c.techs[key]))
+                && !f.members.iter().any(|key| {
+                    !self.known_techs.contains(key) && self.legal_application(c, &c.techs[key])
+                })
         }) {
             self.research_fields
                 .get_or_insert_default()
@@ -254,9 +265,14 @@ impl GameState {
         let mut applications: Vec<_> = c
             .techs
             .values()
-            .filter(|t| t.application.is_some_and(|n| (1..204).contains(&n)))
+            .filter(|t| {
+                t.application
+                    .map_or(t.source == ApplicationSource::Research, |n| {
+                        (1..204).contains(&n)
+                    })
+            })
             .collect();
-        applications.sort_by_key(|t| t.application);
+        applications.sort_by_key(|t| t.application.unwrap_or(u16::MAX));
         let count = if self.rng.index(4) == 3 { 2 } else { 1 };
         let empire = self.empires.get_mut(&owner).unwrap();
         let mut grants = Vec::new();
@@ -296,12 +312,17 @@ impl ContentRegistry {
     pub(crate) fn validate_fields(&mut self) -> Result<(), ContentError> {
         let mut originals = BTreeSet::new();
         for f in self.fields.values() {
-            if !originals.insert(f.original)
+            if let Some(id) = &f.previous
+                && !self.fields.contains_key(id)
+            {
+                return Err(ContentError::Invalid(format!(
+                    "fields.toml: {} references missing previous field {id}",
+                    f.id
+                )));
+            }
+            if f.original != u16::MAX && !originals.insert(f.original)
                 || (f.members.is_empty() != (f.kind == FieldKind::External))
                 || f.cost < 0
-                || f.previous
-                    .as_ref()
-                    .is_some_and(|id| !self.fields.contains_key(id))
             {
                 return Err(ContentError::Invalid(format!(
                     "Invalid research field {}",

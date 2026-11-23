@@ -287,7 +287,10 @@ impl GameState {
         let mut techs: Vec<_> = c
             .techs
             .values()
-            .filter(|t| t.application.is_some_and(|a| (1..204).contains(&a)))
+            .filter(|t| {
+                t.application.is_some_and(|a| (1..204).contains(&a))
+                    || t.application.is_none() && t.source == ApplicationSource::Research
+            })
             .collect();
         techs.sort_by_key(|t| t.application);
         {
@@ -299,11 +302,11 @@ impl GameState {
                 let cat = t.category as usize;
                 if e.known_techs.contains(&t.id) {
                     known[cat] = rank(t);
-                    if t.application < Some(75) {
+                    if t.application.is_some_and(|a| a < 75) {
                         own_early[cat] = own_early[cat].max(rank(t));
                     }
                 }
-                if t.application < Some(75)
+                if t.application.is_some_and(|a| a < 75)
                     && self
                         .empires
                         .values()

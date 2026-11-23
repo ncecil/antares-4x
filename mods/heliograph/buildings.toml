@@ -1,0 +1,7 @@
+[[buildings]]
+id = "solar_foundry"
+name = "Solar Foundry"
+cost = 24
+maintenance = 1
+requires_tech = "furnace_optics"
+effects = { flat_production = 5 }

@@ -1,0 +1,9 @@
+[[races]]
+id = "aerial"
+name = "Aerial"
+color_rgb = [108, 215, 181]
+trait_levels = [6,0,0,0,3,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+government = "Unification"
+research_bonus = 2
+gravity = "Low"
+personalities = [3,4,4,4,4,4,4,4,4,5]

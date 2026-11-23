@@ -1,0 +1,9 @@
+[[sizes]]
+id = "expanse"
+width = 4000.0
+height = 2600.0
+star_count = 144
+min_star_spacing = 110.0
+default_empires = 12
+max_empires = 18
+score_rank = 5

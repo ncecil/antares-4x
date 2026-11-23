@@ -11,6 +11,7 @@ pub const UV: Rect = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
 
 pub struct Art {
     pub data_dir: std::path::PathBuf,
+    pub mod_portraits: BTreeMap<String, TextureHandle>,
     pub race_portraits: Vec<TextureHandle>,
     pub officer_portraits: Vec<TextureHandle>,
     pub officer_names: Vec<(String, String)>,
@@ -41,6 +42,51 @@ pub struct Art {
     pub console: TextureHandle,
 }
 impl Art {
+    pub fn set_portraits(&mut self, ctx: &Context, images: BTreeMap<String, RgbaImage>) {
+        self.mod_portraits = images
+            .into_iter()
+            .map(|(id, p)| {
+                let image = ColorImage::from_rgba_unmultiplied(
+                    [p.width as usize, p.height as usize],
+                    &p.pixels,
+                );
+                let tex = ctx.load_texture(format!("Portrait {id}"), image, TextureOptions::LINEAR);
+                (id, tex)
+            })
+            .collect();
+    }
+    pub fn portrait(&self, r: &antares_sim::Race) -> Option<&TextureHandle> {
+        self.mod_portraits
+            .get(&r.id)
+            .or_else(|| r.original_index.and_then(|i| self.race_portraits.get(i)))
+    }
+
+    pub fn ambassador(&self, race: &antares_sim::Race) -> Option<&TextureHandle> {
+        self.mod_portraits
+            .get(&race.id)
+            .or_else(|| race.original_index.and_then(|i| self.ambassadors.get(i)))
+    }
+
+    pub fn citizen<'a>(
+        citizens: &'a [TextureHandle],
+        portraits: &'a BTreeMap<String, TextureHandle>,
+        c: &ContentRegistry,
+        species: &antares_sim::Species,
+        job: usize,
+    ) -> Option<&'a TextureHandle> {
+        use antares_sim::Species;
+        match species {
+            Species::Stock(id) => c
+                .races()
+                .get(id)?
+                .original_index
+                .and_then(|i| citizens.get(i * 3 + job))
+                .or_else(|| portraits.get(id)),
+            Species::Native => citizens.get(40),
+            Species::Android => citizens.get(39),
+        }
+    }
+
     pub fn new(ctx: &Context, a: &AssetAtlas) -> Self {
         let buffer = |i: &RgbaImage| {
             ColorImage::from_rgba_unmultiplied([i.width as usize, i.height as usize], &i.pixels)
@@ -71,6 +117,7 @@ impl Art {
         };
         Self {
             data_dir: a.data_dir().to_owned(),
+            mod_portraits: Default::default(),
             race_portraits: a
                 .race_portraits
                 .iter()

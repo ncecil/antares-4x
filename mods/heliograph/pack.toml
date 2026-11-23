@@ -1,0 +1,6 @@
+schema = 1
+id = "heliograph"
+version = "1.0"
+
+[portraits]
+aerial = "aerial.png"

@@ -1,0 +1,10 @@
+[[hulls]]
+id = "colony_ship"
+requires_tech = "colony_ship"
+name = "Colony Ship"
+cost = 400
+speed = 2.0
+fuel_range = 4.0
+extended_fuel = true
+can_colonize = true
+hull_class = "Colony"

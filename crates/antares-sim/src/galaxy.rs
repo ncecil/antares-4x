@@ -300,6 +300,7 @@ impl GameState {
         let first = StarId(rng.index(stars.len()) as u32);
         let homes = home_stars(&stars, first, config.empire_count);
         let mut state = Self {
+            packs: content.packs.clone(),
             galaxy_age: founding.age,
             campaign_id: format!(
                 "headless-v1-{:016x}-{}-{}-{}-{civilization:?}-{ship_rules:?}-{difficulty:?}-{}-{}",

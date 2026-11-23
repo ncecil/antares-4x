@@ -303,11 +303,7 @@ impl Presentation {
                 let scale = (rect.width() / 640.).min(rect.height() / 480.);
                 let center = rect.center() + vec2(0., 20.) * scale;
                 let empire = &g.empires()[&g.player_empire()];
-                if let Some(race) = empire
-                    .race(c)
-                    .original_index
-                    .and_then(|i| a.ambassadors.get(i))
-                {
+                if let Some(race) = a.ambassador(&empire.race(c)) {
                     fitted(
                         left,
                         race,

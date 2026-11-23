@@ -3,10 +3,12 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, path::Path};
 use thiserror::Error;
 
-pub const SAVE_VERSION: u32 = 16;
+pub const SAVE_VERSION: u32 = 17;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveFile {
+    #[serde(default)]
+    pub content: Option<PackSet>,
     pub save_version: u32,
     pub state: GameState,
 }
@@ -35,6 +37,7 @@ impl GameState {
     pub fn save_to_json(&self) -> Result<String, SaveError> {
         Ok(serde_json::to_string_pretty(&SaveFile {
             save_version: SAVE_VERSION,
+            content: Some(self.packs.clone()),
             state: self.clone(),
         })?)
     }
@@ -60,6 +63,32 @@ impl GameState {
         } else {
             serde_json::from_str(json)?
         };
+        let available = match content {
+            Some(c) => c,
+            None => ContentRegistry::default_content()
+                .map_err(|e| SaveError::InvalidState(e.to_string()))?,
+        };
+        let expected = match &save.content {
+            Some(p) => p,
+            None if header.save_version < 17 => {
+                &ContentRegistry::default_content()
+                    .map_err(|e| SaveError::InvalidState(e.to_string()))?
+                    .packs
+            }
+            None => {
+                return Err(SaveError::InvalidState(
+                    "Missing ordered content identity".into(),
+                ));
+            }
+        };
+        if &available.packs != expected {
+            return Err(SaveError::InvalidState(format!(
+                "Campaign expects {expected}. Available: {}. Activate the listed versions in that order (one --pack DIRECTORY each), then reopen this save.",
+                available.packs
+            )));
+        }
+        save.state.packs = expected.clone();
+        let content = Some(available);
         if save
             .state
             .empires
@@ -371,6 +400,7 @@ impl GameState {
             tmp.as_file(),
             &SaveFile {
                 save_version: SAVE_VERSION,
+                content: Some(self.packs.clone()),
                 state: self.clone(),
             },
         )?;

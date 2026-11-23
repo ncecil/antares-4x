@@ -46,6 +46,7 @@ pub fn show(
                 discipline,
                 heading,
                 empire.research_cost(c, tech),
+                field.map(|f| f.id.as_str()),
             ))
             .or_insert_with(Vec::new)
             .push(tech);
@@ -84,7 +85,7 @@ pub fn show(
                     while fields.peek().is_some() {
                         ui.columns(2, |columns| {
                             for ui in columns {
-                                let Some(((index, discipline, field, cost), choices)) =
+                                let Some(((index, discipline, field, cost, _), choices)) =
                                     fields.next()
                                 else {
                                     break;

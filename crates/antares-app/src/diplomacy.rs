@@ -151,9 +151,7 @@ impl Races {
                 ui.separator();
                 let width = (ui.available_width() * 0.4).min(390.);
                 ui.horizontal_top(|ui| {
-                    if let Some(tex) = c.races()[&other.race_id]
-                        .original_index
-                        .and_then(|i| art.ambassadors.get(i))
+                    if let Some(tex) = art.ambassador(&other.race(c))
                     {
                         ui.image((tex.id(), tex.size_vec2() * (width / tex.size_vec2().x)));
                     }
