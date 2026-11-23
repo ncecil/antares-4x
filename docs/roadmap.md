@@ -37,7 +37,10 @@ The [whole-game design](game-design.md) describes the original campaign and its 
 **What you can play:** Widescreen turn-based tactical combat grid with initiative, ship facing/movement, beams, missiles, torpedoes, fighters, ship specials, directional shields/armor/internal damage, star bases & missile bases, orbital bombardment, ground troop invasion & assimilation, tactical combat AI, and instant Auto-resolve.
 
 ## M5 — AI Opponents & Empire Management
-**Spec:** `docs/specs/m5-ai-and-empire.md` *(upcoming)*  
+**Spec.** [Compete with empires that can run a campaign](specs/m5-ai-and-empire.md)
+
+**Execution order.** [COR-1561](https://linear.app/corvyd/issue/COR-1561) → [COR-1562](https://linear.app/corvyd/issue/COR-1562) → [COR-1563](https://linear.app/corvyd/issue/COR-1563) → [COR-1564](https://linear.app/corvyd/issue/COR-1564).
+
 **What you can play:** Real multi-empire campaigns against strategic AI opponents (scouting, expansion, colony management, ship design, offensive/defensive fleet staging, difficulty levels) plus empire overview screens: Colonies list, Info/Graphs and Turn Summary, with rival activity visible in the Planets and Fleets views introduced in M3.
 
 ## M6 — Diplomacy, Espionage & Leaders
