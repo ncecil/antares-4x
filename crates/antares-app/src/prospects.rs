@@ -62,12 +62,12 @@ impl Prospects {
                     .min()
                     .unwrap_or(0);
                 for &id in &s.planets {
-                    let p = &g.planets()[&id];
-                    let eligible = g.settlement_eligible(
-                        owner,
-                        id,
-                        ship.is_some_and(|s| s.hull_id == "outpost_ship"),
-                    );
+                    let Some(survey) = g.planet_survey(owner, id) else {
+                        continue;
+                    };
+                    let p = &survey.planet;
+                    let eligible =
+                        survey.eligible(owner, ship.is_some_and(|s| s.hull_id == "outpost_ship"));
                     let reach = ship
                         .and_then(|s| g.ship_movement(c, s.id).ok())
                         .is_some_and(|(_, range)| pc as f32 <= range);
@@ -82,15 +82,18 @@ impl Prospects {
                 .max_height(ctx.screen_rect().height() * 0.42)
                 .show(ui, |ui| {
                     for (pc, star, orbit, id, eligible) in rows {
-                        let p = &g.planets()[&id];
+                        let Some(survey) = g.planet_survey(owner, id) else {
+                            continue;
+                        };
+                        let p = &survey.planet;
                         let class = if p.body == Body::Planet {
                             format!("{:?} {:?} · {:?}", p.size, p.climate, p.richness)
                         } else {
                             format!("{:?}", p.body)
                         };
-                        let status = if g.outposts().contains_key(&id) {
+                        let status = if survey.outpost {
                             "Outpost"
-                        } else if p.colony_id.is_some() {
+                        } else if survey.owner.is_some() {
                             "Colony"
                         } else if eligible {
                             "Available"
@@ -100,7 +103,11 @@ impl Prospects {
                         ui.selectable_value(
                             &mut self.target,
                             Some(id),
-                            format!("{star} {}    {class}    {pc} pc    {status}", orbit + 1),
+                            format!(
+                                "{star} {}    {class}    {pc} pc    {status} · observed T{}",
+                                orbit + 1,
+                                survey.turn
+                            ),
                         );
                     }
                 });

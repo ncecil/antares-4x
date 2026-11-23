@@ -323,6 +323,7 @@ impl GameState {
             state.empires.insert(
                 owner,
                 Empire {
+                    surveys: Default::default(),
                     government_plan: None,
                     last_income: 0,
                     visible_empires: Default::default(),
@@ -425,6 +426,7 @@ impl GameState {
                 });
             }
         }
+        state.record_surveys();
         state.initialize_governments(content)?;
         state.refresh_contacts(content);
         Ok(state)
@@ -478,6 +480,10 @@ impl GameState {
         let target = &self.planets[&planet_id];
         if target.body != Body::Planet {
             return Err(CommandError::Uninhabitable);
+        }
+        if target.colony_id.is_some() || self.outposts.get(&planet_id).is_some_and(|e| *e != owner)
+        {
+            return Err(CommandError::AlreadyColonized);
         }
         let natives = target.special == Special::Natives;
         self.next_resident_id
@@ -533,6 +539,15 @@ impl GameState {
                 production_stored: 0,
             },
         );
+        // Even rivals with a yard in the same system can race for one orbit.
+        // Keep the loser's accumulated ordinary PP and its remaining queue.
+        for other in self.colonies.values_mut() {
+            let claimed = |item: &BuildItem| matches!(item,BuildItem::Site(_,p) if *p==planet_id);
+            if other.build_queue.first().is_some_and(claimed) {
+                other.paid_work = 0;
+            }
+            other.build_queue.retain(|item| !claimed(item));
+        }
         Ok(id)
     }
     pub(crate) fn orbiting_fleet(

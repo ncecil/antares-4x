@@ -26,6 +26,7 @@ impl GameState {
             {
                 self.apply_command(c, owner, PlayerCommand::SelectResearch { tech_id })?;
             }
+            let sites = self.plan_frontier(c, owner)?;
             let colonies: Vec<_> = self.forecast(c, owner)?.colonies.into_keys().collect();
             let [mut rw, mut iw] = c.civilization.balance_weights;
             rw += self.empires[&owner]
@@ -53,7 +54,7 @@ impl GameState {
                 + i64::from(summary.freight_upkeep)
                 + i64::from(summary.command_cost);
             for id in colonies {
-                if let Some(order) = self.yard_order(c, owner, id)? {
+                if let Some(order) = self.yard_order(c, id, &sites)? {
                     self.apply_command(c, owner, order)?;
                 }
                 if let Ok((head, price)) = self.buy_quote(c, id)
@@ -78,8 +79,8 @@ impl GameState {
     fn yard_order(
         &self,
         c: &ContentRegistry,
-        owner: EmpireId,
         id: ColonyId,
+        sites: &[PlanetId],
     ) -> Result<Option<PlayerCommand>, CommandError> {
         let col = &self.colonies[&id];
         let head = col.build_queue.first();
@@ -92,22 +93,7 @@ impl GameState {
         if col.build_queue.len() > 1 {
             return Ok(None);
         }
-        let mut queue = Vec::new();
-        let surveyor = BuildItem::Ship("scout".into());
-        if !self.ships.values().any(|s| s.owner == owner)
-            && self.check_product(c, col, &surveyor).is_ok()
-            && !self
-                .colonies
-                .values()
-                .filter(|v| v.owner == owner)
-                .any(|v| {
-                    v.build_queue
-                        .iter()
-                        .any(|i| matches!(i, BuildItem::Reserved(_)))
-                })
-        {
-            queue.push(surveyor);
-        }
+        let queue = self.expansion_build(c, col, sites)?.into_iter().collect();
         Ok(Some(PlayerCommand::ConfigureQueue {
             colony_id: id,
             queue,
@@ -127,7 +113,21 @@ impl GameState {
         // Evaluate adjacent legal assignments with the same local rounding and freight
         // routing used on End Turn. Specialty and conquered status affect the marginal yield.
         let mut trial = self.clone();
-        let mut score = trial.staff_score(c, owner, rw, iw)?;
+        let freight = i64::from(
+            self.empires[&owner]
+                .freight
+                .saturating_sub(self.reserved_freight(owner)),
+        );
+        let mut rows = std::collections::BTreeMap::new();
+        let mut total = [0; 7];
+        for &id in colonies {
+            let row = trial.staff_row(c, id)?;
+            for (sum, value) in total.iter_mut().zip(row) {
+                *sum += value;
+            }
+            rows.insert(id, row);
+        }
+        let mut score = staff_score(total, freight, rw, iw);
         loop {
             let mut best = None;
             let mut best_score = score;
@@ -157,60 +157,76 @@ impl GameState {
                             continue;
                         }
                         trial.colonies.get_mut(&id).unwrap().residents[index].job = job;
-                        let candidate = trial.staff_score(c, owner, rw, iw)?;
+                        let row = trial.staff_row(c, id)?;
+                        let next = std::array::from_fn(|i| total[i] - rows[&id][i] + row[i]);
+                        let candidate = staff_score(next, freight, rw, iw);
                         trial.colonies.get_mut(&id).unwrap().residents[index].job = from;
                         if candidate > best_score {
                             best_score = candidate;
-                            best = Some(PlayerCommand::AssignResident {
-                                colony_id: id,
-                                resident_id: person,
-                                job,
-                            });
+                            best = Some((
+                                id,
+                                row,
+                                next,
+                                PlayerCommand::AssignResident {
+                                    colony_id: id,
+                                    resident_id: person,
+                                    job,
+                                },
+                            ));
                         }
                     }
                 }
             }
-            let Some(order) = best else {
+            let Some((id, row, next, order)) = best else {
                 break;
             };
             trial.apply_command(c, owner, order.clone())?;
             self.apply_command(c, owner, order)?;
+            rows.insert(id, row);
+            total = next;
             score = best_score;
         }
         Ok(())
     }
 
-    fn staff_score(
-        &self,
-        c: &ContentRegistry,
-        owner: EmpireId,
-        rw: u32,
-        iw: u32,
-    ) -> Result<[i64; 5], CommandError> {
-        let mut deficit = 0;
-        let mut minimum = 0;
-        let mut farmers = 0;
-        let mut science = 0;
-        let mut industry = 0;
-        for (id, y) in self.forecast(c, owner)?.colonies {
-            let col = &self.colonies[&id];
-            deficit += i64::from(y.food_net.min(0));
-            minimum -= i64::from(
-                col.population()
-                    .div_ceil(5)
-                    .saturating_sub(col.jobs(Job::Worker)),
-            );
-            minimum -= i64::from((y.industry_demand - y.gross_production + y.cleanup).max(0));
-            farmers += i64::from(col.jobs(Job::Farmer));
-            science += i64::from(y.research);
-            industry += i64::from(y.production);
-        }
+    fn staff_row(&self, c: &ContentRegistry, id: ColonyId) -> Result<[i64; 7], CommandError> {
+        let col = &self.colonies[&id];
+        let y = self.local_yields(c, id)?;
+        let food = i64::from(y.local_net);
+        let minimum = col.population().div_ceil(5).saturating_sub(col.workers());
         Ok([
-            deficit,
-            minimum,
-            -farmers,
-            -(science * i64::from(rw) - industry * i64::from(iw)).abs(),
-            science + industry,
+            if col.blockaded { food.min(0) } else { 0 },
+            if col.blockaded { 0 } else { food.min(0) },
+            if col.blockaded { 0 } else { food.max(0) },
+            -i64::from(minimum)
+                - i64::from((y.industry_demand - y.gross_production + y.cleanup).max(0)),
+            -i64::from(col.farmers()),
+            i64::from(y.research),
+            i64::from(y.production),
         ])
     }
+}
+
+// Freight can cover only unblocked deficits, up to both the surplus and the free fleet.
+fn staff_score(
+    [
+        isolated,
+        deficit,
+        surplus,
+        minimum,
+        farmers,
+        science,
+        industry,
+    ]: [i64; 7],
+    freight: i64,
+    rw: u32,
+    iw: u32,
+) -> [i64; 5] {
+    [
+        isolated + (deficit + surplus.min(freight)).min(0),
+        minimum,
+        farmers,
+        -(science * i64::from(rw) - industry * i64::from(iw)).abs(),
+        science + industry,
+    ]
 }

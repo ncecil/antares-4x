@@ -64,14 +64,23 @@ impl GameState {
         if !outpost && !c.hulls[&vessel.hull_id].can_colonize {
             return Err(CommandError::NoColonyShip);
         }
-        if !self.settlement_eligible(owner, target, outpost) {
-            return Err(
-                if p.colony_id.is_some() || self.outposts.contains_key(&p.id) {
-                    CommandError::AlreadyColonized
-                } else {
-                    CommandError::Uninhabitable
-                },
-            );
+        let (eligible, occupied) = if self.empires[&owner].is_human {
+            let survey = self
+                .planet_survey(owner, target)
+                .ok_or(CommandError::Order("Return to survey this orbit"))?;
+            (survey.eligible(owner, outpost), survey.owner.is_some())
+        } else {
+            (
+                self.settlement_eligible(owner, target, outpost),
+                p.colony_id.is_some() || self.outposts.contains_key(&target),
+            )
+        };
+        if !eligible {
+            return Err(if occupied {
+                CommandError::AlreadyColonized
+            } else {
+                CommandError::Uninhabitable
+            });
         }
         if fleet.location != FleetLocation::Orbiting(p.star_id)
             && !self.in_range(owner, p.star_id, self.ship_movement(c, ship)?.1)

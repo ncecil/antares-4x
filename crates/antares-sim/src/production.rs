@@ -385,7 +385,20 @@ impl GameState {
             let shortage = (-summary.food_net).max(0) as usize;
             let conquered = col.residents.iter().any(|r| r.conquered);
             let mut weighted = Vec::new();
-            for item in self.offers(c, col) {
+            // The governor only weights buildings and Trade Goods. Quoting the entire
+            // design library for each idle colony makes large settled empires expensive.
+            let candidates = c
+                .buildings
+                .values()
+                .filter(|b| !matches!(b.kind, BuildingKind::ColonyBase | BuildingKind::Artificial))
+                .map(|b| BuildItem::Building(b.id.clone()))
+                .chain(
+                    c.projects
+                        .values()
+                        .filter(|p| p.kind == ProjectKind::TradeGoods)
+                        .map(|p| BuildItem::Project(p.id.clone())),
+                );
+            for item in candidates.filter(|item| self.check_product(c, col, item).is_ok()) {
                 let weight = match &item {
                     BuildItem::Building(k) => match k.as_str() {
                         "armor_barracks" => {

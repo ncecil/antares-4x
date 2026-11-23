@@ -196,8 +196,9 @@ impl GameState {
         for r in &c.residents {
             let inherited = self.resident_race(content, c.owner, &r.species)?;
             let race = inherited.as_deref();
-            let limit = self.species_limit(content, p, c.owner, &r.species)?;
-            limits.insert(&r.species, limit);
+            if let std::collections::btree_map::Entry::Vacant(entry) = limits.entry(&r.species) {
+                entry.insert(self.species_limit(content, p, c.owner, &r.species)?);
+            }
 
             let android = r.species == Species::Android;
             let native = r.species == Species::Native;

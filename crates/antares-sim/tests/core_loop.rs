@@ -15,6 +15,30 @@ fn start(content: &ContentRegistry) -> GameState {
     .unwrap()
 }
 
+// The exploratory fleet can meet a rival on the way. Decline an optional fight
+// and finish the same strategic turn before issuing another colony order.
+fn peaceful_turn(game: &mut GameState, c: &ContentRegistry) -> Vec<TurnEvent> {
+    let owner = game.player_empire();
+    let mut events = game
+        .apply_command(c, owner, PlayerCommand::EndTurn)
+        .unwrap();
+    while let Some(Encounter::Targets(targets)) = game.encounter() {
+        let target = targets[0];
+        events.extend(
+            game.apply_command(
+                c,
+                owner,
+                PlayerCommand::DecideBattle {
+                    target,
+                    engage: false,
+                },
+            )
+            .unwrap(),
+        );
+    }
+    events
+}
+
 fn play_to_checkpoint(content: &ContentRegistry, game: &mut GameState) {
     let player = game.player_empire();
     let home = game
@@ -173,10 +197,7 @@ fn play_to_checkpoint(content: &ContentRegistry, game: &mut GameState) {
             )
             .unwrap();
         }
-        history.extend(
-            game.apply_command(content, player, PlayerCommand::EndTurn)
-                .unwrap(),
-        );
+        history.extend(peaceful_turn(game, content));
         if ready {
             break;
         }
@@ -228,10 +249,7 @@ fn deterministic_campaign_save_load_after_research_and_construction() {
     let mut resumed = GameState::load_from_json(&checkpoint.save_to_json().unwrap()).unwrap();
     assert_eq!(resumed, uninterrupted);
     for _ in 0..5 {
-        let next = |game: &mut GameState| {
-            game.apply_command(&content, game.player_empire(), PlayerCommand::EndTurn)
-                .unwrap()
-        };
+        let next = |game: &mut GameState| peaceful_turn(game, &content);
         assert_eq!(next(&mut resumed), next(&mut uninterrupted));
         assert_eq!(resumed, uninterrupted);
     }

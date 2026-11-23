@@ -206,13 +206,7 @@ impl StarMap {
                 let owners: BTreeSet<_> = s
                     .planets
                     .iter()
-                    .filter_map(|id| g.planets()[id].colony_id)
-                    .map(|id| g.colonies()[&id].owner)
-                    .chain(
-                        s.planets
-                            .iter()
-                            .filter_map(|p| g.outposts().get(p).copied()),
-                    )
+                    .filter_map(|id| g.planet_survey(human.id, *id)?.owner)
                     .collect();
                 for (n, owner) in owners.iter().enumerate() {
                     p.circle_stroke(
@@ -262,7 +256,7 @@ impl StarMap {
             let color = empire_color(&g.empires()[&f.owner]);
             match f.location {
                 FleetLocation::Orbiting(id) => {
-                    if f.owner != human.id && !human.explored_stars.contains(&id) {
+                    if f.owner != human.id && !g.observes_system(human.id, id) {
                         continue;
                     }
                     let slot = slots.entry(id).or_default();

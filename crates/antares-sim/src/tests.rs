@@ -3450,7 +3450,8 @@ fn earned_strategic_encounter_saves_each_pause_and_commits_one_turn() {
             },
         );
     }
-    assert_eq!((peace.turn(), peace.ships.len()), (turn + 1, 6));
+    assert_eq!(peace.turn(), turn + 1);
+    assert!(g.ships.keys().all(|id| peace.ships.contains_key(id)));
     let Some(Encounter::Targets(ts)) = g.encounter() else {
         panic!()
     };
@@ -3480,7 +3481,8 @@ fn earned_strategic_encounter_saves_each_pause_and_commits_one_turn() {
         assert_eq!(run(&mut g, cmd.clone()), run(&mut loaded, cmd));
         assert_eq!(g, loaded);
     }
-    assert_eq!((g.turn(), g.ships.len()), (turn + 2, 3));
+    assert_eq!(g.turn(), turn + 2);
+    assert!(peace.ships.keys().any(|id| !g.ships.contains_key(id)));
     assert!(g.ships[&ShipId(1)].structure_damage > 0);
     assert_eq!(g.command_account(c, g.player_empire).unwrap().1, 0);
 }
@@ -3748,4 +3750,132 @@ fn rival_difficulty_adds_before_rounding_and_blockade_reassigns_free_people() {
     assert!(g.colonies[&id].farmers() > supply.colonies[&id].farmers());
     assert!(y.production < s.production);
     assert_eq!(y.imports, 0);
+}
+
+#[test]
+fn rival_settlers_replay_departure_arrival_and_the_losing_order() {
+    let c = pack();
+    for seed in [6, 209] {
+        let mut g = GameState::new_campaign(
+            c,
+            config("small", 2, seed),
+            Civilization::Average,
+            ShipRules::Strategic,
+        )
+        .unwrap();
+        let rival = EmpireId(1);
+        let mut seen = false;
+        let mut landed = false;
+        if seed == 209 {
+            run(
+                &mut g,
+                PlayerCommand::MoveFleet {
+                    fleet_id: FleetId(1),
+                    destination: StarId(21),
+                },
+            );
+        }
+        for _ in 0..20 {
+            let mut loaded = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+            assert_eq!(
+                run(&mut g, PlayerCommand::EndTurn),
+                run(&mut loaded, PlayerCommand::EndTurn)
+            );
+            assert_eq!(g, loaded);
+            seen |= g.missions.iter().any(|(s, _)| g.ships[s].owner == rival);
+            if seed == 209 && g.turn == 4 {
+                let target = PlanetId(67);
+                assert_eq!(g.missions[&ShipId(5)], target);
+                let mut departed = g.clone();
+                run(
+                    &mut departed,
+                    PlayerCommand::MoveFleet {
+                        fleet_id: FleetId(1),
+                        destination: StarId(22),
+                    },
+                );
+                run(&mut departed, PlayerCommand::EndTurn);
+                let old = departed.planet_survey(EmpireId(0), target).unwrap();
+                assert_eq!((old.turn, old.owner), (4, None));
+                assert!(departed.planets[&target].colony_id.is_some());
+                let mut first = g.clone();
+                run(
+                    &mut first,
+                    PlayerCommand::ColonizePlanet {
+                        fleet_id: FleetId(1),
+                        planet_id: target,
+                    },
+                );
+                for _ in 0..2 {
+                    let mut copy =
+                        GameState::load_from_json(&first.save_to_json().unwrap()).unwrap();
+                    assert_eq!(
+                        run(&mut first, PlayerCommand::EndTurn),
+                        run(&mut copy, PlayerCommand::EndTurn)
+                    );
+                    assert_eq!(first, copy);
+                }
+                assert_eq!(
+                    first.colonies[&first.planets[&target].colony_id.unwrap()].owner,
+                    g.player_empire()
+                );
+                assert_eq!(first.missions[&ShipId(5)], PlanetId(21));
+            }
+            if let Some(col) = g
+                .colonies
+                .values()
+                .find(|col| col.owner == rival && col.id != ColonyId(1))
+            {
+                println!("seed {seed} settled {} on turn {}", col.name, g.turn);
+                landed = true;
+                break;
+            }
+        }
+        assert!(seen && landed, "seed {seed}");
+    }
+}
+
+#[test]
+fn competing_local_yards_cannot_overwrite_a_new_colony() {
+    let c = pack();
+    let mut g = GameState::new_game(c, config("small", 2, 209)).unwrap();
+    let star = StarId(21);
+    let ids = g.stars[&star]
+        .planets
+        .iter()
+        .copied()
+        .filter(|p| g.planets[p].body == Body::Planet)
+        .collect::<Vec<_>>();
+    let target = ids[0];
+    let mut yards = vec![];
+    for (owner, p) in [(EmpireId(0), ids[1]), (EmpireId(1), ids[2])] {
+        let id = g.found_colony(c, owner, p).unwrap();
+        let head = BuildItem::Site("colony_base".into(), target);
+        g.apply_command(
+            c,
+            owner,
+            PlayerCommand::SetBuildQueue {
+                colony_id: id,
+                queue: vec![head.clone(), BuildItem::Project("trade_goods".into())],
+            },
+        )
+        .unwrap();
+        g.colonies.get_mut(&id).unwrap().production_stored = c.buildings["colony_base"].cost;
+        yards.push(id);
+    }
+    let count = g.colonies.len();
+    run(&mut g, PlayerCommand::EndTurn);
+    assert_eq!(g.colonies.len(), count + 1);
+    assert_eq!(
+        g.colonies[&g.planets[&target].colony_id.unwrap()].owner,
+        EmpireId(0)
+    );
+    assert_eq!(
+        g.colonies[&yards[1]].build_queue,
+        vec![BuildItem::Project("trade_goods".into())]
+    );
+    assert_eq!(
+        g,
+        GameState::load_from_json(&g.save_to_json().unwrap()).unwrap()
+    );
 }

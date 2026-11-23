@@ -298,7 +298,10 @@ pub fn system(
         Rect::from_center_size(center, Vec2::splat(38. * scale)),
     );
     for (i, pid) in star.planets.iter().enumerate() {
-        let planet = &g.planets()[pid];
+        let Some(survey) = g.planet_survey(g.player_empire(), *pid) else {
+            continue;
+        };
+        let planet = &survey.planet;
         let radii = radii(i);
         let phase = 0.7 + 2.22 * i as f32 + id.0 as f32 * 0.65;
         let point = center + Vec2::angled(phase) * radii;
@@ -343,7 +346,17 @@ pub fn system(
         }
     }
     let pid = (*selected)?;
-    let planet = &g.planets()[&pid];
+    let Some(survey) = g.planet_survey(g.player_empire(), pid) else {
+        p.text(
+            ui,
+            p.area(6., 208., 334., 22.),
+            "Survey details unavailable",
+            13.,
+            MUTED,
+        );
+        return None;
+    };
+    let planet = &survey.planet;
     p.text(
         ui,
         p.area(4., 188., 339., 18.),
@@ -355,13 +368,20 @@ pub fn system(
                 planet.climate,
                 planet.richness,
                 planet.gravity,
-                g.species_limit(
-                    c,
-                    planet,
-                    g.player_empire(),
-                    &Species::Stock(g.empires()[&g.player_empire()].race_id.clone())
-                )
-                .unwrap_or_default(),
+                {
+                    let r = g.empires()[&g.player_empire()].race(c);
+                    if survey.owner == Some(g.player_empire()) {
+                        g.species_limit(c, planet, g.player_empire(), &Species::Stock(r.id.clone()))
+                            .unwrap_or_default()
+                    } else {
+                        planet.capacity(r.aquatic, r.tolerant, r.subterranean, planet.climate)
+                            + 5 * u32::from(
+                                g.empires()[&g.player_empire()]
+                                    .known_techs
+                                    .contains("advanced_city_planning"),
+                            )
+                    }
+                },
                 if planet.special != Special::None {
                     format!(" · {:?}", planet.special)
                 } else {
@@ -382,8 +402,12 @@ pub fn system(
         Color32::WHITE,
     );
     let info = p.area(6., 208., 334., 22.);
-    if let Some(colony) = planet.colony_id.map(|id| &g.colonies()[&id]) {
-        if colony.owner == g.player_empire() {
+    if let Some(owner) = survey.owner.filter(|_| !survey.outpost) {
+        if let Some(colony) = planet
+            .colony_id
+            .and_then(|id| g.colonies().get(&id))
+            .filter(|col| col.owner == g.player_empire())
+        {
             if ui
                 .put(
                     info,
@@ -397,13 +421,17 @@ pub fn system(
             p.text(
                 ui,
                 info,
-                format!("{} colony", g.empires()[&colony.owner].name),
+                format!(
+                    "{} colony · observed T{}",
+                    g.empires()[&owner].name,
+                    survey.turn
+                ),
                 13.,
                 AMBER,
             );
         }
     } else {
-        let caption = g.outposts().get(&pid).map_or_else(
+        let caption = survey.owner.as_ref().map_or_else(
             || "Send settlement ship".to_owned(),
             |id| format!("{} outpost · 0 population · Supply", g.empires()[id].name),
         );
@@ -420,11 +448,10 @@ pub fn system(
     ui.scope_builder(UiBuilder::new().max_rect(dock), |ui| {
         ScrollArea::horizontal().show(ui, |ui| {
             ui.horizontal(|ui| {
-                for f in g
-                    .fleets()
-                    .values()
-                    .filter(|f| f.location == FleetLocation::Orbiting(id))
-                {
+                for f in g.fleets().values().filter(|f| {
+                    f.location == FleetLocation::Orbiting(id)
+                        && g.observes_system(g.player_empire(), id)
+                }) {
                     if ui
                         .button(action_text(format!("Fleet {}", f.id.0)))
                         .clicked()

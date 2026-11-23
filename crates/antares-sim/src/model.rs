@@ -379,6 +379,8 @@ pub enum Difficulty {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Empire {
     #[serde(default)]
+    pub(crate) surveys: BTreeMap<PlanetId, crate::Survey>,
+    #[serde(default)]
     pub(crate) government_plan: Option<crate::starting_research::Preferences>,
     #[serde(default)]
     pub(crate) last_income: i32,

@@ -755,7 +755,7 @@ impl GameState {
                 let mut buildings: BTreeSet<_> = colony.buildings.iter().collect();
                 for item in &queue {
                     self.check_product(content, colony, item)?;
-                    if let BuildItem::Site(_,site)=item && (!sites.insert(site) || self.colonies.values().any(|other|other.id!=colony_id && other.build_queue.iter().any(|order|matches!(order,BuildItem::Site(_,target) if target==site)))){return Err(CommandError::Order("A project already reserves this orbit"));}
+                    if let BuildItem::Site(_,site)=item && (!sites.insert(site) || self.colonies.values().any(|other|other.owner==empire && other.id!=colony_id && other.build_queue.iter().any(|order|matches!(order,BuildItem::Site(_,target) if target==site)))){return Err(CommandError::Order("A project already reserves this orbit"));}
                     if let BuildItem::Building(id) = item
                         && !buildings.insert(id)
                     {
@@ -811,6 +811,7 @@ impl GameState {
         content: &ContentRegistry,
         events: &mut Vec<TurnEvent>,
     ) -> Result<(), CommandError> {
+        self.settle_arrivals(content, events)?;
         self.advance_occupation(content, events)?;
         self.train_crews(content);
         self.resolve_economy(content, events)?;
@@ -828,6 +829,7 @@ impl GameState {
         }
         self.advance_settlers(content, events)?;
         self.turn = self.turn.checked_add(1).ok_or(CommandError::LimitReached)?;
+        self.record_surveys();
         self.event_log.clone_from(events);
         Ok(())
     }
