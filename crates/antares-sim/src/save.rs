@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, path::Path};
 use thiserror::Error;
 
-pub const SAVE_VERSION: u32 = 7;
+pub const SAVE_VERSION: u32 = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveFile {
@@ -107,6 +107,25 @@ impl GameState {
             };
             save.state
                 .migrate_shipyard(c)
+                .map_err(|e| SaveError::InvalidState(e.to_string()))?;
+        }
+        if save
+            .state
+            .empires
+            .values()
+            .any(|e| !e.is_human && e.government_plan.is_none())
+        {
+            let vanilla;
+            let c = match content {
+                Some(c) => c,
+                None => {
+                    vanilla = ContentRegistry::vanilla()
+                        .map_err(|e| SaveError::InvalidState(e.to_string()))?;
+                    &vanilla
+                }
+            };
+            save.state
+                .initialize_governments(c)
                 .map_err(|e| SaveError::InvalidState(e.to_string()))?;
         }
         save.state.validate_yards()?;

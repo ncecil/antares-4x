@@ -233,6 +233,9 @@ pub struct Project {
 }
 #[derive(Debug, Deserialize)]
 pub struct CivilizationRules {
+    pub ai_production: [i8; 5],
+    pub ai_income: [u8; 5],
+    pub balance_weights: [u32; 2],
     pub building_order: Vec<String>,
     pub building_limits: [usize; 3],
     pub category_weights: Vec<u32>,

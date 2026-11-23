@@ -7,6 +7,7 @@ macro_rules! table_accessors {
     };
 }
 
+mod ai;
 mod battle;
 pub use battle::*;
 mod budget;

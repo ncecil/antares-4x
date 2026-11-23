@@ -503,7 +503,13 @@ impl GameState {
                 }
             }
             let max = weighted.iter().map(|v| v.1).max().unwrap_or(0);
-            weighted.retain(|v| v.1 * if self.empires[&owner].is_human { 2 } else { 4 } >= max);
+            weighted.retain(|v| {
+                v.1 * if self.empires[&owner].is_human {
+                    2
+                } else {
+                    6 - self.difficulty as usize
+                } >= max
+            });
             if y.max_population >= 3 * col.population()
                 && let Some(p) = c.projects.values().find(|p| p.kind == ProjectKind::Housing)
             {

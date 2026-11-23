@@ -16,7 +16,7 @@ mod prospects;
 mod research;
 
 use antares_assets::AssetAtlas;
-use antares_sim::{Civilization, ContentRegistry, GalaxyConfig, GameState, ShipRules};
+use antares_sim::{Civilization, ContentRegistry, Difficulty, GalaxyConfig, GameState, ShipRules};
 use art::{ACCENT, AMBER, Art};
 use campaign::{Campaign, MenuAction};
 use clap::Parser;
@@ -191,6 +191,7 @@ enum SetupAction {
     Load,
 }
 struct Setup {
+    difficulty: Difficulty,
     civilization: Civilization,
     ship_rules: ShipRules,
     size: String,
@@ -209,6 +210,7 @@ impl Setup {
             .get("human")
             .unwrap_or_else(|| content.races().first_key_value().unwrap().1);
         Self {
+            difficulty: Difficulty::Average,
             civilization: Civilization::Average,
             ship_rules: ShipRules::Tactical,
             size: size.id.clone(),
@@ -227,7 +229,7 @@ impl Setup {
                 "Enter a whole-number seed between 0 and 18446744073709551615.".to_owned()
             })?,
         };
-        GameState::new_campaign(
+        GameState::new_campaign_at_difficulty(
             content,
             GalaxyConfig {
                 seed,
@@ -237,6 +239,7 @@ impl Setup {
             },
             self.civilization,
             self.ship_rules,
+            self.difficulty,
         )
         .map_err(|e| e.to_string())
     }
@@ -308,6 +311,25 @@ impl Setup {
                                 ui.selectable_value(&mut self.civilization, value, label);
                             }
                         });
+                        ui.end_row();
+                        ui.label("Difficulty");
+                        ComboBox::from_id_salt("difficulty")
+                            .selected_text(format!("{:?}", self.difficulty))
+                            .show_ui(ui, |ui| {
+                                for level in [
+                                    Difficulty::Tutor,
+                                    Difficulty::Easy,
+                                    Difficulty::Average,
+                                    Difficulty::Hard,
+                                    Difficulty::Impossible,
+                                ] {
+                                    ui.selectable_value(
+                                        &mut self.difficulty,
+                                        level,
+                                        format!("{level:?}"),
+                                    );
+                                }
+                            });
                         ui.end_row();
                         ui.label("Ship rules");
                         ui.horizontal(|ui| {

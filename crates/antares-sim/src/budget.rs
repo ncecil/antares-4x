@@ -32,8 +32,15 @@ impl GameState {
             .iter()
             .filter(|r| matches!(r.species, Species::Stock(_)))
             .count() as i64;
-        let population =
-            (regular * (4 + 2 * i64::from(race.income_bonus) + i64::from(!owner.is_human)) + 2) / 4;
+        let population = (regular
+            * (4 + 2 * i64::from(race.income_bonus)
+                + if owner.is_human {
+                    0
+                } else {
+                    i64::from(c.civilization.ai_income[self.difficulty as usize])
+                })
+            + 2)
+            / 4;
         let deposit = match self.planets[&col.planet_id].special {
             Special::Gold => 5,
             Special::Gems => 10,

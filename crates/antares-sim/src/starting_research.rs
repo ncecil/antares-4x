@@ -1,8 +1,10 @@
 //! Advanced setup uses the technology valuation and affordability of the startup selector.
 use crate::*;
 
-struct Preferences {
-    objective: usize,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Preferences {
+    pub(crate) personality: u8,
+    pub(crate) objective: usize,
     combat: usize,
     theme: usize,
 }
@@ -165,6 +167,7 @@ impl Preferences {
         }
         let controller = draw(rng, objective);
         Self {
+            personality,
             objective: if human { 1 } else { controller },
             combat: draw(rng, combat),
             theme: draw(rng, theme),
@@ -233,6 +236,53 @@ impl GameState {
     ) -> Result<(), CommandError> {
         let r = &c.races[&self.empires[&owner].race_id];
         let prefs = Preferences::new(r, &mut self.rng, self.empires[&owner].is_human);
+        if !self.empires[&owner].is_human {
+            self.empires.get_mut(&owner).unwrap().government_plan = Some(prefs);
+        }
+        for _ in 0..19 {
+            let tech =
+                self.choose_application(c, owner, prefs, None)?
+                    .ok_or(CommandError::Order(
+                        "Advanced civilization has exhausted the research tree",
+                    ))?;
+            self.empires
+                .get_mut(&owner)
+                .unwrap()
+                .grant_selected(c, tech);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn initialize_governments(
+        &mut self,
+        c: &ContentRegistry,
+    ) -> Result<(), CommandError> {
+        for e in self
+            .empires
+            .values_mut()
+            .filter(|e| !e.is_human && e.government_plan.is_none())
+        {
+            let race = c
+                .races
+                .get(&e.race_id)
+                .ok_or_else(|| missing("race", &e.race_id))?;
+            e.government_plan = Some(Preferences::new(
+                race,
+                &mut SimRng::new(e.research_seed),
+                false,
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn choose_application(
+        &mut self,
+        c: &ContentRegistry,
+        owner: EmpireId,
+        prefs: Preferences,
+        player_zero_output: Option<i32>,
+    ) -> Result<Option<String>, CommandError> {
+        let r = &c.races[&self.empires[&owner].race_id];
         let rank = |t: &Tech| c.research_field(&t.id).map_or(0, |f| f.rank);
         let mut techs: Vec<_> = c
             .techs
@@ -240,7 +290,7 @@ impl GameState {
             .filter(|t| t.application.is_some_and(|a| (1..204).contains(&a)))
             .collect();
         techs.sort_by_key(|t| t.application);
-        for _ in 0..19 {
+        {
             let e = &self.empires[&owner];
             let mut known = [0; 50];
             let mut rivals = [0; 50];
@@ -313,6 +363,20 @@ impl GameState {
                 {
                     v = u64::from(level) * 10;
                 }
+                if player_zero_output.is_some()
+                    && c.fields.values().any(|field| {
+                        gray_field(field.original)
+                            && !e
+                                .research_fields
+                                .as_ref()
+                                .is_some_and(|set| set.contains(&field.id))
+                    })
+                {
+                    if gray_field(f.original) {
+                        candidates.push((*t, v + 1));
+                    }
+                    continue;
+                }
                 if matches!(f.original, 4 | 73) {
                     v *= 2;
                 }
@@ -325,26 +389,37 @@ impl GameState {
                 candidates.push((*t, v.max(1)));
             }
             if candidates.is_empty() {
-                return Err(CommandError::Order(
-                    "Advanced civilization has exhausted the research tree",
-                ));
+                let hyper: Vec<_> = c
+                    .techs
+                    .values()
+                    .filter(|t| t.application.is_some_and(|a| a >= 204) && e.can_research(c, t))
+                    .collect();
+                return Ok(if hyper.is_empty() {
+                    None
+                } else {
+                    Some(hyper[self.rng.index(hyper.len())].id.clone())
+                });
             }
-            // The original equipment pass precedes the first colony calculation, so the research divisor is one.
-            let cheapest = candidates.iter().map(|(t, _)| t.cost.max(1)).min().unwrap();
-            let mut horizon = 15;
+            let divisor = player_zero_output.unwrap_or(1);
+            let turns = |t: &Tech| affordability_turns(e.research_cost(c, t), divisor);
+            let cheapest = candidates.iter().map(|(t, _)| turns(t)).min().unwrap();
+            let mut horizon = 15u32;
             while horizon < cheapest {
-                horizon = horizon.saturating_mul(3) / 2;
+                horizon = (u64::from(horizon) * 3 / 2).min(u64::from(u32::MAX)) as u32;
             }
             let mut weights: Vec<_> = candidates
                 .into_iter()
-                .filter(|(t, _)| t.cost <= horizon)
-                .map(|(t, v)| (t, v * horizon as u64 / t.cost.max(1) as u64))
+                .filter(|(t, _)| turns(t) <= horizon)
+                .map(|(t, v)| (t, v * u64::from(horizon) / u64::from(turns(t))))
                 .collect();
             let best = weights.iter().map(|(_, v)| *v).max().unwrap();
-            weights.retain(|(_, v)| match prefs.objective {
-                0 | 5 => v * 2 >= best,
-                1 | 2 => v * 6 >= best,
-                _ => v * 5 >= best * 4,
+            weights.retain(|(_, v)| {
+                player_zero_output.is_some() && self.difficulty == Difficulty::Tutor
+                    || match prefs.objective {
+                        0 | 5 => v * 2 >= best,
+                        1 | 2 => v * 6 >= best,
+                        _ => v * 5 >= best * 4,
+                    }
             });
             let total = weights.iter().map(|(_, v)| v).sum::<u64>();
             let mut choice = ((u128::from(self.rng.next_u64()) * u128::from(total)) >> 64) as u64;
@@ -360,11 +435,30 @@ impl GameState {
                 })
                 .unwrap()
                 .0;
-            self.empires
-                .get_mut(&owner)
-                .unwrap()
-                .grant_selected(c, tech.id.clone());
+            Ok(Some(tech.id.clone()))
         }
-        Ok(())
+    }
+}
+
+fn gray_field(index: u16) -> bool {
+    matches!(index, 22 | 23 | 28 | 29 | 55 | 57)
+}
+
+fn affordability_turns(cost: i32, output: i32) -> u32 {
+    let divisor = i32::from(output as i16);
+    (cost as u32 / if divisor == 0 { 1 } else { divisor as u32 }).max(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn affordability_uses_player_zero_even_for_a_more_productive_rival() {
+        // Original FD335: with a 15-turn horizon and an AI producing 20 RP,
+        // player zero at 4 admits cost 60 and excludes cost 80. At 8 both fit.
+        assert_eq!([60, 80].map(|cost| affordability_turns(cost, 4)), [15, 20]);
+        assert_eq!([60, 80].map(|cost| affordability_turns(cost, 8)), [7, 10]);
+        assert_eq!(affordability_turns(80, 0), 80);
+        assert_eq!(affordability_turns(80, -1), 1);
     }
 }

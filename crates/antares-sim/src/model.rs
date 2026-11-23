@@ -366,8 +366,22 @@ pub enum ShipRules {
     Tactical,
     Strategic,
 }
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Difficulty {
+    Tutor,
+    Easy,
+    #[default]
+    Average,
+    Hard,
+    Impossible,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Empire {
+    #[serde(default)]
+    pub(crate) government_plan: Option<crate::starting_research::Preferences>,
+    #[serde(default)]
+    pub(crate) last_income: i32,
     #[serde(default)]
     pub visible_empires: BTreeSet<EmpireId>,
     #[serde(default)]
@@ -400,6 +414,8 @@ pub struct Empire {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameState {
+    #[serde(default)]
+    pub(crate) difficulty: Difficulty,
     #[serde(default)]
     pub(crate) encounters: crate::Encounters,
     #[serde(default)]
@@ -436,6 +452,9 @@ impl GameState {
     table_accessors!(empires: EmpireId => Empire, stars: StarId => Star, planets: PlanetId => Planet,
         colonies: ColonyId => Colony, fleets: FleetId => Fleet, ships: ShipId => Ship);
     table_accessors!(outposts:PlanetId=>EmpireId,missions:ShipId=>PlanetId);
+    pub fn difficulty(&self) -> Difficulty {
+        self.difficulty
+    }
     pub fn civilization(&self) -> Civilization {
         self.civilization
     }

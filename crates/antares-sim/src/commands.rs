@@ -792,6 +792,7 @@ impl GameState {
                 // fleet arrivals and production completed earlier in this same turn.
                 let mut next = self.clone();
                 next.refresh_contacts(content);
+                next.plan_governments(content)?;
                 next.advance_fleets(content, &mut events)?;
                 next.start_encounter_phase(content, &mut events)?;
                 *self = next;

@@ -338,6 +338,7 @@ impl GameState {
         }
         for empire in self.empires.values_mut() {
             let income = incomes.remove(&empire.id).unwrap_or_default();
+            empire.last_income = income.tax;
             empire.treasury = sum(empire.treasury, income.tax)?;
             if let Some(id) = &empire.active_research {
                 let tech = content.techs.get(id).ok_or_else(|| missing("tech", id))?;

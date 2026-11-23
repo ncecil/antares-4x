@@ -300,10 +300,14 @@ impl GameState {
             labor[job as usize] += (base.max(1) * i64::from(percent)
                 + if empire.is_human {
                     0
-                } else if job == Job::Farmer {
-                    25
                 } else {
-                    50
+                    let bonus =
+                        i64::from(content.civilization.ai_production[self.difficulty as usize]);
+                    if job == Job::Farmer {
+                        bonus * 5 / 2
+                    } else {
+                        bonus * 5
+                    }
                 })
             .max(0);
         }

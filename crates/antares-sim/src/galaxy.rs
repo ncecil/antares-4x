@@ -96,6 +96,21 @@ impl GameState {
         civilization: Civilization,
         ship_rules: ShipRules,
     ) -> Result<Self, GalaxyError> {
+        Self::new_campaign_at_difficulty(
+            content,
+            config,
+            civilization,
+            ship_rules,
+            Difficulty::Average,
+        )
+    }
+    pub fn new_campaign_at_difficulty(
+        content: &ContentRegistry,
+        config: GalaxyConfig,
+        civilization: Civilization,
+        ship_rules: ShipRules,
+        difficulty: Difficulty,
+    ) -> Result<Self, GalaxyError> {
         let size = content
             .sizes
             .get(&config.size_id)
@@ -207,6 +222,7 @@ impl GameState {
         let first = StarId(rng.index(stars.len()) as u32);
         let homes = home_stars(&stars, first, config.empire_count);
         let mut state = Self {
+            difficulty,
             encounters: Default::default(),
             missions: BTreeMap::new(),
             outposts: BTreeMap::new(),
@@ -307,6 +323,8 @@ impl GameState {
             state.empires.insert(
                 owner,
                 Empire {
+                    government_plan: None,
+                    last_income: 0,
                     visible_empires: Default::default(),
                     eliminated: false,
                     ship_rules,
@@ -407,6 +425,7 @@ impl GameState {
                 });
             }
         }
+        state.initialize_governments(content)?;
         state.refresh_contacts(content);
         Ok(state)
     }

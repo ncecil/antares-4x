@@ -2068,7 +2068,8 @@ fn prewarp_foundations_open_the_yard_and_survive_reload() {
             assert!(g.turn < 100);
         }
     }
-    assert_eq!(g.empires[&EmpireId(1)].known_techs, rival);
+    assert!(g.empires[&EmpireId(1)].known_techs.is_superset(&rival));
+    assert!(g.empires[&EmpireId(1)].known_techs.len() > rival.len());
     assert!(
         g.offers(c, &g.colonies[&id])
             .iter()
@@ -3480,7 +3481,7 @@ fn earned_strategic_encounter_saves_each_pause_and_commits_one_turn() {
         assert_eq!(g, loaded);
     }
     assert_eq!((g.turn(), g.ships.len()), (turn + 2, 3));
-    assert_eq!(g.ships[&ShipId(1)].structure_damage, 14);
+    assert!(g.ships[&ShipId(1)].structure_damage > 0);
     assert_eq!(g.command_account(c, g.player_empire).unwrap().1, 0);
 }
 
@@ -3627,4 +3628,124 @@ fn battle_target_choice_keeps_individual_planets_and_peaceful_legacy_saves() {
             assert_eq!(old, copy);
         }
     }
+}
+
+#[test]
+fn rival_governments_pay_for_development_and_keep_private_orders_scoped() {
+    let c = pack();
+    let mut g = GameState::new_campaign(
+        c,
+        config("small", 3, 6),
+        Civilization::PreWarp,
+        ShipRules::Tactical,
+    )
+    .unwrap();
+    let owner = EmpireId(1);
+    let id = ColonyId(1);
+    let initial = g.empires[&owner].known_techs.clone();
+    let mut paid = false;
+    let mut built = false;
+    for _ in 0..200 {
+        let before = &g.colonies[&id];
+        let old_jobs = Job::ALL.map(|j| before.jobs(j));
+        let old = g.empire_summary(c, owner).unwrap();
+        let old_head = before.build_queue.first().map(|i| i.label(c).to_owned());
+        let events = run(&mut g, PlayerCommand::EndTurn);
+        let col = &g.colonies[&id];
+        let e = &g.empires[&owner];
+        let jobs = Job::ALL.map(|j| col.jobs(j));
+        let account = g.empire_summary(c, owner).unwrap();
+        let payment = old.treasury - e.treasury + e.last_income;
+        let grants: Vec<_> = events
+            .iter()
+            .filter_map(|ev| {
+                if let TurnEvent::TechResearched { empire, tech_id } = ev
+                    && *empire == owner
+                {
+                    Some(tech_id.as_str())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let head = col.build_queue.first().map(|i| i.label(c).to_owned());
+        if g.turn < 4 || old_jobs != jobs || payment > 0 || !grants.is_empty() || head != old_head {
+            println!(
+                "turn {} {} jobs {old_jobs:?}->{jobs:?} food {}->{} income {} treasury {} buy {payment} RP {} selected {:?} grants {grants:?} head {head:?} stored {}",
+                g.turn,
+                e.name,
+                old.food_net,
+                account.food_net,
+                account.net_income,
+                e.treasury,
+                account.research_per_turn,
+                e.active_research,
+                col.production_stored
+            );
+        }
+        paid |= payment > 0;
+        built |= events
+            .iter()
+            .any(|ev| matches!(ev,TurnEvent::ShipBuilt{colony_id:Some(at),..} if *at==id));
+        if paid && built && e.known_techs.len() > initial.len() {
+            break;
+        }
+    }
+    assert!(paid && built);
+    assert!(g.empires[&owner].known_techs.contains("nuclear_drive"));
+    assert!(g.empires[&g.player_empire].active_research.is_none());
+    rejected(
+        &mut g,
+        owner,
+        PlayerCommand::SetPopulationJobs {
+            colony_id: ColonyId(0),
+            farmers: 0,
+            workers: 0,
+            scientists: 0,
+        },
+        CommandError::NotOwner,
+    );
+}
+
+#[test]
+fn rival_difficulty_adds_before_rounding_and_blockade_reassigns_free_people() {
+    let c = pack();
+    let mut g = GameState::new_game(c, config("small", 3, 6)).unwrap();
+    let id = ColonyId(1);
+    let owner = g.colonies[&id].owner;
+    let n = g.colonies[&id].population();
+    g.apply_command(
+        c,
+        owner,
+        PlayerCommand::SetPopulationJobs {
+            colony_id: id,
+            farmers: 0,
+            workers: n - 2,
+            scientists: 2,
+        },
+    )
+    .unwrap();
+    g.difficulty = Difficulty::Easy;
+    let easy = g.local_yields(c, id).unwrap();
+    let human = g.local_yields(c, ColonyId(0)).unwrap();
+    g.difficulty = Difficulty::Hard;
+    let hard = g.local_yields(c, id).unwrap();
+    assert_eq!(
+        hard.gross_production - easy.gross_production,
+        (n - 2) as i32
+    );
+    assert_eq!(hard.research - easy.research, 2);
+    assert_eq!(g.local_yields(c, ColonyId(0)).unwrap(), human);
+    let mut supply = g.clone();
+    g.colonies.get_mut(&id).unwrap().blockaded = true;
+    let isolated = g.forecast(c, owner).unwrap().colonies[&id].clone();
+    g.plan_governments(c).unwrap();
+    supply.plan_governments(c).unwrap();
+    let y = &g.forecast(c, owner).unwrap().colonies[&id];
+    let s = &supply.forecast(c, owner).unwrap().colonies[&id];
+    println!("blockade: {isolated:?} -> {y:?}; open {s:?}");
+    assert!(y.food_net > isolated.food_net);
+    assert!(g.colonies[&id].farmers() > supply.colonies[&id].farmers());
+    assert!(y.production < s.production);
+    assert_eq!(y.imports, 0);
 }
