@@ -7,6 +7,8 @@ damage_modifiers = [100, -50, 25, 50, 100, 100, 25, 25, 25, 300, 50]
 crew_thresholds = [50, 150, 500, 1000]
 
 [[classes]]
+dodge = 50
+net_chance = 20
 id = "frigate"
 price = 20
 space = 25
@@ -16,6 +18,8 @@ strategic = [1, 0, 0, 0]
 hits = 4
 
 [[classes]]
+dodge = 40
+net_chance = 30
 id = "destroyer"
 price = 70
 space = 60
@@ -25,6 +29,8 @@ strategic = [2, 0, 0, 0]
 hits = 15
 
 [[classes]]
+dodge = 30
+net_chance = 40
 id = "cruiser"
 price = 250
 space = 120
@@ -34,6 +40,8 @@ strategic = [2, 1, 0, 2]
 hits = 25
 
 [[classes]]
+dodge = 25
+net_chance = 50
 id = "battleship"
 price = 600
 space = 250
@@ -43,6 +51,8 @@ strategic = [4, 2, 1, 5]
 hits = 40
 
 [[classes]]
+dodge = 20
+net_chance = 80
 id = "titan"
 price = 1500
 space = 500
@@ -52,6 +62,8 @@ strategic = [6, 4, 3, 10]
 hits = 80
 
 [[classes]]
+dodge = 15
+net_chance = 100
 id = "doom_star"
 price = 4000
 space = 1200
@@ -61,6 +73,8 @@ strategic = [10, 10, 5, 25]
 hits = 300
 
 [[weapons]]
+min_damage = 0
+max_damage = 0
 id = "none"
 access = "Empty"
 kind = "Beam"
@@ -72,6 +86,8 @@ priority = 0
 shrink = 0
 
 [[weapons]]
+min_damage = 6
+max_damage = 6
 id = "mass_driver"
 access = "Player"
 kind = "Beam"
@@ -83,6 +99,8 @@ priority = 6
 shrink = 0
 
 [[weapons]]
+min_damage = 18
+max_damage = 18
 id = "gauss_cannon"
 access = "Player"
 kind = "Beam"
@@ -94,6 +112,8 @@ priority = 10
 shrink = 0
 
 [[weapons]]
+min_damage = 1
+max_damage = 4
 id = "laser_cannon"
 access = "Player"
 kind = "Beam"
@@ -105,6 +125,8 @@ priority = 4
 shrink = 0
 
 [[weapons]]
+min_damage = 10
+max_damage = 30
 id = "particle_beam"
 access = "Player"
 kind = "Beam"
@@ -116,6 +138,8 @@ priority = 25
 shrink = 0
 
 [[weapons]]
+min_damage = 2
+max_damage = 6
 id = "fusion_beam"
 access = "Player"
 kind = "Beam"
@@ -127,6 +151,8 @@ priority = 6
 shrink = 0
 
 [[weapons]]
+min_damage = 2
+max_damage = 10
 id = "ion_pulse_cannon"
 access = "Player"
 kind = "Beam"
@@ -138,6 +164,8 @@ priority = 10
 shrink = 0
 
 [[weapons]]
+min_damage = 3
+max_damage = 15
 id = "graviton_beam"
 access = "Player"
 kind = "Beam"
@@ -149,6 +177,8 @@ priority = 15
 shrink = 0
 
 [[weapons]]
+min_damage = 3
+max_damage = 12
 id = "neutron_blaster"
 access = "Player"
 kind = "Beam"
@@ -160,6 +190,8 @@ priority = 12
 shrink = 0
 
 [[weapons]]
+min_damage = 5
+max_damage = 20
 id = "phasor"
 access = "Player"
 kind = "Beam"
@@ -171,6 +203,8 @@ priority = 20
 shrink = 0
 
 [[weapons]]
+min_damage = 40
+max_damage = 40
 id = "disrupter_cannon"
 access = "Player"
 kind = "Beam"
@@ -182,6 +216,8 @@ priority = 20
 shrink = 0
 
 [[weapons]]
+min_damage = 50
+max_damage = 100
 id = "death_ray"
 access = "Player"
 kind = "Beam"
@@ -193,6 +229,8 @@ priority = 40
 shrink = 0
 
 [[weapons]]
+min_damage = 6
+max_damage = 30
 id = "plasma_cannon"
 access = "Player"
 kind = "Beam"
@@ -204,6 +242,8 @@ priority = 24
 shrink = 0
 
 [[weapons]]
+min_damage = 4
+max_damage = 32
 id = "spatial_compressor"
 access = "Player"
 kind = "Device"
@@ -215,6 +255,8 @@ priority = 40
 shrink = 1
 
 [[weapons]]
+min_damage = 8
+max_damage = 8
 id = "nuclear_missile"
 access = "Player"
 kind = "Missile"
@@ -226,6 +268,8 @@ priority = 8
 shrink = 0
 
 [[weapons]]
+min_damage = 14
+max_damage = 14
 id = "merculite_missile"
 access = "Player"
 kind = "Missile"
@@ -237,6 +281,8 @@ priority = 14
 shrink = 0
 
 [[weapons]]
+min_damage = 20
+max_damage = 20
 id = "pulson_missile"
 access = "Player"
 kind = "Missile"
@@ -248,6 +294,8 @@ priority = 20
 shrink = 0
 
 [[weapons]]
+min_damage = 30
+max_damage = 30
 id = "zeon_missile"
 access = "Player"
 kind = "Missile"
@@ -259,6 +307,8 @@ priority = 30
 shrink = 0
 
 [[weapons]]
+min_damage = 25
+max_damage = 25
 id = "anti_matter_torpedoes"
 access = "Player"
 kind = "Torpedo"
@@ -270,6 +320,8 @@ priority = 25
 shrink = 1
 
 [[weapons]]
+min_damage = 40
+max_damage = 40
 id = "proton_torpedoes"
 access = "Player"
 kind = "Torpedo"
@@ -281,6 +333,8 @@ priority = 40
 shrink = 1
 
 [[weapons]]
+min_damage = 120
+max_damage = 120
 id = "plasma_torpedoes"
 access = "Player"
 kind = "Torpedo"
@@ -292,6 +346,8 @@ priority = 50
 shrink = 1
 
 [[weapons]]
+min_damage = 3
+max_damage = 12
 id = "nuclear_bomb"
 access = "Player"
 kind = "Bomb"
@@ -303,6 +359,8 @@ priority = 12
 shrink = 0
 
 [[weapons]]
+min_damage = 4
+max_damage = 24
 id = "fusion_bomb"
 access = "Player"
 kind = "Bomb"
@@ -314,6 +372,8 @@ priority = 24
 shrink = 0
 
 [[weapons]]
+min_damage = 5
+max_damage = 40
 id = "anti_matter_bomb"
 access = "Player"
 kind = "Bomb"
@@ -325,6 +385,8 @@ priority = 40
 shrink = 0
 
 [[weapons]]
+min_damage = 10
+max_damage = 60
 id = "neutronium_bomb"
 access = "Player"
 kind = "Bomb"
@@ -336,6 +398,8 @@ priority = 60
 shrink = 0
 
 [[weapons]]
+min_damage = 10
+max_damage = 10
 id = "death_spores"
 access = "Player"
 kind = "Bomb"
@@ -347,6 +411,8 @@ priority = 10
 shrink = 0
 
 [[weapons]]
+min_damage = 20
+max_damage = 20
 id = "bio_terminator"
 access = "Player"
 kind = "Bomb"
@@ -358,6 +424,8 @@ priority = 20
 shrink = 0
 
 [[weapons]]
+min_damage = 100
+max_damage = 100
 id = "mauler_device"
 access = "Player"
 kind = "Beam"
@@ -369,6 +437,8 @@ priority = 25
 shrink = 0
 
 [[weapons]]
+min_damage = 0
+max_damage = 0
 id = "assault_shuttles"
 access = "Player"
 kind = "Craft"
@@ -380,6 +450,8 @@ priority = 0
 shrink = 2
 
 [[weapons]]
+min_damage = 0
+max_damage = 0
 id = "heavy_fighter_bays"
 access = "Player"
 kind = "Craft"
@@ -391,6 +463,8 @@ priority = 16
 shrink = 2
 
 [[weapons]]
+min_damage = 0
+max_damage = 0
 id = "bomber_bays"
 access = "Player"
 kind = "Craft"
@@ -402,6 +476,8 @@ priority = 7
 shrink = 2
 
 [[weapons]]
+min_damage = 6
+max_damage = 15
 id = "fighter_bays"
 access = "Player"
 kind = "Craft"
@@ -413,6 +489,8 @@ priority = 4
 shrink = 2
 
 [[weapons]]
+min_damage = 0
+max_damage = 0
 id = "stasis_field"
 access = "Player"
 kind = "Device"
@@ -424,6 +502,8 @@ priority = 0
 shrink = 1
 
 [[weapons]]
+min_damage = 0
+max_damage = 0
 id = "anti_missile_rockets"
 access = "Player"
 kind = "Device"
@@ -435,6 +515,8 @@ priority = 0
 shrink = 1
 
 [[weapons]]
+min_damage = 1
+max_damage = 4
 id = "gyro_destabilizer"
 access = "Player"
 kind = "Device"
@@ -446,6 +528,8 @@ priority = 8
 shrink = 1
 
 [[weapons]]
+min_damage = 5
+max_damage = 25
 id = "plasma_web"
 access = "Player"
 kind = "Device"
@@ -457,6 +541,8 @@ priority = 12
 shrink = 1
 
 [[weapons]]
+min_damage = 2
+max_damage = 24
 id = "pulsar"
 access = "Player"
 kind = "Device"
@@ -468,6 +554,8 @@ priority = 20
 shrink = 1
 
 [[weapons]]
+min_damage = 6
+max_damage = 15
 id = "black_hole_generator"
 access = "Player"
 kind = "Device"
@@ -479,6 +567,8 @@ priority = 100
 shrink = 1
 
 [[weapons]]
+min_damage = 400
+max_damage = 400
 id = "stellar_converter"
 access = "Player"
 kind = "Device"
@@ -490,6 +580,8 @@ priority = 250
 shrink = 1
 
 [[weapons]]
+min_damage = 0
+max_damage = 0
 id = "tractor_beam"
 access = "Player"
 kind = "Device"
@@ -501,6 +593,8 @@ priority = 0
 shrink = 1
 
 [[weapons]]
+min_damage = 300
+max_damage = 300
 id = "npc_weapon_40"
 access = "Npc"
 kind = "Torpedo"
@@ -512,6 +606,8 @@ priority = 0
 shrink = 1
 
 [[weapons]]
+min_damage = 5
+max_damage = 10
 id = "npc_weapon_41"
 access = "Npc"
 kind = "Beam"
@@ -523,6 +619,8 @@ priority = 0
 shrink = 0
 
 [[weapons]]
+min_damage = 40
+max_damage = 80
 id = "npc_weapon_42"
 access = "Npc"
 kind = "Beam"
@@ -534,6 +632,8 @@ priority = 0
 shrink = 0
 
 [[weapons]]
+min_damage = 60
+max_damage = 60
 id = "npc_weapon_43"
 access = "Npc"
 kind = "Beam"
@@ -545,6 +645,8 @@ priority = 0
 shrink = 0
 
 [[weapons]]
+min_damage = 10
+max_damage = 40
 id = "npc_weapon_44"
 access = "Npc"
 kind = "Device"
@@ -556,6 +658,8 @@ priority = 0
 shrink = 1
 
 [[weapons]]
+min_damage = 25
+max_damage = 50
 id = "npc_weapon_45"
 access = "Npc"
 kind = "Device"
@@ -1273,3 +1377,24 @@ hull = "battleship"
 weapon = "laser_cannon"
 count = 10
 specials = []
+
+[[orbitals]]
+building = "star_base"
+hits = 100
+beams = 3
+missiles = 3
+dodge = -10
+
+[[orbitals]]
+building = "battlestation"
+hits = 200
+beams = 6
+missiles = 6
+dodge = -10
+
+[[orbitals]]
+building = "star_fortress"
+hits = 500
+beams = 10
+missiles = 10
+dodge = -10

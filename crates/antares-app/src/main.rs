@@ -7,6 +7,7 @@ mod colonies;
 mod colony;
 mod construction;
 mod designer;
+mod encounter;
 mod fleet_ops;
 mod inspector;
 mod map;

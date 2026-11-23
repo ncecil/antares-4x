@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, path::Path};
 use thiserror::Error;
 
-pub const SAVE_VERSION: u32 = 5;
+pub const SAVE_VERSION: u32 = 6;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveFile {
@@ -110,6 +110,7 @@ impl GameState {
                 .map_err(|e| SaveError::InvalidState(e.to_string()))?;
         }
         save.state.validate_yards()?;
+        save.state.validate_encounters()?;
         Ok(save.state)
     }
 

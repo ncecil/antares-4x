@@ -139,7 +139,8 @@ impl Campaign {
                     })
             })
             .map(|(ship, planet)| (*ship, *planet));
-        if !matches!(&self.screen,Screen::Build(b) if b.designer.is_some())
+        if self.game.encounter().is_none()
+            && !matches!(&self.screen,Screen::Build(b) if b.designer.is_some())
             && self.ops.is_none()
             && self.prospects.is_none()
             && self.detail.is_none()
@@ -211,7 +212,8 @@ impl Campaign {
             Screen::Galaxy => {
                 self.from_list = false;
                 self.queue_from_list = false;
-                let active = self.summary.is_none()
+                let active = self.game.encounter().is_none()
+                    && self.summary.is_none()
                     && !self.research
                     && self.ops.is_none()
                     && self.prospects.is_none()
@@ -529,8 +531,9 @@ impl Campaign {
                 }
             });
         }
+        super::encounter::show(ctx, &self.game, c, a, &mut command, &mut action);
         if let Some(cmd) = command {
-            let end = cmd == PlayerCommand::EndTurn;
+            let before = self.game.turn();
             let moved = if let PlayerCommand::MoveFleet { fleet_id, .. } = &cmd {
                 Some(*fleet_id)
             } else {
@@ -573,7 +576,7 @@ impl Campaign {
                         .fleet
                         .filter(|id| self.game.fleets().contains_key(id));
                     if count > 0
-                        && (end
+                        && (self.game.turn() != before
                             || events
                                 .iter()
                                 .any(|e| matches!(e, TurnEvent::ColonyFounded { .. })))
@@ -727,6 +730,21 @@ impl Report {
     fn from_event(g: &GameState, c: &ContentRegistry, event: &TurnEvent) -> Option<Self> {
         let player = g.player_empire();
         let (message, target) = match event {
+            TurnEvent::Battle(r) => (
+                format!(
+                    "Battle of {} · {} holds orbit after {} rounds",
+                    g.stars().get(&r.target.star)?.name,
+                    g.empires()
+                        .get(&if r.attacker_won {
+                            r.target.attacker
+                        } else {
+                            r.target.defender
+                        })?
+                        .name,
+                    r.rounds
+                ),
+                Destination::System(r.target.star),
+            ),
             TurnEvent::ColonyReport {
                 turn,
                 owner,

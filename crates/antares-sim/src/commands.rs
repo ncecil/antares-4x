@@ -5,6 +5,14 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerCommand {
+    DecideBattle {
+        target: BattleTarget,
+        engage: bool,
+    },
+    AcknowledgeBattle,
+    InspectTargets {
+        fleet: FleetId,
+    },
     BeginRefit {
         quote: Box<RefitOffer>,
     },
@@ -108,6 +116,7 @@ pub enum PlayerCommand {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TurnEvent {
+    Battle(Box<BattleReport>),
     ShipRefitted {
         colony: ColonyId,
         ship: ShipId,
@@ -316,8 +325,27 @@ impl GameState {
             .empires
             .get(&empire)
             .ok_or(CommandError::UnknownEmpire(empire))?;
+        if matches!(
+            cmd,
+            PlayerCommand::DecideBattle { .. }
+                | PlayerCommand::AcknowledgeBattle
+                | PlayerCommand::InspectTargets { .. }
+        ) {
+            let mut next = self.clone();
+            let events = next.encounter_command(content, empire, cmd)?;
+            *self = next;
+            return Ok(events);
+        }
+        if self.encounter().is_some() {
+            return Err(CommandError::Order(
+                "Finish the encounter before issuing other orders",
+            ));
+        }
         let mut events = vec![];
         match cmd {
+            PlayerCommand::DecideBattle { .. }
+            | PlayerCommand::AcknowledgeBattle
+            | PlayerCommand::InspectTargets { .. } => unreachable!(),
             PlayerCommand::BeginRefit { quote } => self.begin_refit(content, empire, *quote)?,
             PlayerCommand::RemoveRefit { colony, ship } => {
                 self.remove_refit(empire, colony, ship)?
@@ -736,28 +764,41 @@ impl GameState {
                 let mut next = self.clone();
                 next.refresh_contacts(content);
                 next.advance_fleets(content, &mut events)?;
-                next.resolve_economy(content, &mut events)?;
-                let changed: BTreeSet<_> = events
-                    .iter()
-                    .filter_map(|e| match e {
-                        TurnEvent::TechResearched { empire, .. }
-                        | TurnEvent::HyperAdvanced { empire, .. }
-                        | TurnEvent::ArtifactDiscovery { empire, .. } => Some(*empire),
-                        _ => None,
-                    })
-                    .collect();
-                for owner in changed {
-                    next.refresh_equipment(content, owner)?;
-                }
-                next.advance_settlers(content, &mut events)?;
-                next.turn = self.turn.checked_add(1).ok_or(CommandError::LimitReached)?;
-                next.event_log.clone_from(&events);
+                next.start_encounter_phase(content, &mut events)?;
                 *self = next;
                 return Ok(events);
             }
         }
+        if self.war_contacts().next().is_some() {
+            self.refresh_blockades();
+        }
         self.event_log.extend_from_slice(&events);
         Ok(events)
+    }
+
+    pub(crate) fn finish_turn(
+        &mut self,
+        content: &ContentRegistry,
+        events: &mut Vec<TurnEvent>,
+    ) -> Result<(), CommandError> {
+        self.train_crews(content);
+        self.resolve_economy(content, events)?;
+        let changed: BTreeSet<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                TurnEvent::TechResearched { empire, .. }
+                | TurnEvent::HyperAdvanced { empire, .. }
+                | TurnEvent::ArtifactDiscovery { empire, .. } => Some(*empire),
+                _ => None,
+            })
+            .collect();
+        for owner in changed {
+            self.refresh_equipment(content, owner)?;
+        }
+        self.advance_settlers(content, events)?;
+        self.turn = self.turn.checked_add(1).ok_or(CommandError::LimitReached)?;
+        self.event_log.clone_from(events);
+        Ok(())
     }
 
     fn owned_fleet(&self, empire: EmpireId, id: FleetId) -> Result<&Fleet, CommandError> {

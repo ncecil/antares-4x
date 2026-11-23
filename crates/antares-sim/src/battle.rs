@@ -1,0 +1,348 @@
+//! The encounter decision interrupts a turn after movement. Orders and acknowledgments
+//! resume the saved continuation, including any other attackers still at this star.
+use crate::*;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct BattleTarget {
+    pub fleet: FleetId,
+    pub attacker: EmpireId,
+    pub star: StarId,
+    pub defender: EmpireId,
+    pub planet: Option<PlanetId>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ShipFate {
+    Holding,
+    Retreated(StarId),
+    Stranded,
+    Destroyed,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShipOutcome {
+    pub id: ShipId,
+    pub name: String,
+    pub owner: EmpireId,
+    pub structure_damage: u32,
+    pub fate: ShipFate,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BattleReport {
+    pub target: BattleTarget,
+    pub attacker_won: bool,
+    pub rounds: u32,
+    pub ships: Vec<ShipOutcome>,
+    pub lost_buildings: Vec<String>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Encounter {
+    Targets(Vec<BattleTarget>),
+    Result(BattleReport),
+}
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Encounters {
+    wars: BTreeSet<(EmpireId, EmpireId)>,
+    blockades: BTreeSet<ColonyId>,
+    queue: Vec<BattleTarget>,
+    pending: Option<Encounter>,
+    turn_events: Option<Vec<TurnEvent>>,
+}
+impl GameState {
+    pub fn encounter(&self) -> Option<&Encounter> {
+        self.encounters.pending.as_ref()
+    }
+    pub fn at_war(&self, a: EmpireId, b: EmpireId) -> bool {
+        self.encounters.wars.contains(&(a.min(b), a.max(b)))
+    }
+    pub fn battle_targets(&self, fleet: FleetId) -> Vec<BattleTarget> {
+        let Some(f) = self.fleets.get(&fleet) else {
+            return vec![];
+        };
+        let FleetLocation::Orbiting(star) = f.location else {
+            return vec![];
+        };
+        if !f.ships.iter().any(|id| self.ships[id].fitted.is_some()) {
+            return vec![];
+        }
+        let mut targets = Vec::new();
+        for defender in self.empires.keys().copied().filter(|e| *e != f.owner) {
+            let target = BattleTarget {
+                fleet,
+                attacker: f.owner,
+                star,
+                defender,
+                planet: None,
+            };
+            let start = targets.len();
+            for &p in &self.stars[&star].planets {
+                if self.planets[&p]
+                    .colony_id
+                    .is_some_and(|id| self.colonies[&id].owner == defender)
+                    || self.outposts.get(&p) == Some(&defender)
+                {
+                    targets.push(BattleTarget {
+                        planet: Some(p),
+                        ..target
+                    });
+                }
+            }
+            if targets.len() == start && self.defending_fleets(target).next().is_some() {
+                targets.push(target);
+            }
+        }
+        targets
+    }
+    pub fn defending_fleets(&self, t: BattleTarget) -> impl Iterator<Item = &Fleet> {
+        self.fleets
+            .values()
+            .filter(move |f| f.owner == t.defender && f.location == FleetLocation::Orbiting(t.star))
+    }
+    pub fn retreat_destination(&self, owner: EmpireId, star: StarId) -> Option<StarId> {
+        let from = self.stars.get(&star)?.position;
+        self.colonies
+            .values()
+            .rev()
+            .filter(|c| c.owner == owner && c.star_id != star)
+            .min_by(|a, b| {
+                distance(self.stars[&a.star_id].position, from)
+                    .total_cmp(&distance(self.stars[&b.star_id].position, from))
+            })
+            .map(|c| c.star_id)
+    }
+    pub(crate) fn start_encounter_phase(
+        &mut self,
+        c: &ContentRegistry,
+        events: &mut Vec<TurnEvent>,
+    ) -> Result<(), CommandError> {
+        let arrivals: BTreeSet<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                TurnEvent::FleetArrived { fleet_id, .. } => Some(*fleet_id),
+                _ => None,
+            })
+            .collect();
+        if arrivals.is_empty() && self.encounters.wars.is_empty() {
+            return self.finish_turn(c, events);
+        }
+        let queue = self
+            .fleets
+            .keys()
+            .flat_map(|id| self.battle_targets(*id))
+            .filter(|t| {
+                let hostile = self.at_war(t.attacker, t.defender);
+                let human = self.player_empire == t.attacker || self.player_empire == t.defender;
+                (hostile
+                    || (arrivals.contains(&t.fleet)
+                        && (t.attacker == self.player_empire || !human)))
+                    && (!human
+                        || self.empires[&self.player_empire].ship_rules == ShipRules::Strategic)
+            })
+            .collect();
+        self.encounters.queue = queue;
+        self.encounters.turn_events = Some(std::mem::take(events));
+        *events = self.next_encounter(c)?;
+        Ok(())
+    }
+    fn next_encounter(&mut self, c: &ContentRegistry) -> Result<Vec<TurnEvent>, CommandError> {
+        loop {
+            let old = std::mem::take(&mut self.encounters.queue);
+            self.encounters.queue = old
+                .into_iter()
+                .filter(|t| self.battle_targets(t.fleet).contains(t))
+                .collect();
+            let Some(&first) = self.encounters.queue.first() else {
+                break;
+            };
+            let targets: Vec<_> = self
+                .encounters
+                .queue
+                .iter()
+                .copied()
+                .filter(|t| {
+                    t.fleet == first.fleet
+                        && (t.attacker == self.player_empire || t.defender == self.player_empire)
+                })
+                .collect();
+            if !targets.is_empty() {
+                self.encounters.pending = Some(Encounter::Targets(targets));
+                return Ok(vec![]);
+            }
+            self.encounters.queue.retain(|t| t.fleet != first.fleet);
+            self.fight(c, first)?;
+        }
+        self.encounters.pending = None;
+        self.refresh_blockades();
+        if let Some(mut events) = self.encounters.turn_events.take() {
+            self.finish_turn(c, &mut events)?;
+            return Ok(events);
+        }
+        Ok(vec![])
+    }
+    pub(crate) fn encounter_command(
+        &mut self,
+        c: &ContentRegistry,
+        empire: EmpireId,
+        cmd: PlayerCommand,
+    ) -> Result<Vec<TurnEvent>, CommandError> {
+        if empire != self.player_empire {
+            return Err(CommandError::NotOwner);
+        }
+        match cmd {
+            PlayerCommand::InspectTargets { fleet } if self.encounter().is_none() => {
+                if self.fleets.get(&fleet).is_none_or(|f| f.owner != empire) {
+                    return Err(CommandError::NotOwner);
+                }
+                let targets = self.battle_targets(fleet);
+                if targets.is_empty() {
+                    return Err(CommandError::Order("No opposing force at this star"));
+                }
+                self.encounters.queue = targets.clone();
+                self.encounters.pending = Some(Encounter::Targets(targets));
+            }
+            PlayerCommand::DecideBattle { target, engage } => {
+                if !matches!(self.encounter(),Some(Encounter::Targets(ts)) if ts.contains(&target))
+                    || !self.battle_targets(target.fleet).contains(&target)
+                {
+                    return Err(CommandError::Order(
+                        "That engagement is no longer available",
+                    ));
+                }
+                if !engage && target.attacker != empire {
+                    return Err(CommandError::Order("An incoming attack must be resolved"));
+                }
+                self.encounters.queue.retain(|t| {
+                    if engage {
+                        t.fleet != target.fleet
+                    } else {
+                        *t != target
+                    }
+                });
+                if engage {
+                    let report = self.fight(c, target)?;
+                    self.encounters.pending = Some(Encounter::Result(report));
+                } else {
+                    return self.next_encounter(c);
+                }
+            }
+            PlayerCommand::AcknowledgeBattle => {
+                let Some(Encounter::Result(report)) = self.encounters.pending.take() else {
+                    return Err(CommandError::Order("No battle report to acknowledge"));
+                };
+                let event = TurnEvent::Battle(Box::new(report));
+                if let Some(events) = &mut self.encounters.turn_events {
+                    events.push(event)
+                } else {
+                    self.event_log.push(event.clone());
+                    self.next_encounter(c)?;
+                    return Ok(vec![event]);
+                }
+                return self.next_encounter(c);
+            }
+            _ => return Err(CommandError::Order("Finish the current encounter first")),
+        }
+        Ok(vec![])
+    }
+    fn fight(
+        &mut self,
+        c: &ContentRegistry,
+        t: BattleTarget,
+    ) -> Result<BattleReport, CommandError> {
+        self.encounters
+            .wars
+            .insert((t.attacker.min(t.defender), t.attacker.max(t.defender)));
+        for (a, b) in [(t.attacker, t.defender), (t.defender, t.attacker)] {
+            self.empires.get_mut(&a).unwrap().visible_empires.insert(b);
+        }
+        let report = self.strategic_battle(c, t)?;
+        self.refresh_blockades();
+        Ok(report)
+    }
+    pub(crate) fn refresh_blockades(&mut self) {
+        let blockades: BTreeSet<_> = self
+            .colonies
+            .values()
+            .filter(|col| {
+                self.fleets.values().any(|f| {
+                    f.location == FleetLocation::Orbiting(col.star_id)
+                        && self.at_war(f.owner, col.owner)
+                        && f.ships.iter().any(|s| self.ships[s].fitted.is_some())
+                })
+            })
+            .map(|c| c.id)
+            .collect();
+        for id in self.encounters.blockades.difference(&blockades) {
+            if let Some(c) = self.colonies.get_mut(id) {
+                c.blockaded = false
+            }
+        }
+        for id in &blockades {
+            self.colonies.get_mut(id).unwrap().blockaded = true
+        }
+        self.encounters.blockades = blockades;
+    }
+    pub(crate) fn train_crews(&mut self, c: &ContentRegistry) {
+        let mut gains = Vec::new();
+        for fleet in self.fleets.values() {
+            let academies = match fleet.location {
+                FleetLocation::Orbiting(star) => self
+                    .colonies
+                    .values()
+                    .filter(|col| {
+                        col.owner == fleet.owner
+                            && col.star_id == star
+                            && col.buildings.contains("space_academy")
+                    })
+                    .count() as u32,
+                FleetLocation::InTransit { .. } => 0,
+            };
+            gains.extend(fleet.ships.iter().map(|id| (*id, 1 + academies)));
+        }
+        for (id, gain) in gains {
+            let ship = self.ships.get_mut(&id).unwrap();
+            ship.crew_experience = ship
+                .crew_experience
+                .saturating_add(gain)
+                .min(c.equipment.strength.crew_thresholds[2]);
+        }
+    }
+    pub(crate) fn war_contacts(&self) -> impl Iterator<Item = (EmpireId, EmpireId)> + '_ {
+        self.encounters.wars.iter().copied()
+    }
+    pub(crate) fn validate_encounters(&self) -> Result<(), SaveError> {
+        let valid = |t: &BattleTarget| {
+            self.empires.contains_key(&t.attacker)
+                && self.empires.contains_key(&t.defender)
+                && t.attacker != t.defender
+                && self.stars.contains_key(&t.star)
+                && t.planet
+                    .is_none_or(|p| self.planets.get(&p).is_some_and(|p| p.star_id == t.star))
+        };
+        let e = &self.encounters;
+        if e.wars
+            .iter()
+            .any(|(a, b)| a >= b || !self.empires.contains_key(a) || !self.empires.contains_key(b))
+            || e.queue.iter().any(|t| !valid(t))
+            || match &e.pending {
+                None => !e.queue.is_empty() || e.turn_events.is_some(),
+                Some(Encounter::Targets(ts)) => {
+                    ts.is_empty()
+                        || ts.iter().any(|t| {
+                            !valid(t)
+                                || !e.queue.contains(t)
+                                || !self.battle_targets(t.fleet).contains(t)
+                        })
+                }
+                Some(Encounter::Result(r)) => !valid(&r.target) || r.ships.iter().any(|s| {
+                    !self.empires.contains_key(&s.owner)
+                        || matches!(s.fate,ShipFate::Retreated(id) if !self.stars.contains_key(&id))
+                }),
+            }
+        {
+            return Err(SaveError::InvalidState(
+                "Invalid pending encounter or hostilities".into(),
+            ));
+        }
+        Ok(())
+    }
+}

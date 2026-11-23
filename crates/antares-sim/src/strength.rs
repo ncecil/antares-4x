@@ -10,7 +10,7 @@ fn best_tier<'a>(keys: impl DoubleEndedIterator<Item = &'a String>, empire: &Emp
         .last()
         .unwrap_or(0)
 }
-fn racial_bonus(c: &ContentRegistry, e: &Empire, trait_id: usize) -> i32 {
+pub(crate) fn racial_bonus(c: &ContentRegistry, e: &Empire, trait_id: usize) -> i32 {
     let level = e.race(c).trait_levels[trait_id];
     if level == 0 {
         0
@@ -60,6 +60,10 @@ impl GameState {
                     contacts.entry(*b).or_default().insert(*a);
                 }
             }
+        }
+        for (a, b) in self.war_contacts() {
+            contacts.entry(a).or_default().insert(b);
+            contacts.entry(b).or_default().insert(a);
         }
         for (id, e) in &mut self.empires {
             e.visible_empires = contacts.remove(id).unwrap_or_default();

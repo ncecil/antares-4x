@@ -12,6 +12,7 @@ pub struct StrengthRules {
 }
 #[derive(Debug, Deserialize)]
 pub struct Equipment {
+    pub orbitals: Vec<OrbitalClass>,
     pub strength: StrengthRules,
     pub templates: Vec<StartingTemplate>,
     pub classes: Vec<CombatHull>,
@@ -25,7 +26,17 @@ pub struct Equipment {
     pub fuel: Vec<Fuel>,
 }
 #[derive(Debug, Deserialize)]
+pub struct OrbitalClass {
+    pub building: String,
+    pub hits: i32,
+    pub beams: u16,
+    pub missiles: u16,
+    pub dodge: i32,
+}
+#[derive(Debug, Deserialize)]
 pub struct CombatHull {
+    pub dodge: i32,
+    pub net_chance: i32,
     pub id: String,
     pub price: i32,
     pub space: i32,
@@ -51,6 +62,8 @@ pub enum WeaponKind {
 }
 #[derive(Debug, Deserialize)]
 pub struct Weapon {
+    pub min_damage: i32,
+    pub max_damage: i32,
     pub id: String,
     pub access: EquipmentAccess,
     pub kind: WeaponKind,

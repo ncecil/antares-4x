@@ -7,11 +7,14 @@ macro_rules! table_accessors {
     };
 }
 
+mod battle;
+pub use battle::*;
 mod budget;
 mod commands;
 mod content;
 mod design;
 mod economy;
+mod strategic;
 pub use design::*;
 mod evolution;
 mod expedition;

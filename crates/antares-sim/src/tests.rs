@@ -2921,7 +2921,9 @@ fn courier_manual_refit_replays_the_paid_padus_order() {
         ship.fitted.as_ref().unwrap().fit.specials,
         ["battle_pods", "ecm_jammer"]
     );
-    assert_eq!(g.ships[&untouched.id], untouched);
+    let mut on_duty = untouched;
+    on_duty.crew_experience += 1;
+    assert_eq!(g.ships[&on_duty.id], on_duty);
     assert_eq!(g.colonies[&yard].build_queue.first(), Some(&trade));
 }
 
@@ -3327,7 +3329,10 @@ fn liquidation_group_order_distinguishes_away_idle_and_home_committed_ships() {
     let bill = modest.empire_summary(c, owner).unwrap();
     assert!(bill.command_used <= bill.command_capacity * 4 / 3);
     modest.empires.get_mut(&owner).unwrap().treasury = -bill.net_income - 1;
-    let old_ships = modest.ships.clone();
+    let mut old_ships = modest.ships.clone();
+    for s in old_ships.values_mut() {
+        s.crew_experience += 1;
+    }
     let events = run(&mut modest, PlayerCommand::EndTurn);
     assert!(events.iter().any(|ev| matches!(
         ev,
@@ -3337,4 +3342,289 @@ fn liquidation_group_order_distinguishes_away_idle_and_home_committed_ships() {
         }
     )));
     assert_eq!(modest.ships, old_ships);
+}
+
+#[test]
+fn strategic_escorts_retreat_with_civilians_or_are_stranded() {
+    let c = pack();
+    let mut base = GameState::new_campaign(
+        c,
+        config("small", 2, 6),
+        Civilization::Advanced,
+        ShipRules::Strategic,
+    )
+    .unwrap();
+    let attacker = base.player_empire;
+    let fleet = base
+        .fleets
+        .values()
+        .find(|f| f.owner == attacker)
+        .unwrap()
+        .id;
+    let defender = base
+        .fleets
+        .values()
+        .find(|f| f.owner != attacker)
+        .unwrap()
+        .clone();
+    let FleetLocation::Orbiting(star) = defender.location else {
+        unreachable!()
+    };
+    let passenger = base.add_ship(fleet, &c.hulls["transport"]).unwrap();
+    let target = base.fleets.get_mut(&fleet).unwrap();
+    target.location = FleetLocation::Orbiting(star);
+    target.position = defender.position;
+    for stranded in [false, true] {
+        let mut g = base.clone();
+        if stranded {
+            // All potential refuges have fallen to the defender.
+            for col in g.colonies.values_mut().filter(|col| col.owner == attacker) {
+                col.owner = defender.owner;
+            }
+        }
+        run(&mut g, PlayerCommand::InspectTargets { fleet });
+        let Some(Encounter::Targets(ts)) = g.encounter() else {
+            panic!()
+        };
+        let target = ts[0];
+        let dest = g.retreat_destination(attacker, star);
+        run(
+            &mut g,
+            PlayerCommand::DecideBattle {
+                target,
+                engage: true,
+            },
+        );
+        let Some(Encounter::Result(r)) = g.encounter() else {
+            panic!()
+        };
+        let tr = r.ships.iter().find(|s| s.id == passenger).unwrap();
+        assert_eq!(
+            tr.fate,
+            dest.map_or(ShipFate::Stranded, ShipFate::Retreated)
+        );
+        assert_eq!(g.ships.contains_key(&passenger), !stranded);
+        if let Some(destination) = dest {
+            assert_eq!(
+                g.fleet_of(passenger).unwrap().location,
+                FleetLocation::InTransit {
+                    origin: star,
+                    destination
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn earned_strategic_encounter_saves_each_pause_and_commits_one_turn() {
+    let c = pack();
+    let mut g = GameState::new_campaign(
+        c,
+        config("small", 2, 6),
+        Civilization::Advanced,
+        ShipRules::Strategic,
+    )
+    .unwrap();
+    let fleet = FleetId(1);
+    run(
+        &mut g,
+        PlayerCommand::MoveFleet {
+            fleet_id: fleet,
+            destination: StarId(13),
+        },
+    );
+    while g.encounter().is_none() {
+        run(&mut g, PlayerCommand::EndTurn);
+    }
+    let turn = g.turn();
+    let mut peace = g.clone();
+    while let Some(Encounter::Targets(ts)) = peace.encounter() {
+        let target = ts[0];
+        run(
+            &mut peace,
+            PlayerCommand::DecideBattle {
+                target,
+                engage: false,
+            },
+        );
+    }
+    assert_eq!((peace.turn(), peace.ships.len()), (turn + 1, 6));
+    let Some(Encounter::Targets(ts)) = g.encounter() else {
+        panic!()
+    };
+    let target = ts[0];
+    let mut stale = target;
+    stale.planet = Some(PlanetId(u32::MAX));
+    let snapshot = g.clone();
+    for cmd in [
+        PlayerCommand::EndTurn,
+        PlayerCommand::DecideBattle {
+            target: stale,
+            engage: true,
+        },
+    ] {
+        assert!(g.apply_command(c, g.player_empire, cmd).is_err());
+        assert_eq!(g, snapshot);
+    }
+    for cmd in [
+        PlayerCommand::DecideBattle {
+            target,
+            engage: true,
+        },
+        PlayerCommand::AcknowledgeBattle,
+        PlayerCommand::EndTurn,
+    ] {
+        let mut loaded = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+        assert_eq!(run(&mut g, cmd.clone()), run(&mut loaded, cmd));
+        assert_eq!(g, loaded);
+    }
+    assert_eq!((g.turn(), g.ships.len()), (turn + 2, 3));
+    assert_eq!(g.ships[&ShipId(1)].structure_damage, 14);
+    assert_eq!(g.command_account(c, g.player_empire).unwrap().1, 0);
+}
+
+#[test]
+fn another_attacker_can_engage_after_a_decline_and_an_ai_fight_stays_private() {
+    let c = pack();
+    let mut g = GameState::new_campaign(
+        c,
+        config("small", 3, 6),
+        Civilization::Advanced,
+        ShipRules::Strategic,
+    )
+    .unwrap();
+    let place = g
+        .stars
+        .keys()
+        .find(|s| g.colonies.values().all(|col| col.star_id != **s))
+        .copied()
+        .unwrap();
+    let pos = g.stars[&place].position;
+    let hostile_fleets: Vec<_> = g
+        .fleets
+        .values()
+        .filter(|f| f.owner != g.player_empire)
+        .map(|f| f.id)
+        .collect();
+    for id in hostile_fleets {
+        let f = g.fleets.get_mut(&id).unwrap();
+        let FleetLocation::Orbiting(origin) = f.location else {
+            panic!()
+        };
+        f.location = FleetLocation::InTransit {
+            origin,
+            destination: place,
+        };
+        f.position = pos;
+    }
+    let events = run(&mut g, PlayerCommand::EndTurn);
+    assert!(g.encounter().is_none());
+    assert!(g.at_war(EmpireId(1), EmpireId(2)));
+    assert!(!events.iter().any(|e| matches!(e, TurnEvent::Battle(_))));
+    let mut g = GameState::new_campaign(
+        c,
+        config("small", 2, 6),
+        Civilization::Advanced,
+        ShipRules::Strategic,
+    )
+    .unwrap();
+    let first = FleetId(1);
+    let detached = g
+        .detach(g.player_empire, first, &BTreeSet::from([ShipId(5)]))
+        .unwrap();
+    for fleet_id in [first, detached] {
+        run(
+            &mut g,
+            PlayerCommand::MoveFleet {
+                fleet_id,
+                destination: StarId(13),
+            },
+        );
+    }
+    while g.encounter().is_none() {
+        run(&mut g, PlayerCommand::EndTurn);
+    }
+    let Some(Encounter::Targets(ts)) = g.encounter() else {
+        panic!()
+    };
+    let first_target = ts[0];
+    let mut later = g.clone();
+    run(
+        &mut g,
+        PlayerCommand::DecideBattle {
+            target: first_target,
+            engage: false,
+        },
+    );
+    assert!(matches!(g.encounter(),Some(Encounter::Targets(ts)) if ts[0].fleet==detached));
+    // A stale target for a previously destroyed fleet must never become a new decision.
+    run(
+        &mut later,
+        PlayerCommand::DecideBattle {
+            target: first_target,
+            engage: true,
+        },
+    );
+    run(&mut later, PlayerCommand::AcknowledgeBattle);
+    assert!(matches!(later.encounter(),Some(Encounter::Targets(ts)) if ts[0].fleet==detached));
+}
+
+#[test]
+fn battle_target_choice_keeps_individual_planets_and_peaceful_legacy_saves() {
+    let c = pack();
+    let mut g = GameState::new_campaign(
+        c,
+        config("small", 2, 6),
+        Civilization::Advanced,
+        ShipRules::Strategic,
+    )
+    .unwrap();
+    let star = StarId(13);
+    let empty = g.stars[&star]
+        .planets
+        .iter()
+        .find(|p| g.planets[p].colony_id.is_none())
+        .copied()
+        .unwrap();
+    g.outposts.insert(empty, EmpireId(1));
+    run(
+        &mut g,
+        PlayerCommand::MoveFleet {
+            fleet_id: FleetId(1),
+            destination: star,
+        },
+    );
+    while g.encounter().is_none() {
+        run(&mut g, PlayerCommand::EndTurn);
+    }
+    let Some(Encounter::Targets(ts)) = g.encounter() else {
+        panic!()
+    };
+    assert!(ts.len() >= 2);
+    let skipped = ts[0];
+    run(
+        &mut g,
+        PlayerCommand::DecideBattle {
+            target: skipped,
+            engage: false,
+        },
+    );
+    let Some(Encounter::Targets(ts)) = g.encounter() else {
+        panic!()
+    };
+    assert!(ts.iter().all(|t| t.planet != skipped.planet));
+    for name in ["modernization", "frontier"] {
+        let path = pack_path().join(format!("../../saves/m3/{name}.json"));
+        if path.exists() {
+            let mut old = GameState::load_from_file(path).unwrap();
+            assert!(old.encounter().is_none());
+            let mut copy = old.clone();
+            assert_eq!(
+                run(&mut old, PlayerCommand::EndTurn),
+                run(&mut copy, PlayerCommand::EndTurn)
+            );
+            assert_eq!(old, copy);
+        }
+    }
 }

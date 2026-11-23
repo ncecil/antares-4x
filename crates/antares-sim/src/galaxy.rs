@@ -207,6 +207,7 @@ impl GameState {
         let first = StarId(rng.index(stars.len()) as u32);
         let homes = home_stars(&stars, first, config.empire_count);
         let mut state = Self {
+            encounters: Default::default(),
             missions: BTreeMap::new(),
             outposts: BTreeMap::new(),
             turn: 1,

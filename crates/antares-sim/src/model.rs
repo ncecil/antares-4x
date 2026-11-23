@@ -395,6 +395,8 @@ pub struct Empire {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameState {
     #[serde(default)]
+    pub(crate) encounters: crate::Encounters,
+    #[serde(default)]
     pub(crate) outposts: BTreeMap<PlanetId, EmpireId>,
     #[serde(default)]
     pub(crate) missions: BTreeMap<ShipId, PlanetId>,
