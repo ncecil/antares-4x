@@ -20,12 +20,19 @@ fn new_game(c: &ContentRegistry, seed: u64, size: &str, count: usize) -> Result<
     )?)
 }
 fn main() -> Result<()> {
-    let c =
-        ContentRegistry::load(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"))?;
     let out = std::env::args().nth(1).unwrap_or_else(|| "saves/m5".into());
     if out == "--benchmark" {
-        return benchmark(&c);
+        let pack = std::env::args().nth(2);
+        let content = ContentRegistry::load_packs(
+            None,
+            &pack
+                .iter()
+                .map(std::path::PathBuf::from)
+                .collect::<Vec<_>>(),
+        )?;
+        return benchmark(&content, std::env::args().nth(3));
     }
+    let c = ContentRegistry::load_packs(None, &[])?;
     frontier(&c, Path::new(&out))?;
     incursion(&c, Path::new(&out))?;
     huge(&c)
@@ -282,12 +289,17 @@ fn huge(c: &ContentRegistry) -> Result<()> {
     Ok(())
 }
 
-fn benchmark(c: &ContentRegistry) -> Result<()> {
-    for (size, seed, count, race) in [
+fn benchmark(c: &ContentRegistry, extra: Option<String>) -> Result<()> {
+    let mut cases = vec![
         ("small", 10, 3, "human"),
         ("huge", 1, 10, "human"),
         ("huge", 1, 12, "elerian"),
-    ] {
+    ];
+    if let Some(id) = &extra {
+        let preset = c.sizes().get(id).ok_or("Unknown benchmark preset")?;
+        cases.push((id, 1, preset.default_empires, "human"));
+    }
+    for (size, seed, count, race) in cases {
         let mut game = GameState::new_campaign(
             c,
             GalaxyConfig {

@@ -13,7 +13,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M5 — AI Opponents & Empire Management** | Independently reviewed at `ba626ef` | Race a rival settler, intercept an invasion and inspect the campaign in Info. |
 | **M6 — Diplomacy, Espionage & Leaders** | Independently reviewed at `3d8c6cc` | Answer an emissary, finance a freighter through trade, steal a technology, choose whom to implicate and post officers to a colony or ship. |
 | **M7 — Events, Antarans, Council & Audio** | Independently reviewed at `2639b3d` | Survive a crisis, defeat the Guardian, defend against a raid, take a fleet through the portal, vote or fight the Council and finish in the local Hall of Fame. |
-| **M8 — 1.0 Polish, Modding SDK & Playthrough** | Planned | Mod loader + example expansion mod, New Game / Custom Race wizard, 1.0 playthrough sign-off. |
+| **M8 — 1.0 Polish, Modding SDK & Playthrough** | Candidate ready for Nick’s playthrough | Found a custom empire, activate ordered data packs, play Heliograph and take a fresh campaign to a scored ending. |
 
 ## Launch
 
@@ -23,7 +23,7 @@ Install Master of Orion II, then launch Antares from the repository root.
 cargo run -p antares-app
 ```
 
-Antares checks the original LBX archives before opening a window. Use `--data-dir` or `ANTARES_DATA_DIR` for a custom Steam or GOG location. Examples follow.
+Antares checks the original LBX archives at launch and offers an installation directory field when discovery fails. Use `--data-dir` or `ANTARES_DATA_DIR` for a custom Steam or GOG location. Examples follow.
 
 ```bash
 cargo run -p antares-app -- --data-dir "$HOME/.local/share/Steam/steamapps/common/Master of Orion 2/data"
@@ -31,6 +31,81 @@ cargo run -p antares-app -- --save saves/quicksave.json
 ```
 
 **Save**, **Load**, and the title screen’s **Load Save** use `saves/quicksave.json` relative to the launch directory. Save your campaign before choosing **New Game**.
+
+## Milestone 8 candidate playthrough
+
+Nick owns the full Turn 1 playthrough and the 1.0 decision. Start a fresh game, take it to a victory, return to the menu and reopen **Hall of Fame**. Report the candidate commit, setup, decisive turn, score and any blocker. The two agent routes below provide reproducible comparisons.
+
+### Build and isolate the session
+
+From the checkout, use a fresh directory for this run. Keep the same directory when relaunching so **Save** and **Load** refer to the same slot.
+
+```bash
+repo="$PWD"
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build --release -p antares-app
+cargo build --release -p antares-sim --example m8_playtest --example m5_playtest
+app="$repo/target/release/antares-app"
+replay="$repo/target/release/examples/m8_playtest"
+pack="$repo/mods/heliograph"
+run=$(mktemp -d)
+cd "$run"
+export ANTARES_PROFILE_DIR="$run/profile" ANTARES_MOD_DIR="$repo/mods"
+"$app" validate
+"$app" validate --pack "$pack"
+"$app"
+```
+
+Use **Packs… → Vanilla only** for the Human route. Choose the galaxy, then **New Game → Human → Choose stock race → Choose banner → Review setup → Start campaign**. **Save** on the map writes the quicksave. After closing the window, preserve your Turn 1 save before advancing.
+
+```bash
+cp saves/quicksave.json human-turn1.json
+"$app" --save "$run/human-turn1.json"
+```
+
+### Full routes from Turn 1
+
+Both routes use **Small · Legacy age · 3 empires · Strategic combat**. Disable Random Events and Antaran Attacks. Legacy reproduces the historical seeded map. New campaigns using the same seed receive independent Hall identities.
+
+| Campaign | Choices and turning points | Scored ending |
+| --- | --- | --- |
+| Vanilla Human, seed **7** | **Advanced civilization, Average difficulty**. Keep the starting colonies, labor and fleets. Advance turns, close reports and vote Human at the first Council on T46. Return to the galaxy. On T71 the Bulrathi give Human four votes and the Alkari vote four for themselves. Vote Human with your four, then **Accept ruling**. | T71, **8 of 12**, **443 points**. The score counts 35 population, 78 research points, 230 time and 100 Council. |
+| Heliograph Aerial, seed **24** | Load Heliograph. Choose **Average civilization, Tutor difficulty, Aerial**, optionally name the ruler Iris and home Cirrus. Select Solar Film, send fleet 0 to star 4 and settle home orbit 2 with ship 2. Queue a colony base at the second colony. Choose Furnace Optics on T3. On T7 queue the 24 PP Solar Foundry at the original home. It operates on T11. Use the new industry for colony bases and Colony Ships, scout reachable unexplored stars, and settle surveyed worlds. The first external settlement in this route lands on T54. Open **Races** on T101 for the Alkari contact. Continue expansion and vote for Iris when nominated. | T265, **8 of 12**, **321 points**. The Aerial alone control the eight votes. Population 72, research 27, captives 12, time 36 and Council 100 give 247 before the 130% race modifier. |
+
+The replay prints every fleet, targeting, construction, research and ballot command with its turn. For the exact Aerial sequence, start a fresh pack campaign as above, **Save** on T1, close the window, and run the following. Each continuation uses the campaign identity and state from the specified desktop save.
+
+```bash
+cp saves/quicksave.json aerial-turn1.json
+"$replay" vanilla human-earned human-turn1.json > human-orders.txt
+"$replay" heliograph aerial-earned aerial-turn1.json > aerial-orders.txt
+"$app" --pack "$pack" --save "$run/aerial-earned/contact.json"
+```
+
+### Two decisions to revisit
+
+1. **Research and industry.** Open the Aerial T7 checkpoint below. Visit **Home → Change → Solar Foundry → Add to build list → OK**. Four turns of colony production complete it. Inspect gross production while keeping the same workforce. The M8.2 comparison at seed 1579 measured 9→14 gross and 7→12 net PP with 3 farmers, 2 workers and 3 scientists. To compare the decision in the seed-24 campaign, reload the same T7 save and spend those turns on a colony base instead.
+2. **The final vote.** Open the Human ballot. **Abstain (Esc)** leaves a 4–4 tie. **Return to galaxy** continues the campaign. Reopen the same checkpoint and choose Human to elect your ruler. Accept, watch or skip both films, save the ended campaign, continue to the Hall and return to the main menu. Reopen the Hall. Only scores high enough for the local top ten place on the board. Reopening the same ending preserves its original submission.
+
+```bash
+"$app" --pack "$pack" --save "$run/aerial-earned/build-foundry.json"
+"$app" --save "$run/human-earned/ballot.json"
+"$app" --pack "$pack" --save "$run/aerial-earned/ballot.json"
+```
+
+For an immediate replay from two fixed test identities, omit the optional input save. The following checks the complete output states, including RNG. The benchmark times 60 strategic turns per case on this machine and excludes load and save I/O.
+
+```bash
+for scenario in vanilla heliograph; do
+  "$replay" "$scenario" "one/$scenario" > "one-$scenario.txt"
+  "$replay" "$scenario" "two/$scenario" > "two-$scenario.txt"
+  diff -qr "one/$scenario" "two/$scenario"
+done
+"$repo/target/release/examples/m5_playtest" --benchmark "$pack" expanse
+```
+
+The installed pass covered 820×560 and 1430×840, a 144-star game with 12 empires and 15 ordered overlays, an invalid installation path, pack repair, music and sound controls, absent audio output and movie skip. Historical M4–M7 saves migrated from versions 7, 9, 11 and 15. The tactical frigate retained its round, the Fang report opened a two-turn invasion, the Autolab incident retained its frame decision and the original Human ballot retained four votes. At Xami, buying the 20 PP refit cost 80 BC. Its report opened Courier 17 with the same ship ID and 8 free spaces.
 
 ## Milestone 7 crisis branches
 

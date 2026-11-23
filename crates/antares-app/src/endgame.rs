@@ -42,7 +42,15 @@ pub fn council(
                             stride: usize,
                             seat: usize,
                             position: Vec2| {
-                if let Some(race) = g.empires()[&id].race(c).original_index
+                let race = g.empires()[&id].race(c);
+                if let Some(tex) = a.mod_portraits.get(&race.id) {
+                    let size = if base == 0 { 45. } else { 100. };
+                    fitted(
+                        left,
+                        tex,
+                        Rect::from_min_size(room.min + position * scale, Vec2::splat(size * scale)),
+                    );
+                } else if let Some(race) = race.original_index
                     && race < 13
                 {
                     let tex = &a.council_delegates[base + stride * race + seat];
@@ -120,13 +128,22 @@ pub fn council(
                             command = Some(PlayerCommand::CastBallot(Some(nominee)));
                         }
                     }
-                    if ui.button("Abstain").clicked() || ctx.input(|i| i.key_pressed(Key::Escape)) {
+                    if ui
+                        .button("Abstain (Esc)")
+                        .on_hover_text("Cast your votes for neither nominee.")
+                        .clicked()
+                        || ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+                    {
                         command = Some(PlayerCommand::CastBallot(None));
                     }
                 } else {
                     if let Some(w) = m.winner() {
                         ui.colored_label(ACCENT, format!("{} is elected.", name(w)));
-                        if ui.button("Accept ruling").clicked() {
+                        if ui
+                            .button("Accept ruling")
+                            .on_hover_text("Finish the campaign and calculate the score.")
+                            .clicked()
+                        {
                             command = Some(PlayerCommand::CouncilRuling(CouncilDecision::Accept));
                         }
                         if ui

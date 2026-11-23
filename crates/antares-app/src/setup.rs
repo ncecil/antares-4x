@@ -1,6 +1,7 @@
 use super::*;
 use antares_sim::{Founding, GalaxyAge, RaceDraft};
 pub(super) enum SetupAction {
+    RetryLoad,
     Packs,
     Resume,
     Hall,
@@ -199,6 +200,7 @@ impl Setup {
         c: &ContentRegistry,
         art: &Art,
         can_resume: bool,
+        load_error: Option<&(PathBuf, String)>,
     ) -> Option<SetupAction> {
         CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
             art.backdrop(ui.painter(), ui.max_rect(), Vec2::ZERO)
@@ -236,7 +238,19 @@ impl Setup {
                     .id_salt(format!("setup-{page:?}"))
                     .max_height((ctx.screen_rect().height() - 215.).max(150.))
                     .show(ui, |ui| match page {
-                        Page::Galaxy => {self.galaxy(ui, c);if c.packs.order.len()>1 {ui.label(format!("Packs: {}", c.packs.order.iter().map(|p|p.id.as_str()).collect::<Vec<_>>().join(" → ")));}},
+                        Page::Galaxy => {
+                            self.galaxy(ui, c);
+                            if c.packs.order.len() > 1 {
+                                ui.label(format!("Packs: {}", c.packs.order.iter().map(|p|p.id.as_str()).collect::<Vec<_>>().join(" / ")));
+                            }
+                            if let Some((path, reason))=load_error {
+                                ui.label("Previous load attempt");
+                                ui.colored_label(AMBER,reason);
+                                if ui.button("Retry requested save").on_hover_text(path.display().to_string()).clicked() {
+                                    action=Some(SetupAction::RetryLoad);
+                                }
+                            }
+                        },
                         Page::Race => {
                             ui.horizontal_top(|ui| {
                                 if let Some(tex) = art.portrait(&c.races()[&self.race]) {

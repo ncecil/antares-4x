@@ -283,8 +283,30 @@ impl Art {
             console_uv([169., 439., 171., 455.]),
             Color32::WHITE,
         );
-        panel.text(ui, face.expand2(vec2(1., 4.)), label, 11., Color32::WHITE);
-        plate(ui, rect, label, label)
+        let face_label = if face.width() < 55. {
+            match label {
+                "New game" => "New",
+                "− Zoom" => "−",
+                "+ Zoom" => "+",
+                _ => label,
+            }
+        } else {
+            label
+        };
+        panel.text(
+            ui,
+            face.expand2(vec2(1., 4.)),
+            face_label,
+            11.,
+            Color32::WHITE,
+        );
+        plate(ui, rect, label, label).on_hover_text(match label {
+            "Research" => "Research (R)",
+            "Info" => "Empire information (I)",
+            "Fit" => "Fit the galaxy to the window (Home)",
+            "Audio" => "Audio settings (F10)",
+            _ => label,
+        })
     }
     pub fn ship(&self, hull: &Hull) -> &TextureHandle {
         let class = match hull.hull_class.as_str() {

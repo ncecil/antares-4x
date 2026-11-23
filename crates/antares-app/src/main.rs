@@ -18,6 +18,7 @@ mod fleet_ops;
 mod hall;
 mod info;
 mod inspector;
+mod launch;
 mod map;
 mod officers;
 mod packs;
@@ -88,8 +89,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         );
         return Ok(());
     }
-    let mut atlas = AssetAtlas::load(cli.data_dir.as_deref()).map_err(|e| format!("{e}. Point --data-dir or ANTARES_DATA_DIR at your Master of Orion II installation or its data directory."))?;
-    eprintln!("Antares assets: {}", atlas.data_dir().display());
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Glow,
         viewport: ViewportBuilder::default()
@@ -100,17 +99,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     eframe::run_native(
         "Antares",
         options,
-        Box::new(move |cc| {
-            let names = packs::InstalledNames::take(&mut atlas)?;
-            Ok(Box::new(Client::new(
-                &cc.egui_ctx,
-                catalog,
-                names,
-                cli.base_pack,
-                atlas,
-                cli.save.as_deref(),
-            )))
-        }),
+        Box::new(move |cc| Ok(Box::new(launch::Locate::start(&cc.egui_ctx, cli, catalog)))),
     )?;
     Ok(())
 }
@@ -134,6 +123,7 @@ struct Client {
     campaign: Option<Campaign>,
     in_setup: bool,
     notice: Option<(String, Instant)>,
+    load_error: Option<(PathBuf, String)>,
 }
 impl Client {
     fn new(
@@ -172,6 +162,7 @@ impl Client {
             campaign: None,
             in_setup: true,
             notice: None,
+            load_error: None,
         };
         if let Some(path) = save {
             client.load(path);
@@ -187,12 +178,18 @@ impl Client {
             .and_then(|json| GameState::load_campaign_json(&json, Some(&self.content)))
         {
             Ok(game) => {
+                self.load_error = None;
                 self.campaign = Some(Campaign::new(game, &self.content));
                 self.in_setup = false;
                 self.suspended = None;
                 self.notify(format!("Loaded {}", path.display()));
             }
-            Err(e) => self.notify(e.to_string()),
+            Err(e) => {
+                self.load_error = Some((path.to_owned(), e.to_string()));
+                if !self.in_setup {
+                    self.notify(e.to_string());
+                }
+            }
         }
     }
 }
@@ -200,6 +197,15 @@ impl eframe::App for Client {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F10)) {
             self.audio.settings_open = !self.audio.settings_open;
+        }
+        if self.audio.settings_open {
+            CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                self.art.backdrop(ui.painter(), ui.max_rect(), Vec2::ZERO);
+            });
+            self.audio
+                .update(self.campaign.as_ref().and_then(Campaign::track));
+            self.audio.controls(ctx);
+            return;
         }
         if let Some(hall) = &self.hall {
             let mut close = false;
@@ -238,10 +244,18 @@ impl eframe::App for Client {
                 None => {}
             }
         } else {
-            match self
-                .setup
-                .show(ctx, &self.content, &self.art, self.campaign.is_some())
-            {
+            match self.setup.show(
+                ctx,
+                &self.content,
+                &self.art,
+                self.campaign.is_some(),
+                self.load_error.as_ref(),
+            ) {
+                Some(SetupAction::RetryLoad) => {
+                    if let Some((path, _)) = self.load_error.take() {
+                        self.load(&path);
+                    }
+                }
                 Some(SetupAction::Audio) => self.audio.settings_open = true,
                 Some(SetupAction::Resume) => {
                     if let Some((c, paths, portraits)) = self.suspended.take() {
@@ -255,6 +269,7 @@ impl eframe::App for Client {
                 Some(SetupAction::Start) => match self.setup.generate(&self.content) {
                     Ok(game) => {
                         self.audio.cue(41);
+                        self.load_error = None;
                         self.campaign = Some(Campaign::new(game, &self.content));
                         self.in_setup = false;
                         self.suspended = None;

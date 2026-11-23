@@ -291,6 +291,7 @@ impl Audio {
         }
         let mut open = true;
         egui::Window::new("Audio")
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .open(&mut open)
             .collapsible(false)
             .show(ctx, |ui| {

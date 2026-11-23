@@ -352,6 +352,8 @@ impl Campaign {
             })
             .map(|(ship, planet)| (*ship, *planet));
         if self.game.encounter().is_none()
+            && !ctx.wants_keyboard_input()
+            && self.accounts.is_none()
             && !matches!(&self.screen,Screen::Build(b) if b.designer.is_some())
             && !self.info.open
             && self.defense.is_none()

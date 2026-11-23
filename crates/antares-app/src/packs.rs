@@ -31,7 +31,13 @@ impl Catalog {
         }
         Ok(Self {
             rules,
-            paths: paths.to_vec(),
+            paths: paths
+                .iter()
+                .map(|path| {
+                    path.canonicalize()
+                        .map_err(|e| format!("{}: {e}", path.display()))
+                })
+                .collect::<Result<_, _>>()?,
             portraits,
         })
     }
@@ -113,7 +119,7 @@ impl Manager {
                         .into_iter()
                         .flatten()
                         .flatten()
-                        .map(|e| e.path())
+                        .filter_map(|e| e.path().canonicalize().ok())
                         .filter(|p| p.join("pack.toml").is_file())
                         .collect::<Vec<_>>();
                     available.sort();

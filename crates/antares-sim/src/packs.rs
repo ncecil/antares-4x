@@ -24,7 +24,7 @@ impl std::fmt::Display for PackSet {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         for (i, p) in self.order.iter().enumerate() {
             if i > 0 {
-                write!(f, " → ")?;
+                write!(f, " / ")?;
             }
             write!(f, "{}@{}", p.id, p.version)?;
         }
@@ -178,10 +178,16 @@ impl ContentRegistry {
             let manifest: Manifest = document(&path)?
                 .try_into()
                 .map_err(|e| invalid(format!("{}: {e}", path.display())))?;
+            if order.iter().any(|p| p.id == manifest.id) {
+                return Err(invalid(format!(
+                    "{}: duplicate pack ID {} in this order",
+                    path.display(),
+                    manifest.id
+                )));
+            }
             if manifest.schema != 1
                 || manifest.id.trim().is_empty()
                 || manifest.version.trim().is_empty()
-                || order.iter().any(|p| p.id == manifest.id)
             {
                 return Err(invalid(format!(
                     "{} pack {}: expected schema 1, unique ID and version (found schema {})",
