@@ -185,7 +185,7 @@ impl StarMap {
             if !rect.expand(45.).contains(at) {
                 continue;
             }
-            let known = human.explored_stars.contains(&s.id);
+            let known = g.charted(human.id, s.id);
             let in_range =
                 friendly.is_none_or(|f| g.is_star_in_fuel_range(c, human.id, f.id, s.id));
             let diameter = (31. * self.zoom.sqrt()).clamp(18., 78.);
@@ -252,42 +252,41 @@ impl StarMap {
         let mut hit_fleet = None;
         let mut slots = BTreeMap::<StarId, u32>::new();
         for f in g.fleets().values() {
+            if g.detected_ships(c, human.id, f).is_empty() {
+                continue;
+            }
             let mut at = project(f.position);
             let color = empire_color(&g.empires()[&f.owner]);
             match f.location {
                 FleetLocation::Orbiting(id) => {
-                    if f.owner != human.id && !g.observes_system(human.id, id) {
-                        continue;
-                    }
                     let slot = slots.entry(id).or_default();
                     at += vec2(24. + *slot as f32 * 26., -16.) * self.zoom.sqrt().clamp(0.9, 1.7);
                     *slot += 1;
                 }
-                FleetLocation::InTransit { destination, .. } => {
-                    if f.owner != human.id {
-                        continue;
-                    }
-                    let dest = project(g.stars()[&destination].position);
-                    p.extend(Shape::dashed_line(
-                        &[at, dest],
-                        Stroke::new(1_f32, color),
-                        5.,
-                        5.,
-                    ));
-                    if let Some(eta) = g.fleet_eta_turns(c, f.id, destination) {
-                        let mid = at.lerp(dest, 0.5);
-                        p.rect_filled(
-                            Rect::from_center_size(mid, vec2(32., 18.)),
-                            4.,
-                            Color32::from_rgb(20, 37, 51),
-                        );
-                        p.text(
-                            mid,
-                            Align2::CENTER_CENTER,
-                            format!("{eta}t"),
-                            FontId::monospace(11.),
-                            Color32::WHITE,
-                        );
+                FleetLocation::InTransit { .. } => {
+                    if let Some(destination) = g.known_route(c, human.id, f) {
+                        let dest = project(g.stars()[&destination].position);
+                        p.extend(Shape::dashed_line(
+                            &[at, dest],
+                            Stroke::new(1_f32, color),
+                            5.,
+                            5.,
+                        ));
+                        if let Some(eta) = g.observed_eta(c, human.id, f, destination) {
+                            let mid = at.lerp(dest, 0.5);
+                            p.rect_filled(
+                                Rect::from_center_size(mid, vec2(32., 18.)),
+                                4.,
+                                Color32::from_rgb(20, 37, 51),
+                            );
+                            p.text(
+                                mid,
+                                Align2::CENTER_CENTER,
+                                format!("{eta}t"),
+                                FontId::monospace(11.),
+                                Color32::WHITE,
+                            );
+                        }
                     }
                 }
             }

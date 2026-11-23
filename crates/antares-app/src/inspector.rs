@@ -14,9 +14,15 @@ pub fn fleet(
     let Some(f) = map.fleet.and_then(|id| g.fleets().get(&id)) else {
         return;
     };
+    let detected = g.detected_ships(c, g.player_empire(), f);
+    if detected.is_empty() {
+        map.fleet = None;
+        map.ship = None;
+        return;
+    }
     let r = ui.max_rect();
     let unit = (r.height() / 600.).clamp(1., 1.55);
-    let rows = f.ships.len().div_ceil(3).max(1);
+    let rows = detected.len().div_ceil(3).max(1);
     let visible_rows = rows.min(if r.height() / unit < 390. { 1 } else { 3 });
     let grid_height = 56. * visible_rows as f32;
     let footer = 35. + grid_height;
@@ -43,7 +49,7 @@ pub fn fleet(
     );
     let selected_ship = map
         .ship
-        .filter(|id| f.ships.contains(id))
+        .filter(|id| detected.contains(id))
         .and_then(|id| g.ships().get(&id));
     let cells = area(0., 35., 198., grid_height);
     ui.scope_builder(UiBuilder::new().max_rect(cells), |ui| {
@@ -52,7 +58,7 @@ pub fn fleet(
             .id_salt(("fleet rows", f.id))
             .max_height(cells.height())
             .show(ui, |ui| {
-                for group in f.ships.chunks(3) {
+                for group in detected.chunks(3) {
                     let (row, _) =
                         ui.allocate_exact_size(vec2(cells.width(), 56. * unit), Sense::hover());
                     ui.painter().image(
@@ -123,10 +129,15 @@ pub fn fleet(
     }
     let status = match f.location {
         FleetLocation::Orbiting(id) => format!("Orbiting {}", g.stars()[&id].name),
-        FleetLocation::InTransit { destination, .. } => format!(
-            "{} · {}",
-            g.stars()[&destination].name,
-            turns(g.fleet_eta_turns(c, f.id, destination))
+        FleetLocation::InTransit { .. } => g.known_route(c, g.player_empire(), f).map_or_else(
+            || "Destination unknown".into(),
+            |dest| {
+                format!(
+                    "{} · {}",
+                    g.stars()[&dest].name,
+                    turns(g.observed_eta(c, g.player_empire(), f, dest))
+                )
+            },
         ),
     };
     panel.text(
@@ -163,7 +174,7 @@ pub fn fleet(
             MUTED,
         );
     }
-    if let Some(s) = selected_ship {
+    if let Some(s) = selected_ship.filter(|_| f.owner == g.player_empire()) {
         if ui
             .put(area(4., footer + 66., 92., 24.), Button::new("Ship detail"))
             .clicked()
@@ -269,7 +280,7 @@ pub fn system(
             });
         }
     }
-    let known = g.empires()[&g.player_empire()].explored_stars.contains(&id);
+    let known = g.charted(g.player_empire(), id);
     if !known {
         p.text(
             ui,
@@ -450,7 +461,7 @@ pub fn system(
             ui.horizontal(|ui| {
                 for f in g.fleets().values().filter(|f| {
                     f.location == FleetLocation::Orbiting(id)
-                        && g.observes_system(g.player_empire(), id)
+                        && !g.detected_ships(c, g.player_empire(), f).is_empty()
                 }) {
                     if ui
                         .button(action_text(format!("Fleet {}", f.id.0)))

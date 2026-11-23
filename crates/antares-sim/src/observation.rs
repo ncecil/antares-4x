@@ -49,7 +49,16 @@ impl GameState {
             e.surveys.get(&id).cloned()
         }
     }
-    pub(crate) fn record_surveys(&mut self) {
+    pub fn charted(&self, owner: EmpireId, star: StarId) -> bool {
+        self.empires.get(&owner).is_some_and(|e| {
+            e.explored_stars.contains(&star)
+                || self
+                    .stars
+                    .get(&star)
+                    .is_some_and(|s| s.planets.iter().any(|p| e.surveys.contains_key(p)))
+        })
+    }
+    pub(crate) fn record_surveys(&mut self, c: &ContentRegistry) {
         let mut sites: BTreeSet<_> = self
             .colonies
             .values()
@@ -64,6 +73,9 @@ impl GameState {
             FleetLocation::Orbiting(s) => Some((f.owner, s)),
             _ => None,
         }));
+        for e in self.empires.values().filter(|e| self.lore(c, e.id)) {
+            sites.extend(self.stars.keys().map(|star| (e.id, *star)));
+        }
         for (owner, star) in sites {
             for id in &self.stars[&star].planets {
                 let survey = self.observe_planet(&self.planets[id]);
@@ -87,22 +99,48 @@ impl GameState {
             return f.ships.clone();
         }
         let other = &self.empires[&f.owner];
-        if other.race(c).trait_levels[28] > 0 {
-            return vec![];
-        }
-        let separation = self
-            .supply_stars(owner)
+        let base = if observer.known_techs.contains("sensors") {
+            9
+        } else if observer.known_techs.contains("neutron_scanner") {
+            6
+        } else if observer.known_techs.contains("tachyon_scanner") {
+            4
+        } else {
+            2
+        };
+        let detection = |pos, bonus| {
+            let pc = (distance(pos, f.position) / PARSECS_TO_WORLD).ceil() as i32;
+            if pc == 0 { 1000 } else { base + bonus - pc }
+        };
+        let colonies = self
+            .colonies
+            .values()
+            .filter(|v| v.owner == owner)
+            .map(|col| {
+                let bonus = 2 * i32::from(col.buildings.contains("star_base"))
+                    + 4 * i32::from(col.buildings.contains("battlestation"))
+                    + 6 * i32::from(col.buildings.contains("star_fortress"));
+                detection(self.stars[&col.star_id].position, bonus)
+            });
+        let outposts = self
+            .outposts
             .iter()
-            .map(|star| distance(self.stars[star].position, f.position))
-            .chain(
-                self.fleets
-                    .values()
-                    .filter(|v| v.owner == owner)
-                    .map(|v| distance(v.position, f.position)),
-            )
-            .fold(f32::INFINITY, f32::min)
-            / PARSECS_TO_WORLD;
-        let radar = 2 + i32::from(observer.known_techs.contains("tachyon_scanner"));
+            .filter(|(_, emp)| **emp == owner)
+            .map(|(p, _)| detection(self.stars[&self.planets[p].star_id].position, 0));
+        let vessels = self.fleets.values().filter(|v| v.owner == owner).map(|v| {
+            let bonus = v.ships.iter().any(|s| {
+                self.ships[s]
+                    .fitted
+                    .as_ref()
+                    .is_some_and(|fit| fit.fit.specials.iter().any(|s| s == "battle_scanner"))
+            });
+            detection(v.position, 2 * i32::from(bonus))
+        });
+        let seen = colonies
+            .chain(outposts)
+            .chain(vessels)
+            .max()
+            .unwrap_or(-300);
         f.ships
             .iter()
             .copied()
@@ -124,7 +162,14 @@ impl GameState {
                         h.id.eq_ignore_ascii_case(&c.hulls[&ship.hull_id].hull_class)
                     })
                     .unwrap_or(0);
-                !hidden && separation <= (radar + hull.min(5) as i32) as f32
+                let concealment = if hidden || other.race(c).trait_levels[28] > 0 {
+                    500
+                } else if !f.returning && matches!(f.location, FleetLocation::InTransit { .. }) {
+                    -(hull as i32)
+                } else {
+                    0
+                };
+                concealment <= seen
             })
             .collect()
     }

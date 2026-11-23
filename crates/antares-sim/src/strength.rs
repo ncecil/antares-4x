@@ -66,7 +66,13 @@ impl GameState {
             contacts.entry(b).or_default().insert(a);
         }
         for (id, e) in &mut self.empires {
-            e.visible_empires = contacts.remove(id).unwrap_or_default();
+            let current = contacts.remove(id).unwrap_or_default();
+            if let Some(new) = current.symmetric_difference(&e.visible_empires).max()
+                && current.contains(new)
+            {
+                e.intel.past_contacts.insert(*new);
+            }
+            e.visible_empires = current;
         }
     }
     pub(crate) fn valuation_opponents(&self, owner: EmpireId) -> Vec<&Empire> {

@@ -33,21 +33,10 @@ pub struct Campaign {
     evolution: Option<Vec<TraitChoice>>,
     resident: Option<ResidentId>,
     summary: Option<usize>,
+    info: super::info::Info,
+    defense: Option<StarId>,
     feed: VecDeque<Report>,
 }
-#[derive(Clone, Copy)]
-enum Destination {
-    Ship(ShipId, StarId),
-    System(StarId),
-    Fleet(FleetId, StarId),
-    Colony(ColonyId),
-    Research,
-}
-struct Report {
-    message: String,
-    target: Destination,
-}
-
 impl Campaign {
     pub fn new(game: GameState, c: &ContentRegistry) -> Self {
         let home = game
@@ -56,16 +45,14 @@ impl Campaign {
             .find(|c| c.owner == game.player_empire())
             .map(|c| c.star_id);
         let map = StarMap::new(&game, home);
-        let feed = game
-            .event_log()
-            .iter()
-            .rev()
-            .filter_map(|e| Report::from_event(&game, c, e))
-            .take(80)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect();
+        let mut feed = game.empires()[&game.player_empire()].intel.reports.clone();
+        if feed.is_empty() {
+            feed.extend(
+                game.event_log()
+                    .iter()
+                    .filter_map(|ev| Report::from_event(&game, c, game.player_empire(), ev)),
+            );
+        }
         Self {
             battlefield: Default::default(),
             game,
@@ -83,6 +70,8 @@ impl Campaign {
             evolution: None,
             resident: None,
             summary: None,
+            info: Default::default(),
+            defense: None,
             feed,
         }
     }
@@ -108,6 +97,10 @@ impl Campaign {
                     star
                 };
                 self.map.focus(&self.game.stars()[&at]);
+            }
+            Destination::Approach(_, id) => {
+                self.map.focus(&self.game.stars()[&id]);
+                self.defense = Some(id);
             }
             Destination::System(id) => self.map.focus(&self.game.stars()[&id]),
             Destination::Fleet(id, at) => {
@@ -184,6 +177,8 @@ impl Campaign {
             .map(|(ship, planet)| (*ship, *planet));
         if self.game.encounter().is_none()
             && !matches!(&self.screen,Screen::Build(b) if b.designer.is_some())
+            && !self.info.open
+            && self.defense.is_none()
             && self.ops.is_none()
             && self.prospects.is_none()
             && self.detail.is_none()
@@ -213,6 +208,8 @@ impl Campaign {
                         }
                     };
                 }
+            } else if self.summary.is_none() && key(Key::I) {
+                self.info.enter();
             } else if self.summary.is_none() && key(Key::R) {
                 self.research = true;
             } else if self.summary.is_none()
@@ -258,6 +255,8 @@ impl Campaign {
                 let active = self.game.encounter().is_none()
                     && self.summary.is_none()
                     && !self.research
+                    && !self.info.open
+                    && self.defense.is_none()
                     && self.ops.is_none()
                     && self.prospects.is_none()
                     && self.detail.is_none();
@@ -294,7 +293,7 @@ impl Campaign {
                         let p = Panel::new(r, vec2(640., 44.));
                         for (i, label) in [
                             "Home colony",
-                            "Reports",
+                            "Info",
                             "Research",
                             "Planets",
                             "− Zoom",
@@ -322,7 +321,7 @@ impl Campaign {
                                             .find(|col| col.owner == self.game.player_empire())
                                             .map(|col| Destination::Colony(col.id))
                                     }
-                                    1 => self.summary = Some(0),
+                                    1 => self.info.enter(),
                                     2 => self.research = true,
                                     3 => self.prospects = Some(Default::default()),
                                     4 => self.map.zoom_by(0.8),
@@ -474,8 +473,14 @@ impl Campaign {
                                     ui.weak("No reports yet.");
                                 }
                                 for report in self.feed.iter().skip(first) {
+                                    let live = self.game.actionable(
+                                        c,
+                                        self.game.player_empire(),
+                                        report.target,
+                                    );
                                     if ui
-                                        .add(
+                                        .add_enabled(
+                                            live,
                                             Button::new(
                                                 RichText::new(&report.message)
                                                     .color(Color32::LIGHT_GREEN)
@@ -507,6 +512,17 @@ impl Campaign {
                 self.visit(target);
             }
         }
+        if self.info.open
+            && let Some(target) = self.info.show(ctx, &self.game, c, &self.feed)
+        {
+            self.visit(target);
+        }
+        if let Some(star) = self.defense {
+            let done = super::info::defense(ctx, &self.game, c, star, &mut command);
+            if done {
+                self.defense = None;
+            }
+        }
         if self.research {
             self.research =
                 research::show(ctx, &self.game, c, a, &mut command, &mut self.evolution);
@@ -534,6 +550,8 @@ impl Campaign {
         }
         if self.summary.is_none()
             && matches!(self.screen, Screen::Galaxy)
+            && !self.info.open
+            && self.defense.is_none()
             && self.ops.is_none()
             && self.prospects.is_none()
             && !self.research
@@ -606,18 +624,24 @@ impl Campaign {
                             self.map.fleet = Some(*fleet);
                             self.map.course_fleet = None;
                         }
-                        if let Some(report) = Report::from_event(&self.game, c, e) {
+                        if let Some(report) =
+                            Report::from_event(&self.game, c, self.game.player_empire(), e)
+                        {
                             self.feed.push_back(report);
                             count += 1;
                         }
                     }
-                    while self.feed.len() > 80 {
+                    while self.feed.len() > 100 {
                         self.feed.pop_front();
                     }
-                    self.map.fleet = self
-                        .map
-                        .fleet
-                        .filter(|id| self.game.fleets().contains_key(id));
+                    self.map.fleet = self.map.fleet.filter(|id| {
+                        self.game.fleets().get(id).is_some_and(|f| {
+                            !self
+                                .game
+                                .detected_ships(c, self.game.player_empire(), f)
+                                .is_empty()
+                        })
+                    });
                     if count > 0
                         && (self.game.turn() != before
                             || events
@@ -767,201 +791,4 @@ fn rail(ui: &mut Ui, g: &GameState, c: &ContentRegistry, a: &Art) -> Option<Rail
 }
 pub fn turns(n: Option<u32>) -> String {
     n.map_or_else(|| "stalled".into(), |n| format!("{n}t"))
-}
-
-impl Report {
-    fn from_event(g: &GameState, c: &ContentRegistry, event: &TurnEvent) -> Option<Self> {
-        let player = g.player_empire();
-        let (message, target) = match event {
-            TurnEvent::Occupation {
-                colony,
-                star,
-                owner,
-                previous,
-                message,
-            } if *owner == player || *previous == player => (
-                message.clone(),
-                colony
-                    .filter(|id| g.colonies().get(id).is_some_and(|col| col.owner == player))
-                    .map_or(Destination::System(*star), Destination::Colony),
-            ),
-            TurnEvent::Battle(r) => (
-                format!(
-                    "Battle of {} · {} holds orbit after {} rounds",
-                    g.stars().get(&r.target.star)?.name,
-                    g.empires()
-                        .get(&if r.attacker_won {
-                            r.target.attacker
-                        } else {
-                            r.target.defender
-                        })?
-                        .name,
-                    r.rounds
-                ),
-                Destination::System(r.target.star),
-            ),
-            TurnEvent::ColonyReport {
-                turn,
-                owner,
-                colony,
-                report:
-                    ColonyReport::Disposal {
-                        ship: Some(id),
-                        asset,
-                        refund,
-                        ..
-                    },
-            } if *owner == player => (
-                format!(
-                    "Turn {turn} · Sold {asset} (#{}) for {refund} BC to meet expenses.",
-                    id.0
-                ),
-                Destination::Colony(*colony),
-            ),
-            TurnEvent::ColonyReport {
-                turn,
-                owner,
-                colony,
-                report,
-            } if *owner == player => {
-                let name = &g.colonies().get(colony)?.name;
-                let detail = match report {
-                    ColonyReport::Construction(s) => s.clone(),
-                    ColonyReport::Disposal { asset, refund, .. } => {
-                        format!("sold {asset} for {refund} BC to meet expenses")
-                    }
-                    ColonyReport::Birth(r) => format!("resident #{} born", r.0),
-                    ColonyReport::Loss(r) => format!("resident #{} lost to deprivation", r.0),
-                    ColonyReport::Arrival(r) => format!("resident #{} arrived", r.0),
-                    ColonyReport::TransitLoss(r) => format!("settler #{} lost on arrival", r.0),
-                    ColonyReport::Freight(n) => format!("completed {n} freight units"),
-                    ColonyReport::HousingEnded => "Housing finished at capacity".into(),
-                    ColonyReport::Shortage { food, industry } => {
-                        format!("unmet demand · {food} food, {industry} PP")
-                    }
-                };
-                (
-                    format!("Turn {turn} · {name} · {detail}"),
-                    Destination::Colony(*colony),
-                )
-            }
-            TurnEvent::OutpostEstablished {
-                owner,
-                star,
-                planet,
-                ..
-            } if *owner == player => (
-                format!(
-                    "Outpost established at {} {}. Fleet supply extended.",
-                    g.stars()[star].name,
-                    g.planets()[planet].orbit + 1
-                ),
-                Destination::System(*star),
-            ),
-            TurnEvent::StarExplored { empire, star_id } if *empire == player => (
-                format!("Survey complete at {}.", g.stars().get(star_id)?.name),
-                Destination::System(*star_id),
-            ),
-            TurnEvent::FleetArrived { fleet_id, star_id }
-                if g.fleets().get(fleet_id)?.owner == player =>
-            {
-                (
-                    format!(
-                        "Fleet {} arrived at {}.",
-                        fleet_id.0,
-                        g.stars().get(star_id)?.name
-                    ),
-                    Destination::Fleet(*fleet_id, *star_id),
-                )
-            }
-            TurnEvent::ColonyFounded { colony_id, .. }
-                if g.colonies().get(colony_id)?.owner == player =>
-            {
-                (
-                    format!("Founded the colony of {}.", g.colonies()[colony_id].name),
-                    Destination::Colony(*colony_id),
-                )
-            }
-            TurnEvent::BuildingCompleted {
-                colony_id,
-                building_id,
-                turn,
-                ..
-            } if g.colonies().get(colony_id)?.owner == player => {
-                let col = &g.colonies()[colony_id];
-                let next = col.build_queue.first().map_or_else(
-                    || "Queue is empty.".to_owned(),
-                    |item| format!("Next up is {}.", item.label(c)),
-                );
-                (
-                    format!(
-                        "Turn {turn} · {} finished construction of {}. {next}",
-                        col.name,
-                        c.buildings().get(building_id)?.name
-                    ),
-                    Destination::Colony(*colony_id),
-                )
-            }
-            TurnEvent::ShipRefitted {
-                colony,
-                ship,
-                name,
-                turn,
-            } if g.colonies().get(colony)?.owner == player => {
-                let yard = &g.colonies()[colony];
-                (
-                    format!("Turn {turn} · {} finished refitting {name}.", yard.name),
-                    Destination::Ship(*ship, yard.star_id),
-                )
-            }
-            TurnEvent::ShipBuilt {
-                turn,
-                ship_id,
-                star_id,
-                ..
-            } if g.ships().get(ship_id)?.owner == player => (
-                format!(
-                    "Turn {turn} · {} launched {}.",
-                    g.stars()[star_id].name,
-                    g.ships()[ship_id].name
-                ),
-                Destination::Ship(*ship_id, *star_id),
-            ),
-            TurnEvent::ArtifactDiscovery {
-                empire,
-                star_id,
-                grants,
-            } if *empire == player => {
-                let names = grants
-                    .iter()
-                    .filter_map(|k| c.techs().get(k))
-                    .map(|t| t.name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let discovery = if names.is_empty() {
-                    "Site surveyed. No new application.".into()
-                } else {
-                    format!("Learned {names}.")
-                };
-                (
-                    format!("Artifacts at {}. {discovery}", g.stars().get(star_id)?.name),
-                    Destination::Research,
-                )
-            }
-            TurnEvent::HyperAdvanced {
-                empire,
-                tech_id,
-                level,
-            } if *empire == player => (
-                format!("{} reached level {level}.", c.techs().get(tech_id)?.name),
-                Destination::Research,
-            ),
-            TurnEvent::TechResearched { empire, tech_id } if *empire == player => (
-                format!("Research completed on {}.", c.techs().get(tech_id)?.name),
-                Destination::Research,
-            ),
-            _ => return None,
-        };
-        Some(Self { message, target })
-    }
 }

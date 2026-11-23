@@ -324,6 +324,7 @@ impl GameState {
             state.empires.insert(
                 owner,
                 Empire {
+                    intel: Default::default(),
                     surveys: Default::default(),
                     government_plan: None,
                     last_income: 0,
@@ -427,7 +428,7 @@ impl GameState {
                 });
             }
         }
-        state.record_surveys();
+        state.record_surveys(content);
         state.initialize_governments(content)?;
         state.refresh_contacts(content);
         Ok(state)
@@ -560,6 +561,7 @@ impl GameState {
         self.fleets.insert(
             id,
             Fleet {
+                returning: false,
                 id,
                 owner,
                 ships: vec![],

@@ -177,6 +177,11 @@ impl Colonies {
                                     {
                                         self.selected = Some(id);
                                     }
+                                    if let Some(eta) =
+                                        g.incoming_eta(c, g.player_empire(), col.star_id)
+                                    {
+                                        ui.colored_label(AMBER, format!("Incoming fleet · {eta}t"));
+                                    }
                                     ui.label(format!(
                                         "{} / {} M   ·   growth {:+}k",
                                         col.population(),

@@ -1603,6 +1603,7 @@ impl GameState {
             let dest = b.retreat[usize::from(owner != t.attacker)]
                 .ok_or(error("Missing retreat destination"))?;
             let f = self.detach(owner, f, &ids)?;
+            self.fleets.get_mut(&f).unwrap().returning = true;
             self.fleets.get_mut(&f).unwrap().location = FleetLocation::InTransit {
                 origin: t.star,
                 destination: dest,

@@ -50,7 +50,7 @@ impl Prospects {
             let ship = self.ship.and_then(|s| g.ships().get(&s));
             let bases = g.supply_stars(owner);
             let mut rows = Vec::new();
-            for star in &g.empires()[&owner].explored_stars {
+            for star in g.stars().keys().filter(|star| g.charted(owner, **star)) {
                 let s = &g.stars()[star];
                 let pc = bases
                     .iter()
@@ -100,11 +100,12 @@ impl Prospects {
                         } else {
                             "Unsuitable"
                         };
+                        let incoming = g.incoming_eta(c,owner,p.star_id).map_or_else(String::new, |eta|format!(" · Incoming {eta}t"));
                         ui.selectable_value(
                             &mut self.target,
                             Some(id),
                             format!(
-                                "{star} {}    {class}    {pc} pc    {status} · observed T{}",
+                                "{star} {}    {class}    {pc} pc    {status} · observed T{}{incoming}",
                                 orbit + 1,
                                 survey.turn
                             ),

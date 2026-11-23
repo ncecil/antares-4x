@@ -552,6 +552,7 @@ impl GameState {
                 ShipFate::Retreated(destination) => {
                     self.missions.remove(&id);
                     let f = self.fleet_of(id).unwrap().id;
+                    self.fleets.get_mut(&f).unwrap().returning = true;
                     self.fleets.get_mut(&f).unwrap().location = FleetLocation::InTransit {
                         origin: t.star,
                         destination,

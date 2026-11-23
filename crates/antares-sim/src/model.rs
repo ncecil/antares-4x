@@ -347,6 +347,8 @@ pub enum FleetLocation {
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Fleet {
+    #[serde(default)]
+    pub returning: bool,
     pub id: FleetId,
     pub owner: EmpireId,
     pub ships: Vec<ShipId>,
@@ -378,6 +380,8 @@ pub enum Difficulty {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Empire {
+    #[serde(default)]
+    pub intel: crate::Intelligence,
     #[serde(default)]
     pub(crate) surveys: BTreeMap<PlanetId, crate::Survey>,
     #[serde(default)]

@@ -152,6 +152,44 @@ impl FleetOps {
                 return_to_game = true;
             }
         });
+        let contacts: Vec<_> = g
+            .fleets()
+            .values()
+            .filter(|f| f.owner != owner && !g.detected_ships(c, owner, f).is_empty())
+            .collect();
+        if !contacts.is_empty() {
+            ui.collapsing(format!("Sensor contacts ({})", contacts.len()), |ui| {
+                ScrollArea::vertical()
+                    .id_salt("sensor fleet list")
+                    .max_height(105.)
+                    .show(ui, |ui| {
+                        for f in contacts {
+                            let location = match f.location {
+                                FleetLocation::Orbiting(s) => {
+                                    format!("Orbiting {}", g.stars()[&s].name)
+                                }
+                                FleetLocation::InTransit { .. } => {
+                                    g.known_route(c, owner, f).map_or_else(
+                                        || "In flight · destination unknown".into(),
+                                        |s| {
+                                            format!(
+                                                "To {} · ETA {}t",
+                                                g.stars()[&s].name,
+                                                g.observed_eta(c, owner, f, s).unwrap_or(0)
+                                            )
+                                        },
+                                    )
+                                }
+                            };
+                            ui.label(format!(
+                                "Fleet {} · {} detected · {location}",
+                                f.id.0,
+                                g.detected_ships(c, owner, f).len()
+                            ));
+                        }
+                    });
+            });
+        }
         ui.horizontal_wrapped(|ui| {
             ComboBox::from_label("Shipyard")
                 .selected_text(

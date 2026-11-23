@@ -135,6 +135,17 @@ pub enum PlayerCommand {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TurnEvent {
+    Incoming {
+        observer: EmpireId,
+        fleet: FleetId,
+        star: StarId,
+        eta: u32,
+        seen: u32,
+    },
+    ObservedBattle {
+        observer: EmpireId,
+        star: StarId,
+    },
     Occupation {
         colony: Option<ColonyId>,
         star: StarId,
@@ -368,6 +379,9 @@ impl GameState {
         ) {
             let mut next = self.clone();
             let events = next.encounter_command(content, empire, cmd)?;
+            if next.turn == self.turn && !events.is_empty() {
+                next.archive_reports(content, &events);
+            }
             *self = next;
             return Ok(events);
         }
@@ -826,6 +840,9 @@ impl GameState {
         if self.war_contacts().next().is_some() {
             self.refresh_blockades();
         }
+        if self.empires[&empire].is_human && !events.is_empty() {
+            self.archive_reports(content, &events);
+        }
         self.event_log.extend_from_slice(&events);
         Ok(events)
     }
@@ -852,9 +869,12 @@ impl GameState {
             self.refresh_equipment(content, owner)?;
         }
         self.advance_settlers(content, events)?;
+        self.record_history(content);
         self.turn = self.turn.checked_add(1).ok_or(CommandError::LimitReached)?;
         self.retire_invasions();
-        self.record_surveys();
+        self.record_surveys(content);
+        self.approach_warnings(content, events);
+        self.archive_reports(content, events);
         self.event_log.clone_from(events);
         Ok(())
     }
@@ -999,6 +1019,7 @@ impl GameState {
             let fleet = self.fleets.get_mut(&id).unwrap();
             let remaining = distance(fleet.position, dest);
             if remaining <= step {
+                fleet.returning = false;
                 fleet.position = dest;
                 fleet.location = FleetLocation::Orbiting(destination);
                 if self

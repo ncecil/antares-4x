@@ -9,8 +9,8 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M1 — Playable Widescreen Core Loop** | Ready for Playtest | Scout from the galaxy console, inspect fleets and orbits, manage a colony on its surface, queue construction and follow turn reports. |
 | **M2 — Full Colony Economy & Population** | Ready for human playtest | Feed a frontier, transport a resident, fund construction, develop a planet and manage an empire from the Colonies screen. |
 | **M3 — Tech Tree, Ship Designer & Refit** | Ready for human playtest | Earn research, fit and refit individual ships, deploy an outpost, and manage fleet upkeep. |
-| **M4 — Tactical Space Combat & Invasion** | Agent playtested, coordinator review pending | Engage or decline, fly and capture fitted ships, break orbital defenses, invade and govern a colony. |
-| **M5 — AI Opponents & Empire Management** | Planned | Strategic AI opponents + Colonies/Planets/Fleets/Info/Turn Summary screens. |
+| **M4 — Tactical Space Combat & Invasion** | Independently reviewed at `777692e` | Engage or decline, fly and capture fitted ships, break orbital defenses, invade and govern a colony. |
+| **M5 — AI Opponents & Empire Management** | Agent playtested, ready for independent review | Race a rival settler, intercept an invasion and inspect the campaign in Info. |
 | **M6 — Diplomacy, Espionage & Leaders** | Planned | Audience screen, treaties, deals, spying/sabotage, ship & colony leaders. |
 | **M7 — Events, Antarans, Council & Audio** | Planned | Galactic events, Orion Guardian, Antarans, Galactic Council, victory screens, LBX audio. |
 | **M8 — 1.0 Polish, Modding SDK & Playthrough** | Planned | Mod loader + example expansion mod, New Game / Custom Race wizard, 1.0 playthrough sign-off. |
@@ -31,6 +31,44 @@ cargo run -p antares-app -- --save saves/quicksave.json
 ```
 
 **Save**, **Load**, and the title screen’s **Load Save** use `saves/quicksave.json` relative to the launch directory. Save your campaign before choosing **New Game**.
+
+## Milestone 5 agent playtest
+
+From the repository root, generate the two local saves. The generator plays the opening turns through normal commands, verifies both decisions at Fang and runs a separate ten-empire campaign. Relaunch a save to try its other branch.
+
+```bash
+cargo run --release -p antares-sim --example m5_playtest -- saves/m5
+cargo run -p antares-app -- --save saves/m5/frontier.json
+cargo run -p antares-app -- --save saves/m5/incursion.json
+```
+
+### Race the Alkari to Sadalsuud I
+
+Small, Average civilization, Strategic, Human and Alkari, seed 209. From New Game, send Fleet 1 to Sadalsuud (star 21) on turn 1. The save opens on turn 4, stardate 3500.3. Your colony ship #2 is in orbit and an Alkari settler is one turn behind it.
+
+1. Open **Planets**, select **Sadalsuud I** (planet 67), then choose **Deploy** in the settlement decision. You gain the colony. By turn 6 the Alkari still have the same colony ship #5 and have redirected it to planet 21.
+2. Relaunch the frontier save and advance one turn without deploying. The Alkari found their second colony at Sadalsuud I. Inspect the surveyed planet from **Planets**. By turn 28 their colony employs a worker and has built Marine Barracks. The generator prints the rival’s private account so you can verify how they paid for it. Their treasury holds 349 BC with +18 BC income, one freighter delivering food and four free.
+
+### Defend Fang I or let the invasion land
+
+Small, Advanced civilization, Strategic, Human with Alkari and Bulrathi, seed 10. The generator advances to turn 84, stardate 3508.3, taking defensive encounters and passing optional offensives. The Bulrathi built troop transport #10 on turn 9. Following an earlier defeat, their shipyard built replacement cruiser #16 on turn 83. Both are now in Fleet 16, two turns from Fang. Keep the encounter in Strategic mode for these results.
+
+1. Open **Info → Turn Summary**, then click **Approach to Fang · Fleet 16 · 2 detected · ETA 2 turns**. Inspect Fang and choose **Send fleet 2 from Almaaz**. Its two battleships and frigate take one turn. Close the system window and advance to 3508.4. Fleet 2 arrives. Close the summary and advance again.
+2. Choose **Engage**. The Humans hold orbit in one round. All three defenders survive, cruiser #16 is destroyed and transport #10 retreats to Larawag. After **Continue**, return to **Info → History** and enable **Data table**. Compare Bulrathi Fleet at 3508.3 and 3508.4, the last two completed turns. The cruiser loss takes the score from **140 to 60**. Fang I retains its five Human residents.
+3. Relaunch the incursion save. Leave Fleet 2 at Almaaz, advance twice and resolve the encounter. The Bulrathi take Fang I. In **History → Data table**, the Human population falls from 36 to 31 as the five residents come under occupation. At Fang I, four Bulrathi marines garrison it, transport #10 is expended and cruiser #16 remains in orbit. The Bulrathi fleet score goes from **140 to 120**. On turn 87 their treasury holds 1,376 BC on this branch and 1,367 BC on the defended branch. Both branches produce a new objective, planet 56.
+4. Reopen **Turn Summary** after the battle. The dated approach remains readable. **History** lets you combine any of four series or read their raw values. Clear all four, return to the map and reopen Info to restore them. Old saves start recording at the first turn completed after loading.
+
+### Larger empires, turn times and older saves
+
+The generated Huge game uses seed 1, ten empires, Advanced and Strategic. In 60 turns it reached 74 colonies across 120 stars and seven AI-to-AI changes of ownership. Psilon took Toliman IV on turn 9 and Alfirk I on turn 59. The generator checks three turns against independent save/reload continuations. For a twelve-empire History and Statistics roster, start a Huge Advanced Strategic game with twelve empires, seed 1 and the omniscient Elerians. Advance a turn for the first History sample. Check the legend and scroll the data table at full size and after resizing.
+
+```bash
+cargo run --release -p antares-sim --example m5_playtest -- --benchmark
+```
+
+The benchmark times 60 turns including strategic encounter decisions and excludes startup and save I/O. On the implementation machine the median / 95th percentile were **0.85 / 1.21 ms** for Small (three empires), **7.31 / 9.44 ms** for Huge (ten) and **9.99 / 13.03 ms** for Huge (twelve).
+
+The original M4 saves below also finished their pending decisions in the M5 client. At Wazn, the captured battleship survived and retreated to Regulus. At Alderamin, bombarding once, halting and landing expended transport #13 and preserved #14 with four troops aboard. The original files are still available for replay.
 
 ## Milestone 4 agent playtest
 

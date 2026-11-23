@@ -57,7 +57,7 @@ impl GameState {
             .planets
             .get(&target)
             .ok_or(CommandError::UnknownPlanet(target))?;
-        if !self.empires[&owner].explored_stars.contains(&p.star_id) {
+        if !self.charted(owner, p.star_id) {
             return Err(CommandError::Order("Survey this system first"));
         }
         let outpost = vessel.hull_id == "outpost_ship";

@@ -23,6 +23,9 @@ fn main() -> Result<()> {
     let c =
         ContentRegistry::load(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"))?;
     let out = std::env::args().nth(1).unwrap_or_else(|| "saves/m5".into());
+    if out == "--benchmark" {
+        return benchmark(&c);
+    }
     frontier(&c, Path::new(&out))?;
     incursion(&c, Path::new(&out))?;
     huge(&c)
@@ -164,7 +167,16 @@ fn incursion(c: &ContentRegistry, out: &Path) -> Result<()> {
         .ok_or("No incursion in flight")?;
     assert_eq!(g.invasions()[&rival].target, target);
     let seen = g.detected_ships(c, human, &g.fleets()[&fleet]);
-    assert!(!seen.is_empty());
+    assert_eq!(seen, [ShipId(10), ShipId(16)]);
+    let warning = Destination::Approach(fleet, star);
+    assert!(
+        g.empires()[&human]
+            .intel
+            .reports
+            .iter()
+            .any(|r| r.target == warning)
+    );
+    assert!(g.actionable(c, human, warning));
     println!(
         "T{} Fang incursion fleet {fleet:?}, physical {:?}, visible {:?}, ETA {:?}, Bulrathi budget {:?}",
         g.turn(),
@@ -191,6 +203,18 @@ fn incursion(c: &ContentRegistry, out: &Path) -> Result<()> {
             let events = strategic_turn(&mut branch, c)?;
             assert_eq!(events, strategic_turn(&mut copy, c)?);
             assert_eq!(branch, copy);
+            if branch.turn() == 86 {
+                assert!(!branch.actionable(c, human, warning));
+                let history = &branch.empires()[&rival].intel.history;
+                let current = history.back().unwrap();
+                let previous = &history[history.len() - 2];
+                assert_eq!(previous.values[2], 140);
+                assert_eq!(current.values[2], if reinforce { 60 } else { 120 });
+                println!(
+                    "Defense {reinforce} completed turn {}: Bulrathi fleet score {} to {}",
+                    current.turn, previous.values[2], current.values[2]
+                );
+            }
             for e in events {
                 match e {
                     TurnEvent::Battle(r) => println!(
@@ -269,6 +293,42 @@ fn huge(c: &ContentRegistry) -> Result<()> {
         changes,
         start.elapsed().as_secs_f64() * 1000. / 60.
     );
+    Ok(())
+}
+
+fn benchmark(c: &ContentRegistry) -> Result<()> {
+    for (size, seed, count, race) in [
+        ("small", 10, 3, "human"),
+        ("huge", 1, 10, "human"),
+        ("huge", 1, 12, "elerian"),
+    ] {
+        let mut game = GameState::new_campaign(
+            c,
+            GalaxyConfig {
+                seed,
+                size_id: size.into(),
+                empire_count: count,
+                player_race_id: race.into(),
+            },
+            Civilization::Advanced,
+            ShipRules::Strategic,
+        )?;
+        let mut timings = Vec::new();
+        while game.turn() < 61 {
+            let start = std::time::Instant::now();
+            strategic_turn(&mut game, c)?;
+            timings.push(start.elapsed().as_micros());
+        }
+        timings.sort_unstable();
+        println!(
+            "{size} seed {seed}, {race}, {count} empires, {} stars, {} colonies: median {} µs, p95 {} µs, max {} µs",
+            game.stars().len(),
+            game.colonies().len(),
+            (timings[29] + timings[30]) / 2,
+            timings[56],
+            timings[59]
+        );
+    }
     Ok(())
 }
 

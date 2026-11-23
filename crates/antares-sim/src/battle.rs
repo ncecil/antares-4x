@@ -210,8 +210,46 @@ impl GameState {
                 return Ok(vec![]);
             }
             self.encounters.queue.retain(|t| t.fleet != first.fleet);
+            let witnesses: Vec<_> = self
+                .empires
+                .keys()
+                .copied()
+                .filter(|e| {
+                    *e != first.attacker
+                        && *e != first.defender
+                        && self.observes_system(*e, first.star)
+                        && !self
+                            .detected_ships(c, *e, &self.fleets[&first.fleet])
+                            .is_empty()
+                        && (first.planet.is_some()
+                            || self
+                                .defending_fleets(first)
+                                .any(|f| !self.detected_ships(c, *e, f).is_empty()))
+                })
+                .collect();
+            if let Some(events) = &mut self.encounters.turn_events {
+                events.extend(
+                    witnesses
+                        .into_iter()
+                        .map(|observer| TurnEvent::ObservedBattle {
+                            observer,
+                            star: first.star,
+                        }),
+                );
+            }
             let report = self.fight(c, first)?;
-            self.open_orbit(c, &report)?;
+            let orbit = self.open_orbit(c, &report)?;
+            let mut reports = vec![TurnEvent::Battle(Box::new(report))];
+            if let Some(o) = orbit {
+                reports.push(TurnEvent::Occupation {
+                    colony: o.colony,
+                    star: first.star,
+                    owner: first.attacker,
+                    previous: first.defender,
+                    message: o.summary(self),
+                });
+            }
+            self.archive_reports(c, &reports);
         }
         self.encounters.pending = None;
         self.refresh_blockades();

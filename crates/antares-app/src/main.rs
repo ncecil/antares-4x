@@ -10,6 +10,7 @@ mod construction;
 mod designer;
 mod encounter;
 mod fleet_ops;
+mod info;
 mod inspector;
 mod map;
 mod prospects;
