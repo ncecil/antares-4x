@@ -34,6 +34,12 @@ impl GameState {
         } else {
             0
         };
+        let pct = pct
+            + if research {
+                0
+            } else {
+                i64::from(self.empire_skill(c, owner, 18, false))
+            };
         (i64::from(base) * pct / 100).min(i64::from(i32::MAX)) as i32
     }
     pub(crate) fn open_accounts(

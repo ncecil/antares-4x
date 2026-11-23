@@ -251,6 +251,7 @@ pub struct CivilizationRules {
 }
 #[derive(Debug)]
 pub struct ContentRegistry {
+    pub officers: crate::OfficerRules,
     pub equipment: crate::Equipment,
     pub(crate) civilization: CivilizationRules,
     pub(crate) fields: BTreeMap<String, crate::ResearchField>,
@@ -356,6 +357,7 @@ impl ContentRegistry {
     pub(crate) fn vanilla() -> Result<Self, ContentError> {
         Self::read_pack(Path::new("vanilla"), |file| {
             Ok(match file {
+                "officers.toml" => include_str!("../../../data/vanilla/officers.toml"),
                 "buildings.toml" => include_str!("../../../data/vanilla/buildings.toml"),
                 "civilization.toml" => include_str!("../../../data/vanilla/civilization.toml"),
                 "equipment.toml" => include_str!("../../../data/vanilla/equipment.toml"),
@@ -393,6 +395,7 @@ impl ContentRegistry {
             }};
         }
         let mut registry = Self {
+            officers: parse(&dir.join("officers.toml"), &read("officers.toml")?)?,
             equipment: parse(&dir.join("equipment.toml"), &read("equipment.toml")?)?,
             fields: catalog!(fields, crate::ResearchField),
             application_fields: BTreeMap::new(),
@@ -417,6 +420,9 @@ impl ContentRegistry {
 
     fn validate(&self) -> Result<(), ContentError> {
         use ContentError::Invalid;
+        if !self.officers.validate() {
+            return Err(Invalid("Invalid officer rules".into()));
+        }
         let eq = &self.equipment;
         let width = eq.classes.len();
         let per_hull = |row: &[i32]| row.len() == width;

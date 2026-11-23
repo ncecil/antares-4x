@@ -278,3 +278,50 @@ pub(crate) fn audience_greeting(mut data: &[u8]) -> Result<String> {
         .ok_or(DecodeError("unterminated greeting"))?;
     Ok(bytes[..end].iter().map(|&v| char::from(v)).collect())
 }
+
+pub(crate) fn officer_names(mut entry: &[u8]) -> Result<Vec<(String, String)>> {
+    let count = word(&mut entry)?;
+    let width = word(&mut entry)?;
+    if width < 35 || count == 0 {
+        return Err(DecodeError("invalid officer roster dimensions"));
+    }
+    let label = |field: &[u8]| {
+        let field = field.split(|&b| b == 0).next().unwrap_or_default();
+        String::from_utf8(field.to_vec()).map_err(|_| DecodeError("invalid English officer label"))
+    };
+    take(&mut entry, count * width)?
+        .chunks_exact(width)
+        .map(|r| Ok((label(&r[..15])?, label(&r[15..35])?)))
+        .collect()
+}
+pub(crate) fn indexed_labels(mut entry: &[u8]) -> Result<Vec<String>> {
+    if word(&mut entry)? != 1 {
+        return Err(DecodeError("invalid string bank"));
+    }
+    let width = word(&mut entry)?;
+    Ok(take(&mut entry, width)?
+        .split(|&b| b == 0)
+        .map(|s| String::from_utf8_lossy(s).into_owned())
+        .collect())
+}
+#[cfg(test)]
+mod officer_assets {
+    use super::*;
+    #[test]
+    fn identity_fields_are_independent_and_truncation_is_rejected() {
+        let mut data = vec![1, 0, 59, 0];
+        let mut r = [0; 59];
+        r[..4].copy_from_slice(b"Test");
+        r[15..20].copy_from_slice(b"Pilot");
+        data.extend(r);
+        assert_eq!(
+            officer_names(&data).unwrap(),
+            vec![("Test".into(), "Pilot".into())]
+        );
+        assert!(officer_names(&data[..62]).is_err());
+        assert_eq!(
+            indexed_labels(&[1, 0, 5, 0, b'A', 0, 0, b'B', 0]).unwrap()[2],
+            "B"
+        );
+    }
+}

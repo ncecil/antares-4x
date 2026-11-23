@@ -79,6 +79,16 @@ impl CombatObject {
 }
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TacticalSystems {
+    #[serde(default)]
+    pub engineer: i32,
+    #[serde(default)]
+    pub ordnance: i32,
+    #[serde(default)]
+    pub pilot: i32,
+    #[serde(default)]
+    pub security: i32,
+    #[serde(default)]
+    pub tactics: i32,
     pub ground: GroundStats,
     pub guidance: bool,
     pub scan: i32,
@@ -153,7 +163,7 @@ impl BattleShip {
         }
     }
     pub fn initiative(&self) -> i32 {
-        self.current_speed() + self.offense / 10
+        self.current_speed() + self.offense / 10 + self.systems.tactics
     }
     fn face_hit(&self, from: Cell) -> usize {
         usize::from((heading(self.position, from) + 9 - self.facing) % 8) / 2
@@ -282,7 +292,28 @@ impl TacticalBattle {
         let mut rows = [0_i32; 2];
         let nebula = g.in_nebula(t.star);
         let defenders = g.defending_fleets(t).flat_map(|f| f.ships.iter().copied());
-        for id in g.fleets[&t.fleet].ships.iter().copied().chain(defenders) {
+        let combatants: Vec<_> = g.fleets[&t.fleet]
+            .ships
+            .iter()
+            .copied()
+            .chain(defenders)
+            .collect();
+        let best = |owner, bit| {
+            combatants
+                .iter()
+                .filter(|s| g.ships[s].owner == owner)
+                .map(|s| g.local_skill(c, owner, OfficerPost::Ship(*s), bit))
+                .max()
+                .unwrap_or(0)
+        };
+        let troops = |owner| {
+            combatants
+                .iter()
+                .map(|s| g.ground_officer(c, owner, OfficerPost::Ship(*s)))
+                .max()
+                .unwrap_or(0)
+        };
+        for &id in &combatants {
             let s = &g.ships[&id];
             let Some(f) = &s.fitted else { continue };
             let hull = c
@@ -320,7 +351,16 @@ impl TacticalBattle {
                 id: BattleId(ships.len()),
                 ship: CombatObject::Ship(id),
                 systems: TacticalSystems {
-                    ground: GroundStats::new(c, &g.empires[&s.owner], false),
+                    ground: {
+                        let mut ground = GroundStats::new(c, &g.empires[&s.owner], false);
+                        ground.race += troops(s.owner);
+                        ground
+                    },
+                    engineer: best(s.owner, 0),
+                    ordnance: best(s.owner, 10),
+                    pilot: best(s.owner, 2),
+                    security: g.local_skill(c, s.owner, OfficerPost::Ship(id), 12),
+                    tactics: g.local_skill(c, s.owner, OfficerPost::System(t.star), 16),
                     guidance: g.empires[&s.owner]
                         .known_techs
                         .contains("dauntless_guidance_system"),
@@ -357,8 +397,8 @@ impl TacticalBattle {
                 facing: if side == 0 { 0 } else { 4 },
                 movement: 0,
                 speed: q.combat_speed,
-                offense: q.attack + crew_bonus + s.captain_attack,
-                defense: q.defense + crew_bonus,
+                offense: q.attack + crew_bonus + s.captain_attack + best(s.owner, 14),
+                defense: q.defense + crew_bonus + best(s.owner, 6),
                 ecm: q.missile_defense,
                 armor: (q.plating - s.armor_damage as i32).max(0),
                 armor_max: q.plating,
@@ -737,8 +777,9 @@ impl TacticalBattle {
             self.fly_projectiles(c, rng)?;
             self.round += 1;
             for s in &mut self.ships {
-                let mut budget =
-                    s.shield_max * if s.has("shield_capacitors") { 10 } else { 3 } / 10;
+                let mut budget = s.shield_max
+                    * (if s.has("shield_capacitors") { 100 } else { 30 } + s.systems.engineer)
+                    / 100;
                 while budget > 0 && s.shields.iter().any(|f| *f < s.shield_max) {
                     for f in &mut s.shields {
                         if *f < s.shield_max && budget > 0 {
@@ -1414,6 +1455,7 @@ impl BeamShot {
         let aim = gunner.offense - defense + 25 * i32::from(mods & 16 != 0)
             - 20 * i32::from(mods & 128 != 0);
         let pct = 100
+            + gunner.systems.ordnance
             + 50 * i32::from(gunner.has("high_energy_focus"))
             + if mods & 32 == 0 && w.flags & 4 == 0 {
                 c.equipment.strength.range_damage[range]
@@ -1559,6 +1601,13 @@ impl GameState {
                     engine_damage: u.engines_max - u.engines,
                     banks: u.banks.iter().map(|b| b.fit.count - b.working).collect(),
                 };
+            }
+            if unit.is_some_and(|u| u.systems.engineer > 0 && u.status != TacticalStatus::Destroyed)
+            {
+                s.structure_damage = 0;
+                s.armor_damage = 0;
+                s.battle_wear.banks.clear();
+                s.battle_wear.engine_damage = 0;
             }
             let fate = if unit.is_some_and(|u| u.status == TacticalStatus::Destroyed)
                 || unit.is_none()

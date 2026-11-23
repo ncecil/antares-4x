@@ -346,7 +346,8 @@ impl GameState {
     ) -> bool {
         let r = self.relationship(b, a).cloned().unwrap_or_default();
         let race = self.empires[&a].race(c);
-        let bonus = 50 * i32::from(race.trait_levels[20]) - 50 * i32::from(race.trait_levels[19])
+        let bonus = self.empire_skill(c, a, 4, false) + 50 * i32::from(race.trait_levels[20])
+            - 50 * i32::from(race.trait_levels[19])
             + 25 * i32::from(race.trait_levels[25])
             + 30 * i32::from(self.empires[&a].known_techs.contains("xeno_psychology"));
         let resistance = match terms {

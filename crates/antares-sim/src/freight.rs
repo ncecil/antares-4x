@@ -178,9 +178,14 @@ impl GameState {
                     let total = c.population();
                     let rad = 2000 * u64::from(limit.saturating_sub(total)) * n as u64
                         / u64::from(limit.max(1));
-                    let mut pct = 100
-                        + i64::from(race.growth_bonus_pct)
-                        + if empire.is_human { 0 } else { 2 };
+                    let mut pct =
+                        100 + i64::from(self.local_skill(
+                            content,
+                            c.owner,
+                            OfficerPost::System(c.star_id),
+                            10,
+                        )) + i64::from(race.growth_bonus_pct)
+                            + if empire.is_human { 0 } else { 2 };
                     if empire.known_techs.contains("universal_antidote") {
                         pct += 50;
                     } else if empire.known_techs.contains("microbiotics") {

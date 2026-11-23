@@ -203,11 +203,12 @@ impl GameState {
             Government::Unification => (6, "galactic_unification"),
         };
         (
-            base,
-            base + i32::from(
-                c.civilization.spy_government_defense
-                    [index + usize::from(e.known_techs.contains(upgrade))],
-            ),
+            base + self.empire_skill(c, a, 14, false),
+            base + self.counterspy(c, a)
+                + i32::from(
+                    c.civilization.spy_government_defense
+                        [index + usize::from(e.known_techs.contains(upgrade))],
+                ),
         )
     }
     fn theft_candidates(
@@ -427,6 +428,7 @@ impl GameState {
         c: &ContentRegistry,
         events: &mut Vec<TurnEvent>,
     ) -> Result<(), CommandError> {
+        self.resolve_assassins(c, events);
         for row in self.espionage.suspended.values_mut() {
             row.retain(|_, n| {
                 *n = n.saturating_sub(1);
@@ -549,6 +551,65 @@ impl GameState {
             )?;
         }
         Ok(())
+    }
+}
+
+impl GameState {
+    fn resolve_assassins(&mut self, c: &ContentRegistry, events: &mut Vec<TurnEvent>) {
+        for (owner, chance) in self.network_assassins(c) {
+            if self.rng.index(100) as i32 >= chance {
+                continue;
+            }
+            let mut incoming = 0usize;
+            let mut fallback = 0usize;
+            let mut victim = None;
+            for &other in self.empires.keys().rev() {
+                if other == owner || self.empires[&other].eliminated {
+                    continue;
+                }
+                let n = self.network(other, owner).count as usize;
+                if n > 0 {
+                    incoming += n;
+                    if self.rng.index(incoming) < n {
+                        victim = Some((other, owner));
+                    }
+                }
+                if incoming == 0 && self.network(owner, other).count > 0 {
+                    let n = self.home_agents(other) as usize;
+                    if n > 0 {
+                        fallback += n;
+                        if self.rng.index(fallback) < n {
+                            victim = Some((other, other));
+                        }
+                    }
+                }
+            }
+            if let Some((other, station)) = victim {
+                if station == other {
+                    *self.espionage.defense.get_mut(&other).unwrap() -= 1;
+                } else if let Some(row) = self.espionage.networks.get_mut(&other) {
+                    let n = row.get_mut(&station).unwrap();
+                    n.count -= 1;
+                    if n.count == 0 {
+                        row.remove(&station);
+                    }
+                }
+                for (observer, rival, message) in [
+                    (owner, other, "An officer eliminated a foreign agent"),
+                    (
+                        other,
+                        owner,
+                        "An opposing officer eliminated one of our agents",
+                    ),
+                ] {
+                    events.push(TurnEvent::Diplomatic {
+                        observer,
+                        other: rival,
+                        message: message.into(),
+                    });
+                }
+            }
+        }
     }
 }
 

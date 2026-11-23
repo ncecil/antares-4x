@@ -47,8 +47,12 @@ impl GameState {
             _ => 0,
         };
         let base = population + deposit;
+        let financial = self.local_skill(c, col.owner, OfficerPost::System(col.star_id), 4);
         let value = population * i64::from(y.morale);
-        let mut income = base + value.signum() * ((value.abs() + 50) / 100) + i64::from(y.tax);
+        let mut income = base
+            + (base * i64::from(financial) + 50) / 100
+            + value.signum() * ((value.abs() + 50) / 100)
+            + i64::from(y.tax);
         if col.build_queue.first().is_none_or(
             |i| matches!(i,BuildItem::Project(k) if c.projects[k].kind==ProjectKind::TradeGoods),
         ) {
@@ -87,7 +91,7 @@ impl GameState {
         .iter()
         .rposition(|k| empire.known_techs.contains(*k))
         .map_or(0, |i| i + 1) as i64;
-        let mut capacity = 5;
+        let mut capacity = 5 + i64::from(self.empire_skill(c, owner, 10, false));
         for col in self
             .colonies
             .values()
@@ -321,6 +325,7 @@ impl GameState {
                                     .find(|w| w.owner == owner && w.star_id == at)
                             })
                             .map_or(home, |w| w.id);
+                        self.release_ship_post(owner, id);
                         let ship = self.take_ship(id);
                         (site, ship.name, refund, Some(id))
                     }

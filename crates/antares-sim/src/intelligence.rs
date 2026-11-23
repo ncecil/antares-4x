@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, VecDeque};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Destination {
+    Officer(LeaderId),
     Government(EmpireId),
     Approach(FleetId, StarId),
     Ship(ShipId, StarId),
@@ -26,6 +27,9 @@ impl Report {
         event: &TurnEvent,
     ) -> Option<Self> {
         let (message, target) = match event {
+            TurnEvent::Officer { owner, id, message } if *owner == player => {
+                (message.clone(), Destination::Officer(*id))
+            }
             TurnEvent::Diplomatic {
                 observer,
                 other,
@@ -266,7 +270,9 @@ pub struct Intelligence {
 impl GameState {
     pub(crate) fn lore(&self, c: &ContentRegistry, owner: EmpireId) -> bool {
         let e = &self.empires[&owner];
-        e.race(c).trait_levels[27] > 0 || e.known_techs.contains("galactic_lore")
+        self.officers.lore.contains(&owner)
+            || e.race(c).trait_levels[27] > 0
+            || e.known_techs.contains("galactic_lore")
     }
     pub fn history_roster(&self, c: &ContentRegistry, owner: EmpireId) -> Vec<EmpireId> {
         let e = &self.empires[&owner];
@@ -471,6 +477,11 @@ impl GameState {
     pub fn actionable(&self, c: &ContentRegistry, owner: EmpireId, target: Destination) -> bool {
         match target {
             Destination::Government(id) => self.relationship(owner, id).is_some(),
+            Destination::Officer(id) => self
+                .officers
+                .people
+                .get(&id)
+                .is_some_and(|o| o.owner == Some(owner)),
             Destination::Research => true,
             Destination::Colony(id) => self.colonies.get(&id).is_some_and(|v| v.owner == owner),
             Destination::Ship(id, _) => self.ships.get(&id).is_some_and(|s| s.owner == owner),

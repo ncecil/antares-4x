@@ -225,6 +225,7 @@ impl GameState {
             difficulty,
             encounters: Default::default(),
             missions: BTreeMap::new(),
+            officers: Default::default(),
             espionage: Default::default(),
             diplomacy: Default::default(),
             invasions: BTreeMap::new(),
@@ -436,6 +437,7 @@ impl GameState {
         let mut greetings = vec![];
         state.register_contacts(false, &mut greetings);
         state.archive_reports(content, &greetings);
+        state.initialize_officers(content, civilization == Civilization::Advanced);
         Ok(state)
     }
 

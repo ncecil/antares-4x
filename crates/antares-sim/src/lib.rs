@@ -7,6 +7,8 @@ macro_rules! table_accessors {
     };
 }
 
+mod officers;
+pub use officers::*;
 mod espionage;
 pub use espionage::*;
 mod agreements;

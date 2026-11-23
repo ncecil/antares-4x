@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, path::Path};
 use thiserror::Error;
 
-pub const SAVE_VERSION: u32 = 10;
+pub const SAVE_VERSION: u32 = 11;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveFile {
@@ -147,6 +147,7 @@ impl GameState {
         }
         save.state.validate_diplomacy()?;
         save.state.validate_networks()?;
+        save.state.validate_officers(content)?;
         Ok(save.state)
     }
 

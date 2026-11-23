@@ -164,6 +164,9 @@ pub enum PanelArt {
 
 pub struct AssetAtlas {
     data_dir: PathBuf,
+    pub officer_portraits: Vec<RgbaImage>,
+    pub officer_names: Vec<(String, String)>,
+    pub officer_labels: Vec<String>,
     pub ambassadors: Vec<RgbaImage>,
     pub greetings: Vec<String>,
     pub treaty_labels: Vec<String>,
@@ -293,6 +296,13 @@ impl AssetAtlas {
             })
             .collect::<Result<_, _>>()?;
         Ok(Self {
+            officer_names: install
+                .archive("HERODATA.LBX")?
+                .decode(0, lbx::officer_names)?,
+            officer_portraits: install.archive("OFFICER.LBX")?.sprites(&base, 21..88)?,
+            officer_labels: install
+                .archive("ESTRINGS.LBX")?
+                .decode(0, lbx::indexed_labels)?,
             ambassadors,
             greetings: (126..=129)
                 .map(|i| statements.decode(i, lbx::audience_greeting))

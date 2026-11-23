@@ -1,4 +1,6 @@
-//! Regenerate M6 decisions with public orders from a three-empire opening.
+#[path = "m6_playtest/officers.rs"]
+mod officers;
+// Regenerate M6 decisions with public orders from a three-empire opening.
 use antares_sim::*;
 use std::path::Path;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -166,6 +168,7 @@ fn main() -> Result<()> {
                     )?;
                 }
                 if g.relationship(a, o.from).is_some_and(|r| r.trade.is_some()) {
+                    officers::journey(g.clone(), &c, Path::new(&out))?;
                     return profitable_peace(g, &c, o.from, Path::new(&out));
                 }
             } else {
@@ -412,7 +415,7 @@ fn spy_journey(mut g: GameState, c: &ContentRegistry, out: &Path) -> Result<()> 
                 .count()
         })
         .unwrap();
-    for _ in 0..7 {
+    for _ in 0..12 {
         train_spy(&mut g, c, yard)?;
     }
     let trained = g.home_agents(a);
@@ -605,6 +608,57 @@ fn spy_journey(mut g: GameState, c: &ContentRegistry, out: &Path) -> Result<()> 
                 .collect();
             for key in &gained {
                 println!("T{} acquired {key}", g.turn());
+                if c.equipment.armor.iter().any(|row| row.tech == *key) {
+                    let entry = g.empires()[&a]
+                        .library
+                        .values()
+                        .find(|e| !e.retired && e.original == "frigate")
+                        .ok_or("Missing frigate design")?;
+                    let fit = &entry.current.fit;
+                    let old = previous.empires()[&a].fit_quote(c, fit)?;
+                    let new = g.empires()[&a].fit_quote(c, fit)?;
+                    if new.armor == *key && new.plating > old.plating {
+                        let product =
+                            BuildItem::Design(g.empires()[&a].design_offer(c, entry.current.id)?);
+                        order(
+                            &mut g,
+                            c,
+                            PlayerCommand::SetBuildQueue {
+                                colony_id: yard,
+                                queue: vec![product],
+                            },
+                        )?;
+                        let (head, price) = g.buy_quote(c, yard)?;
+                        order(
+                            &mut g,
+                            c,
+                            PlayerCommand::Buy {
+                                colony_id: yard,
+                                head,
+                                price,
+                            },
+                        )?;
+                        turn(&mut g, c)?;
+                        let ship = g
+                            .ships()
+                            .values()
+                            .find(|s| {
+                                s.owner == a
+                                    && s.fitted.as_ref().is_some_and(|f| f.quote.armor == *key)
+                            })
+                            .ok_or("Armored frigate was not commissioned")?;
+                        println!(
+                            "T{} commissioned {} #{} with stolen {key}, plating {} -> {}",
+                            g.turn(),
+                            ship.name,
+                            ship.id.0,
+                            old.plating,
+                            new.plating
+                        );
+                        used = true;
+                        break;
+                    }
+                }
                 if c.techs()[key].effects.fuel_range_bonus > 0.0 {
                     let route = g
                         .fleets()
@@ -703,7 +757,8 @@ fn spy_journey(mut g: GameState, c: &ContentRegistry, out: &Path) -> Result<()> 
             g.save_to_file(out.join("after-incident.json"))?;
             return Ok(());
         }
-        if g.network(a, target).count < 2 {
+        if g.network(a, target).count < trained.saturating_sub(3) && g.empires()[&a].treasury > 500
+        {
             while let Some(i) = pending_frame(&g, a) {
                 order(
                     &mut g,

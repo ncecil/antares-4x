@@ -5,6 +5,10 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerCommand {
+    Officer {
+        id: LeaderId,
+        order: OfficerOrder,
+    },
     AssignSpies {
         target: EmpireId,
         count: u32,
@@ -156,6 +160,11 @@ pub enum PlayerCommand {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TurnEvent {
+    Officer {
+        owner: EmpireId,
+        id: LeaderId,
+        message: String,
+    },
     Diplomatic {
         observer: EmpireId,
         other: EmpireId,
@@ -408,6 +417,7 @@ impl GameState {
             if next.turn == self.turn && !events.is_empty() {
                 next.archive_reports(content, &events);
             }
+            next.reconcile_officers();
             *self = next;
             return Ok(events);
         }
@@ -424,6 +434,11 @@ impl GameState {
             | PlayerCommand::Orbit(_)
             | PlayerCommand::AcknowledgeBattle
             | PlayerCommand::InspectTargets { .. } => unreachable!(),
+            PlayerCommand::Officer { id, order } => {
+                let mut next = self.clone();
+                next.officer_command(content, empire, id, order)?;
+                *self = next;
+            }
             PlayerCommand::AssignSpies {
                 target,
                 count,
@@ -891,6 +906,7 @@ impl GameState {
                 return Ok(events);
             }
         }
+        self.reconcile_officers();
         if self.war_contacts().next().is_some() {
             self.refresh_blockades();
         }
@@ -932,6 +948,8 @@ impl GameState {
         self.register_contacts(false, events);
         self.emissaries(content, events)?;
         self.resolve_agents(content, events)?;
+        events.append(&mut self.encounters.officer_reports);
+        self.advance_officers(content, events)?;
         self.publish_relations(events);
         self.approach_warnings(content, events);
         self.archive_reports(content, events);
@@ -1013,7 +1031,7 @@ impl GameState {
             speed = speed.min(ship_speed);
             range = range.min(ship_range);
         }
-        Ok((speed, range))
+        Ok((speed + self.navigator(content, fleet) as f32, range))
     }
 
     /// Reach of the limiting ship, including its empire's researched range bonuses.

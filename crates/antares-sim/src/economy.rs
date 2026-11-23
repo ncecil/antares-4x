@@ -53,6 +53,7 @@ pub struct EmpireSummary {
     pub treaty_rp: i32,
     pub tribute_net: i32,
     pub spy_upkeep: i32,
+    pub officer_upkeep: i32,
     pub food_net: i32,
     pub research_per_turn: i32,
     /// Earliest possible breakthrough at the current output.
@@ -168,7 +169,12 @@ impl GameState {
         let spy_upkeep =
             i32::try_from(self.agent_count(id)).map_err(|_| CommandError::LimitReached)?;
         income.tax = sum(sum(sum(income.tax, treaty_bc)?, tribute_net)?, -spy_upkeep)?;
-        income.research = sum(income.research, treaty_rp)?;
+        let officer_upkeep = self.officer_pay(content, id);
+        income.tax = sum(sum(income.tax, self.officer_wealth(id))?, -officer_upkeep)?;
+        income.research = sum(
+            sum(income.research, treaty_rp)?,
+            self.empire_skill(content, id, 12, true),
+        )?;
         let mut range = 0.0f32;
         for fleet in self.fleets.values().filter(|f| f.owner == id) {
             range = range.max(self.fleet_stats(content, fleet)?.1);
@@ -206,6 +212,7 @@ impl GameState {
             treaty_rp,
             tribute_net,
             spy_upkeep,
+            officer_upkeep,
             food_net: income.food,
             research_per_turn: income.research,
             active_research_turns,

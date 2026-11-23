@@ -145,7 +145,10 @@ impl GameState {
         let mut flat = [0i64; 3];
         let mut bonus = [0i64; 3];
         let mut maintenance = 0i64;
-        let mut morale = 0i32;
+        let site = OfficerPost::System(c.star_id);
+        let local = |bit| self.local_skill(content, c.owner, site, bit);
+        let job_bonus = [local(2), local(8), local(12)];
+        let mut morale = local(14);
         for key in &c.buildings {
             let b = content
                 .buildings
@@ -295,7 +298,7 @@ impl GameState {
             } else {
                 morale
             };
-            let percent = 100 + gravity + government + morale
+            let percent = 100 + job_bonus[job as usize] + gravity + government + morale
                 - 25 * i32::from(r.conquered)
                 - 50 * i32::from(c.blockaded && job != Job::Scientist);
             labor[job as usize] += (base.max(1) * i64::from(percent)
@@ -328,6 +331,7 @@ impl GameState {
         if installed("atmosphere_renewer") {
             dirty = (dirty + 3) / 4;
         }
+        dirty -= dirty * i64::from(local(0)) / 100;
         let threshold = 2 * (p.size as i64 + 1) * if known("nano_disassemblers") { 2 } else { 1 };
         let n = i64::from(c.population());
         let cleanup = if installed("core_waste_dump") || n == 0 {

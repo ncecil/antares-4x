@@ -40,6 +40,18 @@ Assign a captain to one physical ShipId and an administrator to a system. Foreca
 
 **Accept.** Earn two real offers, including both professions across the campaign journeys. Inspect and decline or defer one branch, hire on another and see immediate cost and upkeep. Move an administrator between systems and compare output before arrival, on arrival and after transfer. Field the same fitted ship with and without its arrived captain, compare a sourced stat and play a battle in which that stat matters. Play a promotion or changed post, then inspect the next report, pay and resulting skill. Exercise a full roster, unaffordable hire, an AI hire near the reserve threshold, best-only bonuses and lost ships/systems in focused cases. [Officer rules and offers](../../../open-moo-2/docs/officer-offers.md) · [Hire gifts](../../../open-moo-2/docs/officer-gift-hire.md) · [Promotion](../../../open-moo-2/docs/retained-officer-promotion.md) · [Administrator capture](../../../open-moo-2/docs/retained-administrator-capture.md)
 
+### Officer effects and their consumers
+
+| Scope | Pack 0 families | Where to verify |
+| --- | --- | --- |
+| Empire | Diplomat, Famous, Operations, Spy Master, Telepath and Trader use the strongest applicable officer. Researchers add RP and Megawealth adds income for each eligible officer. Famous also influences visits. | Audience responses, offers and salaries, command capacity, intelligence rolls, Trade and empire accounts. |
+| Intelligence and ground | The original Assassin check uses the enhanced bit twice. Commando contributes the best arrived ground leader at the relevant post. | Opposed intelligence, boarding and invasion. |
+| System | Environment, Farming, Financial, Labor, Medicine, Science and Spiritual affect each eligible colony at the assigned star. Tactics contributes at the defended system. The highest eligible Instructor trains crews across the empire. | Cleanup, population jobs, taxes, growth, morale, tactical initiative and turn crew experience. |
+| Ship and fleet | Engineer, Fighter Pilot, Helmsman, Navigator, Ordnance and Weaponry contribute to the applicable fleet calculations. Security protects its own ship. Galactic Lore grants survey data immediately when hired. | Fleet movement, strategic engagements, tactical repairs, craft, beam/missile fire and boarding. |
+| Discoveries | Technology gifts feed the normal external grant path, including the recipient’s government upgrade. Pack 0 reserves the two special captains from ordinary visits. | M3 research and M5 surveys. M7 owns the missing monster/special discovery producers and their encounter presentation. |
+
+The M6 skill audit uses the installed officer records and the recovered officer, strategic-load, tactical and colony routines. The seed-209 comparisons below are Antares campaign results. The normal command boundary rejects a stale hire when all four positions are filled, before debiting the fee.
+
 ![Native captain offer showing specialty, hiring price and salary](../../.local/references/moo2/m6/offer.png)
 
 ## Agent playtest and end-of-day decisions

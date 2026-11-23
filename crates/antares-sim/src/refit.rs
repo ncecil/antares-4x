@@ -131,6 +131,7 @@ impl GameState {
             yard.paid_work = 0;
         }
         yard.build_queue.remove(slot);
+        self.release_ship_post(owner, ship);
         Ok(())
     }
     pub(crate) fn set_relocation(
@@ -212,6 +213,7 @@ impl GameState {
             {
                 next.salvage(c, owner, id);
             }
+            next.release_ship_post(owner, id);
             next.take_ship(id);
         }
         next.empires.get_mut(&owner).unwrap().treasury = balance;

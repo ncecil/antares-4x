@@ -14,6 +14,7 @@ mod fleet_ops;
 mod info;
 mod inspector;
 mod map;
+mod officers;
 mod prospects;
 mod research;
 

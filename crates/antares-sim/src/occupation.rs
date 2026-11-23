@@ -389,6 +389,12 @@ impl GameState {
             ],
             stats: GroundStats::new(c, &self.empires[&t.attacker], false),
         };
+        a.stats.race += self.fleets[&t.fleet]
+            .ships
+            .iter()
+            .map(|s| self.ground_officer(c, t.attacker, OfficerPost::Ship(*s)))
+            .max()
+            .unwrap_or(0);
         let mut d = self.defenders(c, id);
         let mut r = LandingReport {
             attackers: a.units,
@@ -447,7 +453,11 @@ impl GameState {
             .count() as u32;
         GroundForce {
             units: [col.occupation.armor, col.occupation.marines, loyal / 5, 0],
-            stats: GroundStats::new(c, &self.empires[&col.owner], true),
+            stats: {
+                let mut s = GroundStats::new(c, &self.empires[&col.owner], true);
+                s.race += self.ground_officer(c, col.owner, OfficerPost::System(col.star_id));
+                s
+            },
         }
     }
     fn garrison_cap(&self, c: &ContentRegistry, id: ColonyId) -> u32 {

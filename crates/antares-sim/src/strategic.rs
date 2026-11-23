@@ -255,6 +255,15 @@ impl GameState {
         units: &mut Vec<Unit>,
     ) -> Result<(), CommandError> {
         let mut bonuses = [0; 5];
+        let best = |bit| {
+            ids.iter()
+                .map(|id| self.local_skill(c, self.ships[id].owner, OfficerPost::Ship(*id), bit))
+                .max()
+                .unwrap_or(0)
+        };
+        let weaponry = best(14);
+        let helmsman = best(6);
+        let ordnance = best(10);
         for &id in ids {
             let s = &self.ships[&id];
             let Some(f) = &s.fitted else { continue };
@@ -292,8 +301,8 @@ impl GameState {
             }
             for b in &mut battery_list {
                 let bonus = match b.fire {
-                    Fire::Missile => bonuses[4],
-                    Fire::Beam => bonuses[1],
+                    Fire::Missile => bonuses[4] + ordnance,
+                    Fire::Beam => bonuses[1] + ordnance,
                     _ => 0,
                 };
                 b.low = b.low * (100 + bonus) / 100;
@@ -323,11 +332,12 @@ impl GameState {
                 capacity: (h.hits * (100 + armor.protection) / 100).max(1),
                 damage: s.structure_damage.min(i32::MAX as u32) as i32,
                 shield: f.quote.absorption,
-                accuracy: f.quote.attack + bonuses[0] + s.captain_attack,
+                accuracy: f.quote.attack + bonuses[0] + s.captain_attack + weaponry,
                 dodge: h.dodge
                     + (drive - 1) * 10
                     + crate::strength::racial_bonus(c, owner, 6)
-                    + bonuses[2],
+                    + bonuses[2]
+                    + helmsman,
                 ecm: bonuses[3],
                 scanner,
                 battery: battery_list,

@@ -215,6 +215,7 @@ impl GameState {
         let rel = self.relationship(a, b).unwrap();
         let reaction = i32::from(rel.disposition) + i32::from(rel.willingness) + 150
             - 50 * self.difficulty as i32
+            + self.empire_skill(c, a, 4, false)
             + 50 * i32::from(r.race(c).trait_levels[20])
             + 50 * i32::from(r.known_techs.contains("xeno_psychology"))
             + i32::from(c.civilization.relation_modifiers[self.persona(b)])
@@ -698,6 +699,7 @@ impl GameState {
                 .map(|col| col.id)
                 .collect();
             for id in ids {
+                self.vacate_system(from, self.colonies[&id].star_id);
                 self.redirect_settlers(id, from);
                 let col = self.colonies.get_mut(&id).unwrap();
                 col.owner = to;

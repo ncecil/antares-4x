@@ -33,6 +33,7 @@ pub struct Campaign {
     evolution: Option<Vec<TraitChoice>>,
     resident: Option<ResidentId>,
     summary: Option<usize>,
+    officers: Option<super::officers::Personnel>,
     diplomacy: Option<super::diplomacy::Races>,
     info: super::info::Info,
     defense: Option<StarId>,
@@ -59,6 +60,7 @@ impl Campaign {
             game,
             map,
             colonies: Colonies::default(),
+            officers: None,
             diplomacy: None,
             accounts: None,
             from_list: false,
@@ -90,6 +92,9 @@ impl Campaign {
         self.screen = Screen::Galaxy;
         self.map.fleet = None;
         match target {
+            Destination::Officer(id) => {
+                self.officers = Some(super::officers::Personnel { selected: Some(id) })
+            }
             Destination::Government(_) => unreachable!(),
             Destination::Research => self.research = true,
             Destination::Ship(id, star) => {
@@ -166,6 +171,20 @@ impl Campaign {
                 });
             });
             return menu;
+        }
+        if let Some(panel) = &mut self.officers {
+            let result = panel.show(ctx, &self.game, c, a);
+            match result {
+                Some(super::officers::Action::Close) => self.officers = None,
+                Some(super::officers::Action::Save) => return Some(MenuAction::Save),
+                Some(super::officers::Action::Order(cmd)) => {
+                    if let Err(e) = self.game.apply_command(c, self.game.player_empire(), cmd) {
+                        return Some(MenuAction::Notice(e.to_string()));
+                    }
+                }
+                None => {}
+            }
+            return None;
         }
         if let Some(view) = &mut self.diplomacy {
             let result = view.show(ctx, &self.game, c, a);
@@ -329,27 +348,18 @@ impl Campaign {
                         a.bezel(ui.painter(), r);
                         let p = Panel::new(r, vec2(640., 44.));
                         for (i, label) in [
-                            "Home colony",
-                            "Info",
-                            "Research",
-                            "Planets",
-                            "− Zoom",
-                            "+ Zoom",
-                            "Fit",
-                            "Save",
-                            "Load",
-                            "New game",
-                            "Fleets",
-                            "Races",
+                            "Home", "Info", "Research", "Planets", "− Zoom", "+ Zoom", "Fit",
+                            "Save", "Load", "New game", "Fleets", "Races", "Officers",
                         ]
                         .iter()
                         .enumerate()
                         {
-                            let width = 622. / 12.;
+                            let width = 622. / 13.;
                             let area = p.area(9. + i as f32 * width, 1., width - 1., 43.);
                             let clicked = a.deck_button(ui, p, area, label).clicked();
                             if clicked && active {
                                 match i {
+                                    12 => self.officers = Some(Default::default()),
                                     11 => self.diplomacy = Some(Default::default()),
                                     10 => self.ops = Some(Default::default()),
                                     0 => {

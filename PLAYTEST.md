@@ -11,7 +11,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M3 — Tech Tree, Ship Designer & Refit** | Ready for human playtest | Earn research, fit and refit individual ships, deploy an outpost, and manage fleet upkeep. |
 | **M4 — Tactical Space Combat & Invasion** | Independently reviewed at `777692e` | Engage or decline, fly and capture fitted ships, break orbital defenses, invade and govern a colony. |
 | **M5 — AI Opponents & Empire Management** | Agent playtested, ready for independent review | Race a rival settler, intercept an invasion and inspect the campaign in Info. |
-| **M6 — Diplomacy, Espionage & Leaders** | Planned | Audience screen, treaties, deals, spying/sabotage, ship & colony leaders. |
+| **M6 — Diplomacy, Espionage & Leaders** | Agent playtested, ready for independent review | Answer an emissary, finance a freighter through trade, steal a technology, choose whom to implicate and post officers to a colony or ship. |
 | **M7 — Events, Antarans, Council & Audio** | Planned | Galactic events, Orion Guardian, Antarans, Galactic Council, victory screens, LBX audio. |
 | **M8 — 1.0 Polish, Modding SDK & Playthrough** | Planned | Mod loader + example expansion mod, New Game / Custom Race wizard, 1.0 playthrough sign-off. |
 
@@ -31,6 +31,43 @@ cargo run -p antares-app -- --save saves/quicksave.json
 ```
 
 **Save**, **Load**, and the title screen’s **Load Save** use `saves/quicksave.json` relative to the launch directory. Save your campaign before choosing **New Game**.
+
+## Milestone 6 agent playtest
+
+Generate the two decision checkpoints from the repository root. The generator plays a Small, Average, Strategic campaign as Humans against the Alkari and Bulrathi with seed **209**. It branches by saving and issuing ordinary player orders. Relaunch the same checkpoint to reverse a choice.
+
+```bash
+cargo run --release -p antares-sim --example m6_playtest -- saves/m6
+```
+
+### Answer the Alkari emissary · about four minutes
+
+```bash
+cargo run -p antares-app -- --save saves/m6/emissary.json
+```
+
+1. Close the turn summary if it is open. On turn 75, open **Races**, select **Alkari** and **Accept** their non-aggression pact. Advance twice. Check the pact in Races and the Human treasury of **1,356 BC**. Relaunch, choose **Refuse**, and advance twice. There is no pact on this branch. The same two treasuries reach 1,356 and 846 BC.
+2. Relaunch, accept the pact, then request **Trade** in the Alkari audience on the same turn. Open the treasury and inspect the agreement. Both partners initially pay **6 BC**. By turn 84 the Humans receive **9 BC** and the Alkari receive **6 BC** per turn.
+3. The generator spends **200 BC** on a freighter fleet after recovering startup losses and earning **207 BC** through trade. On the war branch, the account closes and the Alkari plan an invasion. On the peaceful branch, the Humans give Cloning Center for the previously missed Research Laboratory on turn 202. Haedus 1 builds it on turn 203.
+
+### Attribute a theft · about four minutes
+
+```bash
+cargo run -p antares-app -- --save saves/m6/incident.json
+```
+
+1. The Human colony at Haedus trained twelve spies. At turn 233 the espionage network has stolen **Autolab** from the Bulrathi. Open **Races → Bulrathi**. Choose **Implicate Alkari**. Read the report, then open the construction list at **Haedus 1**, queue the Autolab and buy its remaining work. End the turn and inspect the completed structure.
+2. Relaunch and choose **Leave evidence intact**. The Bulrathi now blame the Humans. On the framing branch their report instead links to the Alkari government. The generator plays the victim’s diplomatic response as well. Its stop-spying demand to the Alkari succeeds. On a separate sabotage branch a Human replacement returns the network to twelve agents, and the Bulrathi lose the Space Academy at Miaplacidus 1.
+
+### Check the cost of command · about two minutes
+
+The same generator hires Houri for **40 BC** plus **1 BC per turn** and Kher for **200 BC** plus **2 BC per turn**. Returning Houri from Alcyone to Haedus takes five turns. On turn 165 Haedus 1 has **9 PP** before she arrives, **10 PP** on duty and **9 PP** if recalled. Alcyone's smaller workforce rounds to the same output on either branch.
+
+To inspect the ship comparison, open the generator’s additional `saves/m6/command.json` with the same `--save` option. In **Officers**, select **Kher**, on duty aboard Destroyer 13 (#12). His Weaponry adds **10**. In the two generator battles at Uridim, the identical destroyer defeated Bulrathi Scout 8 (#7) in **three rounds with zero damage** with Kher, or in **six rounds with eight structure damage** after recall. The same checkpoint also has Black Razor’s offer. **Decline for now**, **Hire**, and **Assign to Alcyone** exercise the 30-turn wait, 380 BC fee, 4 BC salary and five-turn transfer. After five turns, click the administrator arrival report. It opens Black Razor on duty at Alcyone with 65 XP and a 4 BC salary.
+
+### Continue historical saves
+
+The saved M4 boarding and orbit decisions (version 7) and M5 frontier and incursion campaigns (version 9) can be launched with their existing commands below. The final simulation took the M4 boarding save from turn 203 to 205 with battleship #0 captured, and the orbit save from 200 to 202 after refraining. The M5 frontier and incursion saves advanced from 4 to 6 and 84 to 86. All four continuations reloaded to identical states. Start a new Advanced game to see starting officer offers. Older saves gain the ordinary visiting roster as play continues.
 
 ## Milestone 5 agent playtest
 

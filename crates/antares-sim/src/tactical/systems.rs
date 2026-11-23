@@ -69,6 +69,7 @@ impl TacticalBattle {
             let diff = src.ground.marine_attack() + src.crew_bonus
                 - t.systems.ground.marine_attack()
                 - t.systems.crew_bonus
+                - t.systems.security
                 - 20 * i32::from(t.has("security_stations"));
             let mut hits = 0;
             for _ in 0..arrived {
@@ -119,7 +120,7 @@ impl TacticalBattle {
             units: [0, t.crew.into(), 0, 0],
             stats: t.systems.ground,
         };
-        d.stats.race += 20 * i32::from(t.has("security_stations"));
+        d.stats.race += t.systems.security + 20 * i32::from(t.has("security_stations"));
         resolve_ground(&mut a, &mut d, rng);
         if a.units[1] == 0 {
             self.ships[target.0].crew = d.units[1] as u16;
@@ -486,7 +487,9 @@ impl TacticalBattle {
                     break;
                 }
                 if w.kind == WeaponKind::Beam
-                    && roll(rng, 100) + self.ships[p.source.0].offense
+                    && roll(rng, 100)
+                        + self.ships[p.source.0].offense
+                        + self.ships[p.source.0].systems.pilot
                         - self.ships[p.target.0].defense
                         < 40
                 {

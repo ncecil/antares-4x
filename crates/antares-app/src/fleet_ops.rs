@@ -308,6 +308,12 @@ impl FleetOps {
             .show(ui, |ui| {
                 if let Some(s) = self.focus.and_then(|id| g.ships().get(&id)) {
                     detail(ui, c, s);
+                    let (attack, defense) = g.ship_officer_bonus(c, s.id);
+                    if attack != 0 || defense != 0 {
+                        ui.label(format!(
+                            "Captain   +{attack} beam attack   +{defense} defense"
+                        ));
+                    }
                     let troops = g.troops_aboard(c, s.id);
                     if troops > 0 {
                         ui.label(format!("Landing force · {troops} marines aboard"));

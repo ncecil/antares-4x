@@ -49,6 +49,8 @@ pub enum Encounter {
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Encounters {
     #[serde(default)]
+    pub(crate) officer_reports: Vec<TurnEvent>,
+    #[serde(default)]
     initiative: bool,
     pub(crate) wars: BTreeSet<(EmpireId, EmpireId)>,
     blockades: BTreeSet<ColonyId>,
@@ -300,7 +302,7 @@ impl GameState {
                         }
                     },
                 }
-                self.install_battle(battle)?;
+                self.install_battle(c, battle)?;
             }
             PlayerCommand::InspectTargets { fleet } if self.encounter().is_none() => {
                 if self.fleets.get(&fleet).is_none_or(|f| f.owner != empire) {
@@ -337,7 +339,7 @@ impl GameState {
                         let mut battle =
                             TacticalBattle::deploy(self, c, target, self.encounters.initiative)?;
                         battle.apply_net(self, c);
-                        self.install_battle(Box::new(battle))?;
+                        self.install_battle(c, Box::new(battle))?;
                     } else {
                         let report = self.fight(c, target)?;
                         self.encounters.pending = Some(Encounter::Result(report));
@@ -403,12 +405,26 @@ impl GameState {
     ) -> Result<BattleReport, CommandError> {
         self.begin_war(t);
         let report = self.strategic_battle(c, t)?;
+        self.battle_officers(c, &report, None);
         self.refresh_blockades();
         Ok(report)
     }
-    fn install_battle(&mut self, battle: Box<TacticalBattle>) -> Result<(), CommandError> {
+    fn install_battle(
+        &mut self,
+        c: &ContentRegistry,
+        battle: Box<TacticalBattle>,
+    ) -> Result<(), CommandError> {
         self.encounters.pending = Some(if let Some(winner) = battle.winner() {
             let report = self.tactical_return(&battle, winner)?;
+            let xp = (battle
+                .ships
+                .iter()
+                .filter(|s| s.owner != winner && s.status == TacticalStatus::Destroyed)
+                .map(|s| s.hull as u32 + 1)
+                .sum::<u32>()
+                / 2)
+            .max(1);
+            self.battle_officers(c, &report, Some(xp));
             self.refresh_blockades();
             Encounter::Result(report)
         } else {
@@ -475,7 +491,13 @@ impl GameState {
                     .count() as u32,
                 FleetLocation::InTransit { .. } => 0,
             };
-            gains.extend(fleet.ships.iter().map(|id| (*id, 1 + academies)));
+            let instructor = self.ship_instructor(c, fleet.owner);
+            gains.extend(
+                fleet
+                    .ships
+                    .iter()
+                    .map(|id| (*id, 1 + academies + instructor)),
+            );
         }
         for (id, gain) in gains {
             let ship = self.ships.get_mut(&id).unwrap();
