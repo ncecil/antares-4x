@@ -159,12 +159,7 @@ impl StarMap {
             && let Ok(range) = g.fleet_fuel_range_pc(c, f.id)
             && range.is_finite()
         {
-            let bases: BTreeSet<_> = g
-                .colonies()
-                .values()
-                .filter(|b| b.owner == human.id)
-                .map(|b| b.star_id)
-                .collect();
+            let bases = g.supply_stars(human.id);
             let centers: Vec<_> = bases
                 .iter()
                 .map(|id| project(g.stars()[id].position))
@@ -218,6 +213,11 @@ impl StarMap {
                     .iter()
                     .filter_map(|id| g.planets()[id].colony_id)
                     .map(|id| g.colonies()[&id].owner)
+                    .chain(
+                        s.planets
+                            .iter()
+                            .filter_map(|p| g.outposts().get(p).copied()),
+                    )
                     .collect();
                 for (n, owner) in owners.iter().enumerate() {
                     p.circle_stroke(

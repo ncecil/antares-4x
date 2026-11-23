@@ -1,4 +1,4 @@
-use super::TurnEvent;
+use super::{DesignOffer, FittedShip, LibraryEntry, Reservation, TurnEvent};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -228,6 +228,8 @@ impl PlanetClimate {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BuildItem {
+    Design(DesignOffer),
+    Reserved(Box<Reservation>),
     Site(String, PlanetId),
     Project(String),
     Building(String),
@@ -309,6 +311,10 @@ impl Colony {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ship {
+    #[serde(default)]
+    pub fitted: Option<FittedShip>,
+    #[serde(default)]
+    pub recorded_price: i32,
     pub id: ShipId,
     pub owner: EmpireId,
     pub hull_id: String,
@@ -343,6 +349,8 @@ pub enum ShipRules {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Empire {
     #[serde(default)]
+    pub library: BTreeMap<DesignId, LibraryEntry>,
+    #[serde(default)]
     pub ship_rules: ShipRules,
     #[serde(default)]
     pub evolved_traits: Option<[i8; 31]>,
@@ -368,6 +376,10 @@ pub struct Empire {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameState {
+    #[serde(default)]
+    pub(crate) outposts: BTreeMap<PlanetId, EmpireId>,
+    #[serde(default)]
+    pub(crate) missions: BTreeMap<ShipId, PlanetId>,
     #[serde(default)]
     pub(crate) civilization: Civilization,
     #[serde(default)]
@@ -397,6 +409,7 @@ pub struct GameState {
 impl GameState {
     table_accessors!(empires: EmpireId => Empire, stars: StarId => Star, planets: PlanetId => Planet,
         colonies: ColonyId => Colony, fleets: FleetId => Fleet, ships: ShipId => Ship);
+    table_accessors!(outposts:PlanetId=>EmpireId,missions:ShipId=>PlanetId);
     pub fn civilization(&self) -> Civilization {
         self.civilization
     }

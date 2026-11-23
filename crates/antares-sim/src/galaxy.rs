@@ -207,6 +207,8 @@ impl GameState {
         let first = StarId(rng.index(stars.len()) as u32);
         let homes = home_stars(&stars, first, config.empire_count);
         let mut state = Self {
+            missions: BTreeMap::new(),
+            outposts: BTreeMap::new(),
             turn: 1,
             civilization,
             claimed_artifacts: BTreeSet::new(),
@@ -316,6 +318,7 @@ impl GameState {
                     race_id: race.id.clone(),
                     color_rgb: race.color_rgb,
                     is_human: i == 0,
+                    library: BTreeMap::new(),
                     treasury: race.starting_treasury,
                     freight: 0,
                     tax_percent: 0,
@@ -335,6 +338,11 @@ impl GameState {
             if civilization == Civilization::Advanced {
                 state.advanced_research(content, owner)?;
             }
+            state
+                .empires
+                .get_mut(&owner)
+                .unwrap()
+                .initial_library(content);
             let colony_id = state.found_colony(content, owner, planet_id)?;
             if civilization == Civilization::Average {
                 let colony = state.colonies.get_mut(&colony_id).unwrap();
@@ -372,6 +380,29 @@ impl GameState {
         if civilization == Civilization::Advanced {
             state.advanced_colonies(content, size)?;
             state.advanced_fleets(content)?;
+        }
+        for ship in state.ships.values_mut() {
+            let e = &state.empires[&ship.owner];
+            if let Some(entry) = e.stock_design(&ship.hull_id) {
+                let fitted = e.fitted(content, entry)?;
+                ship.recorded_price = fitted.original_price;
+                ship.fitted = Some(fitted);
+            } else if content
+                .equipment
+                .classes
+                .iter()
+                .any(|h| h.id == ship.hull_id)
+            {
+                let fit = Blueprint::empty(&ship.hull_id, &content.hulls[&ship.hull_id].name);
+                let quote = e.fit_quote(content, &fit)?;
+                ship.recorded_price = quote.price;
+                ship.fitted = Some(FittedShip {
+                    origin: None,
+                    fit,
+                    original_price: quote.price,
+                    quote,
+                });
+            }
         }
         Ok(state)
     }
@@ -432,6 +463,7 @@ impl GameState {
         let id = ColonyId(next_id(&mut self.next_colony_id)?);
         let planet = self.planets.get_mut(&planet_id).unwrap();
         planet.colony_id = Some(id);
+        self.outposts.remove(&planet_id);
         let star = &self.stars[&planet.star_id];
         let job = if planet.climate.supports_farming() && race.diet == Diet::Organic {
             Job::Farmer
@@ -505,6 +537,8 @@ impl GameState {
                 id,
                 owner: fleet.owner,
                 hull_id: hull.id.clone(),
+                fitted: None,
+                recorded_price: hull.cost,
                 name: format!("{} {}", hull.name, u64::from(id.0) + 1),
             },
         );
@@ -906,7 +940,10 @@ impl GameState {
                     let hull = c
                         .hulls
                         .values()
-                        .find(|h| h.command_points == points && !h.can_colonize && !h.extended_fuel)
+                        .find(|h| {
+                            h.command_points == points
+                                && c.equipment.classes.iter().any(|class| class.id == h.id)
+                        })
                         .ok_or(CommandError::Order(
                             "Starting fleet needs a combat hull for its command allocation",
                         ))?;

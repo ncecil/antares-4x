@@ -242,6 +242,7 @@ pub struct CivilizationRules {
 }
 #[derive(Debug)]
 pub struct ContentRegistry {
+    pub equipment: crate::Equipment,
     pub(crate) civilization: CivilizationRules,
     pub(crate) fields: BTreeMap<String, crate::ResearchField>,
     pub(crate) application_fields: BTreeMap<String, String>,
@@ -341,6 +342,34 @@ impl ContentRegistry {
                 source,
             })
         };
+        Self::read_pack(dir, read)
+    }
+    pub(crate) fn vanilla() -> Result<Self, ContentError> {
+        Self::read_pack(Path::new("vanilla"), |file| {
+            Ok(match file {
+                "buildings.toml" => include_str!("../../../data/vanilla/buildings.toml"),
+                "civilization.toml" => include_str!("../../../data/vanilla/civilization.toml"),
+                "equipment.toml" => include_str!("../../../data/vanilla/equipment.toml"),
+                "fields.toml" => include_str!("../../../data/vanilla/fields.toml"),
+                "galaxy.toml" => include_str!("../../../data/vanilla/galaxy.toml"),
+                "hulls.toml" => include_str!("../../../data/vanilla/hulls.toml"),
+                "projects.toml" => include_str!("../../../data/vanilla/projects.toml"),
+                "races.toml" => include_str!("../../../data/vanilla/races.toml"),
+                "techs.toml" => include_str!("../../../data/vanilla/techs.toml"),
+                "worlds.toml" => include_str!("../../../data/vanilla/worlds.toml"),
+                _ => {
+                    return Err(ContentError::Invalid(format!(
+                        "Unknown vanilla file {file}"
+                    )));
+                }
+            }
+            .to_owned())
+        })
+    }
+    fn read_pack(
+        dir: &Path,
+        read: impl Fn(&str) -> Result<String, ContentError>,
+    ) -> Result<Self, ContentError> {
         let galaxy = parse::<GalaxyPack>(&dir.join("galaxy.toml"), &read("galaxy.toml")?)?;
         macro_rules! catalog {
             ($key:ident, $ty:ty) => {{
@@ -355,6 +384,7 @@ impl ContentRegistry {
             }};
         }
         let mut registry = Self {
+            equipment: parse(&dir.join("equipment.toml"), &read("equipment.toml")?)?,
             fields: catalog!(fields, crate::ResearchField),
             application_fields: BTreeMap::new(),
             projects: catalog!(projects, Project),
@@ -378,6 +408,48 @@ impl ContentRegistry {
 
     fn validate(&self) -> Result<(), ContentError> {
         use ContentError::Invalid;
+        let eq = &self.equipment;
+        let width = eq.classes.len();
+        let per_hull = |row: &[i32]| row.len() == width;
+        let valid_templates = eq.templates.iter().all(|t| {
+            self.hulls.contains_key(&t.id)
+                && eq.classes.iter().any(|h| h.id == t.hull)
+                && eq.weapons.iter().any(|w| w.id == t.weapon)
+                && t.specials
+                    .iter()
+                    .all(|id| eq.specials.iter().any(|s| s.id == *id))
+        });
+        if width == 0
+            || !valid_templates
+            || eq
+                .classes
+                .iter()
+                .any(|h| h.space <= 0 || h.price <= 0 || !self.hulls.contains_key(&h.id))
+            || eq.armor.len() < 2
+            || eq.fuel.is_empty()
+            || eq.drives.is_empty()
+            || eq.shields.is_empty()
+            || eq.computers.is_empty()
+            || eq.modifiers.iter().any(|m| m.bit >= u16::BITS as u8)
+            || eq.drives.iter().any(|d| {
+                ![&d.price, &d.space, &d.minimum, &d.maximum]
+                    .into_iter()
+                    .all(|v| per_hull(v))
+            })
+            || eq
+                .shields
+                .iter()
+                .chain(&eq.computers)
+                .any(|r| !per_hull(&r.price) || !per_hull(&r.space))
+            || eq
+                .specials
+                .iter()
+                .any(|r| !per_hull(&r.price) || !per_hull(&r.space))
+        {
+            return Err(Invalid(
+                "equipment.toml: invalid hull, template, equipment tier or modifier".into(),
+            ));
+        }
         if self.civilization.level_values.is_empty()
             || self.civilization.pick_costs.len() != 57
             || self.civilization.category_weights.len() != 50

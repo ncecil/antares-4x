@@ -5,6 +5,29 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerCommand {
+    DispatchSettler {
+        ship: ShipId,
+        target: PlanetId,
+    },
+    DecideSettlement {
+        ship: ShipId,
+        accept: bool,
+    },
+    SplitFleet {
+        fleet: FleetId,
+        ships: BTreeSet<ShipId>,
+    },
+    PublishDesign {
+        colony: ColonyId,
+        previous: Option<(DesignId, u32)>,
+        fit: Blueprint,
+        quoted: Box<ShipQuote>,
+    },
+    RetireDesign {
+        colony: ColonyId,
+        id: DesignId,
+        revision: u32,
+    },
     Buy {
         colony_id: ColonyId,
         head: BuildItem,
@@ -71,6 +94,15 @@ pub enum PlayerCommand {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TurnEvent {
+    OutpostEstablished {
+        owner: EmpireId,
+        ship: ShipId,
+        planet: PlanetId,
+        star: StarId,
+    },
+    FleetDetached {
+        fleet: FleetId,
+    },
     ColonyReport {
         turn: u32,
         owner: EmpireId,
@@ -137,6 +169,16 @@ pub enum ColonyReport {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum CommandError {
+    #[error("unknown or retired design {0:?}")]
+    UnknownDesign(DesignId),
+    #[error("the design or its quote changed")]
+    StaleDesign,
+    #[error("equipment exceeds hull space by {0}")]
+    InsufficientSpace(i32),
+    #[error("this hull needs a Star Base or better")]
+    UnavailableYard,
+    #[error("invalid or duplicate ship reservation")]
+    InvalidReservation,
     #[error("{0}")]
     Order(&'static str),
     #[error("unknown empire {0:?}")]
@@ -214,6 +256,8 @@ impl BuildItem {
         content: &'a ContentRegistry,
     ) -> Result<(i32, Option<&'a str>), CommandError> {
         match self {
+            BuildItem::Design(o) => Ok((o.price, None)),
+            BuildItem::Reserved(r) => Ok((r.price, None)),
             BuildItem::Project(id) => content
                 .projects
                 .get(id)
@@ -246,6 +290,115 @@ impl GameState {
             .ok_or(CommandError::UnknownEmpire(empire))?;
         let mut events = vec![];
         match cmd {
+            PlayerCommand::SplitFleet { fleet, ships } => {
+                let fleet = self.detach(empire, fleet, &ships)?;
+                events.push(TurnEvent::FleetDetached { fleet });
+            }
+            PlayerCommand::DispatchSettler { ship, target } => {
+                let (fleet, destination) = self.settlement_order(content, empire, ship, target)?;
+                let fleet = self.detach(empire, fleet, &BTreeSet::from([ship]))?;
+                let f = self.fleets.get_mut(&fleet).unwrap();
+                if let FleetLocation::Orbiting(origin) = f.location
+                    && origin != destination
+                {
+                    f.location = FleetLocation::InTransit {
+                        origin,
+                        destination,
+                    };
+                }
+                self.missions.insert(ship, target);
+            }
+            PlayerCommand::DecideSettlement { ship, accept } => {
+                self.deploy(content, empire, ship, accept, &mut events)?
+            }
+            PlayerCommand::PublishDesign {
+                colony,
+                previous,
+                fit,
+                quoted,
+            } => {
+                self.owned_colony(empire, colony)?;
+                if actor.ship_rules != ShipRules::Tactical {
+                    return Err(CommandError::Order(
+                        "Strategic designs are generated automatically",
+                    ));
+                }
+                if fit.name.trim().is_empty() {
+                    return Err(CommandError::Order("Name the blueprint"));
+                }
+                let quote = actor.fit_quote(content, &fit)?;
+                if quote != *quoted {
+                    return Err(CommandError::StaleDesign);
+                }
+                if quote.free_space() < 0 {
+                    return Err(CommandError::InsufficientSpace(-quote.free_space()));
+                }
+                let (id, revision, original) = if let Some((id, rev)) = previous {
+                    let e = actor
+                        .library
+                        .get(&id)
+                        .filter(|e| !e.retired)
+                        .ok_or(CommandError::UnknownDesign(id))?;
+                    if e.current.revision != rev {
+                        return Err(CommandError::StaleDesign);
+                    }
+                    (
+                        id,
+                        rev.checked_add(1).ok_or(CommandError::LimitReached)?,
+                        e.original.clone(),
+                    )
+                } else {
+                    (
+                        DesignId(
+                            actor
+                                .library
+                                .keys()
+                                .next_back()
+                                .map_or(Some(0), |id| id.0.checked_add(1))
+                                .ok_or(CommandError::LimitReached)?,
+                        ),
+                        1,
+                        String::new(),
+                    )
+                };
+                self.empires.get_mut(&empire).unwrap().library.insert(
+                    id,
+                    LibraryEntry {
+                        original,
+                        retired: false,
+                        current: DesignRevision {
+                            owner: empire,
+                            id,
+                            revision,
+                            fit,
+                        },
+                    },
+                );
+            }
+            PlayerCommand::RetireDesign {
+                colony,
+                id,
+                revision,
+            } => {
+                self.owned_colony(empire, colony)?;
+                if actor.ship_rules != ShipRules::Tactical {
+                    return Err(CommandError::Order(
+                        "Strategic designs are generated automatically",
+                    ));
+                }
+                let e = self
+                    .empires
+                    .get_mut(&empire)
+                    .unwrap()
+                    .library
+                    .get_mut(&id)
+                    .filter(|e| !e.retired)
+                    .ok_or(CommandError::UnknownDesign(id))?;
+                if e.current.revision != revision {
+                    return Err(CommandError::StaleDesign);
+                }
+                e.retired = true;
+            }
             PlayerCommand::Evolve { choices } => {
                 let mut draft = EvolutionDraft::begin(actor, content)?;
                 for choice in choices {
@@ -342,6 +495,9 @@ impl GameState {
                 destination,
             } => {
                 let fleet = self.owned_fleet(empire, fleet_id)?;
+                if fleet.ships.iter().any(|s| self.missions.contains_key(s)) {
+                    return Err(CommandError::Order("This fleet has a settlement order"));
+                }
                 if !self.stars.contains_key(&destination) {
                     return Err(CommandError::UnknownStar(destination));
                 }
@@ -373,7 +529,9 @@ impl GameState {
                 if fleet.location != FleetLocation::Orbiting(star_id) {
                     return Err(CommandError::WrongSystem);
                 }
-                if planet.colony_id.is_some() {
+                if planet.colony_id.is_some()
+                    || self.outposts.get(&planet_id).is_some_and(|e| *e != empire)
+                {
                     return Err(CommandError::AlreadyColonized);
                 }
                 let mut colony_ship = None;
@@ -390,6 +548,11 @@ impl GameState {
                     }
                 }
                 let ship = colony_ship.ok_or(CommandError::NoColonyShip)?;
+                if self.missions.contains_key(&ship) {
+                    return Err(CommandError::Order(
+                        "Respond to this ship’s pending settlement order",
+                    ));
+                }
                 let colony_id = self.found_colony(content, empire, planet_id)?;
                 self.ships.remove(&ship);
                 let fleet = self.fleets.get_mut(&fleet_id).unwrap();
@@ -499,6 +662,7 @@ impl GameState {
                         return Err(CommandError::DuplicateBuilding(id.clone()));
                     }
                 }
+                let queue = self.reserve_queue(content, colony_id, queue)?;
                 self.colonies.get_mut(&colony_id).unwrap().build_queue = queue;
             }
             PlayerCommand::SelectResearch { tech_id } => {
@@ -529,6 +693,18 @@ impl GameState {
                 let mut next = self.clone();
                 next.advance_fleets(content, &mut events)?;
                 next.resolve_economy(content, &mut events)?;
+                let changed: BTreeSet<_> = events
+                    .iter()
+                    .filter_map(|e| match e {
+                        TurnEvent::TechResearched { empire, .. }
+                        | TurnEvent::HyperAdvanced { empire, .. }
+                        | TurnEvent::ArtifactDiscovery { empire, .. } => Some(*empire),
+                        _ => None,
+                    })
+                    .collect();
+                for owner in changed {
+                    next.refresh_equipment(content, owner)?;
+                }
                 next.advance_settlers(content, &mut events)?;
                 next.turn = self.turn.checked_add(1).ok_or(CommandError::LimitReached)?;
                 next.event_log.clone_from(&events);
@@ -608,12 +784,9 @@ impl GameState {
         if fleet.ships.is_empty() {
             return Err(CommandError::EmptyFleet);
         }
-        let bonuses = self.movement_bonuses(content, fleet.owner)?;
         let (mut speed, mut range) = (f32::INFINITY, f32::INFINITY);
         for ship in &fleet.ships {
-            let id = &self.ships[ship].hull_id;
-            let hull = content.hulls.get(id).ok_or_else(|| missing("hull", id))?;
-            let (ship_speed, ship_range) = hull.movement(bonuses);
+            let (ship_speed, ship_range) = self.ship_movement(content, *ship)?;
             speed = speed.min(ship_speed);
             range = range.min(ship_range);
         }
@@ -632,10 +805,9 @@ impl GameState {
 
     pub(crate) fn in_range(&self, empire: EmpireId, destination: StarId, range: f32) -> bool {
         let dest = self.stars[&destination].position;
-        self.colonies
-            .values()
-            .filter(|c| c.owner == empire)
-            .any(|c| distance(self.stars[&c.star_id].position, dest) <= range * PARSECS_TO_WORLD)
+        self.supply_stars(empire)
+            .iter()
+            .any(|id| distance(self.stars[id].position, dest) <= range * PARSECS_TO_WORLD)
     }
     pub fn is_star_in_fuel_range(
         &self,

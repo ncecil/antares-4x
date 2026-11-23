@@ -8,8 +8,12 @@ pub fn fleet(
     c: &ContentRegistry,
     a: &Art,
     map: &mut StarMap,
-    f: &Fleet,
+    cmd: &mut Option<PlayerCommand>,
+    detail: &mut Option<ShipId>,
 ) {
+    let Some(f) = map.fleet.and_then(|id| g.fleets().get(&id)) else {
+        return;
+    };
     let r = ui.max_rect();
     let unit = (r.height() / 600.).clamp(1., 1.55);
     let rows = f.ships.len().div_ceil(3).max(1);
@@ -88,7 +92,7 @@ pub fn fleet(
                             );
                         }
                         if plate(ui, slot, id, &ship.name)
-                            .on_hover_text(g.hull_movement(c, f.owner, hull).map_or_else(
+                            .on_hover_text(g.ship_movement(c, *id).map_or_else(
                                 |_| ship.name.clone(),
                                 |(speed, range)| {
                                     format!("{} · {speed} pc/turn · {range} pc range", ship.name)
@@ -159,7 +163,29 @@ pub fn fleet(
             MUTED,
         );
     }
-    if let FleetLocation::Orbiting(id) = f.location {
+    if let Some(s) = selected_ship {
+        if ui
+            .put(area(4., footer + 66., 92., 24.), Button::new("Ship detail"))
+            .clicked()
+        {
+            *detail = Some(s.id);
+        }
+        if f.owner == g.player_empire()
+            && f.ships.len() > 1
+            && matches!(f.location, FleetLocation::Orbiting(_))
+            && ui
+                .put(
+                    area(98., footer + 66., 96., 24.),
+                    Button::new("Detach ship"),
+                )
+                .clicked()
+        {
+            *cmd = Some(PlayerCommand::SplitFleet {
+                fleet: f.id,
+                ships: std::collections::BTreeSet::from([s.id]),
+            });
+        }
+    } else if let FleetLocation::Orbiting(id) = f.location {
         let inspect = area(6., footer + 67., 186., 22.);
         if ui
             .put(
@@ -183,12 +209,12 @@ pub fn fleet(
 
 pub fn system(
     ui: &mut Ui,
-    g: &GameState,
+    (g, c): (&GameState, &ContentRegistry),
     a: &Art,
     map: &mut StarMap,
     selected: &mut Option<PlanetId>,
+    prospects: &mut Option<super::prospects::Prospects>,
     cmd: &mut Option<PlayerCommand>,
-    c: &ContentRegistry,
 ) -> Option<ColonyId> {
     let id = map.star?;
     let star = &g.stars()[&id];
@@ -366,34 +392,16 @@ pub fn system(
                 AMBER,
             );
         }
-    } else if planet.body != Body::Planet {
-        p.text(ui, info, "Future Artificial Planet site", 12., MUTED);
-    } else if let Some(f) = g.fleets().values().find(|f| {
-        f.owner == g.player_empire()
-            && f.location == FleetLocation::Orbiting(id)
-            && f.ships.iter().any(|s| {
-                c.hulls()
-                    .get(&g.ships()[s].hull_id)
-                    .is_some_and(|h| h.can_colonize)
-            })
-    }) {
-        if ui
-            .put(info, Button::new(action_text("Colonize planet".into())))
-            .clicked()
-        {
-            *cmd = Some(PlayerCommand::ColonizePlanet {
-                fleet_id: f.id,
-                planet_id: pid,
-            });
-        }
     } else {
-        p.text(
-            ui,
-            info,
-            "Open for settlement · Colony Ship required",
-            11.,
-            MUTED,
+        let caption = g.outposts().get(&pid).map_or_else(
+            || "Send settlement ship".to_owned(),
+            |id| format!("{} outpost · 0 population · Supply", g.empires()[id].name),
         );
+        if ui.put(info, Button::new(caption)).clicked() {
+            let mut list = super::prospects::Prospects::default();
+            list.target = Some(pid);
+            *prospects = Some(list);
+        }
     }
     if map.course_fleet.is_some() {
         return None;

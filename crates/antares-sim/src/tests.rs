@@ -256,14 +256,15 @@ fn fleet_arrives_once_and_needs_a_colony_to_extend_range() {
         fleet_id,
         destination,
     };
-    assert_eq!(g.fleet_eta_turns(pack(), scout, waypoint), Some(2));
+    assert_eq!(g.fleet_eta_turns(pack(), scout, waypoint), Some(3));
     run(&mut g, fly(scout, waypoint));
     run(&mut g, fly(transport, waypoint));
     run(&mut g, PlayerCommand::EndTurn);
-    assert_eq!(g.fleets[&scout].position, [280.0, 200.0]);
+    assert_eq!(g.fleets[&scout].position, [220.0, 200.0]);
     assert_eq!(g.fleets[&transport].position, [220.0, 200.0]);
     assert!(!g.empires[&player].explored_stars.contains(&waypoint));
     rejected(&mut g, player, fly(scout, home), CommandError::InTransit);
+    assert!(run(&mut g, PlayerCommand::EndTurn).is_empty());
     let events = run(&mut g, PlayerCommand::EndTurn);
     assert_eq!(
         events,
@@ -275,18 +276,14 @@ fn fleet_arrives_once_and_needs_a_colony_to_extend_range() {
             TurnEvent::FleetArrived {
                 fleet_id: scout,
                 star_id: waypoint
+            },
+            TurnEvent::FleetArrived {
+                fleet_id: transport,
+                star_id: waypoint
             }
         ]
     );
     rejected(&mut g, player, fly(scout, dest), CommandError::OutOfRange);
-    let events = run(&mut g, PlayerCommand::EndTurn);
-    assert_eq!(
-        events,
-        [TurnEvent::FleetArrived {
-            fleet_id: transport,
-            star_id: waypoint
-        }]
-    );
     let pid = g.stars[&waypoint].planets[0];
     rejected(
         &mut g,
@@ -315,14 +312,14 @@ fn fleet_arrives_once_and_needs_a_colony_to_extend_range() {
             star_id: waypoint
         }]
     );
-    assert_eq!(g.event_log().len(), 2);
+    assert_eq!(g.event_log().len(), 4);
     assert_eq!(
         (g.colonies[&cid].population(), g.colonies[&cid].workers()),
         (1, 1)
     );
     assert!(!g.fleets.contains_key(&transport) && !g.ships.contains_key(&ship));
     run(&mut g, fly(scout, home));
-    for _ in 0..2 {
+    for _ in 0..3 {
         run(&mut g, PlayerCommand::EndTurn);
     }
     // Destination is 600 from both scout and home, but only 240 from the new colony.
@@ -598,8 +595,8 @@ fn research_unlocks_building_and_production_completes_queue_in_order() {
         (y.food_net, y.maintenance, y.production, y.research),
         (0, 4, 13, 5)
     );
-    assert_eq!(y.turns_to_build_front, Some(4));
-    for _ in 0..4 {
+    assert_eq!(y.turns_to_build_front, Some(3));
+    for _ in 0..3 {
         run(&mut g, PlayerCommand::EndTurn);
     }
     assert_eq!(g.ships.len(), old_ships + 1);
@@ -607,7 +604,7 @@ fn research_unlocks_building_and_production_completes_queue_in_order() {
         g.fleets[&FleetId(2)].location,
         FleetLocation::Orbiting(home)
     );
-    assert_eq!(g.colonies[&id].production_stored, 12);
+    assert_eq!(g.colonies[&id].production_stored, 4);
     let summary = g.empire_summary(pack(), player).unwrap();
     assert_eq!((summary.net_income, summary.research_per_turn), (8, 5));
     assert_eq!(g.colonies[&id].population(), 8);
@@ -633,13 +630,8 @@ fn idle_turns_preserve_earned_credit_and_funded_ships_launch_one_per_turn() {
     assert_eq!(g.colonies[&id].production_stored, 60);
     g = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
     run(&mut g, queue(vec![scout.clone(), scout]));
-    assert_eq!(construction_turns([40, 40], 60, 6), Some(4));
-    for (remaining, credit) in [(1, 26), (0, 4)] {
-        if remaining == 0 {
-            for _ in 0..2 {
-                run(&mut g, PlayerCommand::EndTurn);
-            }
-        }
+    assert_eq!(construction_turns([35, 35], 60, 6), Some(2));
+    for (remaining, credit) in [(1, 31), (0, 2)] {
         let events = run(&mut g, PlayerCommand::EndTurn);
         assert_eq!(
             events
@@ -652,7 +644,7 @@ fn idle_turns_preserve_earned_credit_and_funded_ships_launch_one_per_turn() {
         assert_eq!(g.colonies[&id].production_stored, credit);
     }
     run(&mut g, PlayerCommand::EndTurn);
-    assert_eq!(g.colonies[&id].production_stored, 4);
+    assert_eq!(g.colonies[&id].production_stored, 2);
     assert_eq!(construction_turns([60], 0, 8), Some(8));
     assert_eq!(construction_turns([60], 52, 8), Some(1));
     assert_eq!(construction_turns([60], 52, 0), None);
@@ -719,8 +711,8 @@ fn save_roundtrips_files_rng_and_reports_unknown_versions_or_broken_links() {
     assert_eq!(g, loaded);
     assert_eq!(g.rng.next_u64(), loaded.rng.next_u64());
     assert!(matches!(
-        GameState::load_from_json(r#"{"save_version":4,"state":"future format"}"#),
-        Err(SaveError::UnsupportedVersion(4))
+        GameState::load_from_json(r#"{"save_version":99,"state":"future format"}"#),
+        Err(SaveError::UnsupportedVersion(99))
     ));
     assert!(matches!(
         GameState::load_from_json("{"),
@@ -979,7 +971,14 @@ fn ordinary_and_extended_tanks_apply_to_the_current_fuel_cell_range() {
                 .known_techs
                 .insert("deuterium_fuel_cells".into());
         }
-        g.ships.get_mut(&scout).unwrap().hull_id = "scout".into();
+        g.ships
+            .get_mut(&scout)
+            .unwrap()
+            .fitted
+            .as_mut()
+            .unwrap()
+            .fit
+            .specials = vec!["extended_fuel_tanks".into()];
         assert_eq!(g.fleet_fuel_range_pc(pack(), fleet), Ok(extended));
         assert_eq!(
             g.hull_movement(pack(), player, hull("colony_ship"))
@@ -987,7 +986,15 @@ fn ordinary_and_extended_tanks_apply_to_the_current_fuel_cell_range() {
                 .1,
             extended
         );
-        g.ships.get_mut(&scout).unwrap().hull_id = "frigate".into();
+        g.ships
+            .get_mut(&scout)
+            .unwrap()
+            .fitted
+            .as_mut()
+            .unwrap()
+            .fit
+            .specials
+            .clear();
         assert_eq!(g.fleet_fuel_range_pc(pack(), fleet), Ok(normal));
         assert_eq!(
             g.hull_movement(pack(), player, hull("frigate")).unwrap().1,
@@ -1138,7 +1145,7 @@ fn resident_limits_cleanup_and_refusals() {
             y.production,
             y.turns_to_build_front
         ),
-        (4, 1, 3, Some(14))
+        (4, 1, 3, Some(12))
     );
     run(&mut g, cmd(Job::Worker));
     let y = g.colony_yields(pack(), id).unwrap();
@@ -1149,7 +1156,7 @@ fn resident_limits_cleanup_and_refusals() {
             y.production,
             y.turns_to_build_front
         ),
-        (8, 3, 5, Some(8))
+        (8, 3, 5, Some(7))
     );
     rejected(&mut g, actor, cmd(Job::Farmer), CommandError::NoFarmland);
     g.colonies
@@ -1160,7 +1167,7 @@ fn resident_limits_cleanup_and_refusals() {
     let y = g.colony_yields(pack(), id).unwrap();
     assert_eq!(
         (y.cleanup, y.production, y.turns_to_build_front),
-        (1, 7, Some(6))
+        (1, 7, Some(5))
     );
     // Keep the selected worker alive through this deliberately unfed turn.
     g.colonies
@@ -1255,9 +1262,8 @@ fn migrate_v1_with_partial_project_and_continue() {
         assert_eq!(run(&mut g, cmd.clone()), run(&mut other, cmd));
         assert_eq!(g.save_to_json().unwrap(), other.save_to_json().unwrap());
     }
-    assert_eq!(
-        g.colonies[&id].build_queue,
-        [BuildItem::Ship("frigate".into())]
+    assert!(
+        matches!(g.colonies[&id].build_queue.as_slice(),[BuildItem::Reserved(r)] if r.hull=="frigate" && r.price==75)
     );
 }
 
@@ -1589,7 +1595,9 @@ fn purchase_bands_and_paid_project_survive_reload_and_resolve_once() {
         ),
         (food + 2, 0)
     );
-    assert_eq!(g.colonies[&id].build_queue, [next]);
+    assert!(
+        matches!(g.colonies[&id].build_queue.as_slice(),[BuildItem::Reserved(r)] if r.hull=="scout")
+    );
     run(
         &mut g,
         PlayerCommand::SetBuildQueue {
@@ -2011,7 +2019,11 @@ fn prewarp_foundations_open_the_yard_and_survive_reload() {
     assert!(g.fleets.is_empty());
     let id = ColonyId(0);
     let scout = BuildItem::Ship("scout".into());
-    assert!(!g.offers(c, &g.colonies[&id]).contains(&scout));
+    assert!(
+        g.offers(c, &g.colonies[&id])
+            .iter()
+            .all(|i| !matches!(i, BuildItem::Design(_)))
+    );
     let scientists: Vec<_> = g.colonies[&id]
         .residents
         .iter()
@@ -2052,7 +2064,11 @@ fn prewarp_foundations_open_the_yard_and_survive_reload() {
         }
     }
     assert_eq!(g.empires[&EmpireId(1)].known_techs, rival);
-    assert!(g.offers(c, &g.colonies[&id]).contains(&scout));
+    assert!(
+        g.offers(c, &g.colonies[&id])
+            .iter()
+            .any(|i| matches!(i,BuildItem::Design(o) if o.id==DesignId(0)))
+    );
     assert!(
         !g.offers(c, &g.colonies[&id])
             .contains(&BuildItem::Ship("colony_ship".into()))
@@ -2526,4 +2542,193 @@ fn legacy_sites_spend_only_explored_artifacts_without_advancing_rng() {
     assert!(migrated.claimed_artifacts.contains(&targets[0]));
     assert!(!migrated.claimed_artifacts.contains(&targets[1]));
     assert!(g.claimed_artifacts.is_subset(&migrated.claimed_artifacts));
+}
+
+#[test]
+fn yard_reservations_freeze_each_revision_independently() {
+    let (mut g, first, second, _) = two_colony_freight();
+    let owner = g.player_empire;
+    let e = &g.empires[&owner];
+    let design = e.stock_design("frigate").unwrap().current.clone();
+    let offer = e.design_offer(pack(), design.id).unwrap();
+    let set = |colony_id, item| PlayerCommand::SetBuildQueue {
+        colony_id,
+        queue: vec![item],
+    };
+    for id in [first, second] {
+        run(&mut g, set(id, BuildItem::Design(offer.clone())));
+    }
+    let a = g.colonies[&first].build_queue[0].clone();
+    let b = g.colonies[&second].build_queue[0].clone();
+    assert_ne!(a, b);
+    rejected(
+        &mut g,
+        owner,
+        set(first, b.clone()),
+        CommandError::InvalidReservation,
+    );
+    rejected(
+        &mut g,
+        owner,
+        PlayerCommand::SetBuildQueue {
+            colony_id: first,
+            queue: vec![a.clone(), a.clone()],
+        },
+        CommandError::InvalidReservation,
+    );
+    let mut fit = design.fit;
+    fit.name = "Second generation".into();
+    let quote = g.empires[&owner].fit_quote(pack(), &fit).unwrap();
+    run(
+        &mut g,
+        PlayerCommand::PublishDesign {
+            colony: first,
+            previous: Some((design.id, design.revision)),
+            fit,
+            quoted: Box::new(quote),
+        },
+    );
+    rejected(
+        &mut g,
+        owner,
+        set(first, BuildItem::Design(offer)),
+        CommandError::StaleDesign,
+    );
+    run(
+        &mut g,
+        PlayerCommand::RetireDesign {
+            colony: first,
+            id: design.id,
+            revision: 2,
+        },
+    );
+    run(
+        &mut g,
+        PlayerCommand::SetBuildQueue {
+            colony_id: first,
+            queue: vec![],
+        },
+    );
+    assert_eq!(g.colonies[&second].build_queue, vec![b]);
+    assert_eq!(
+        GameState::load_from_json(&g.save_to_json().unwrap()).unwrap(),
+        g
+    );
+}
+
+#[test]
+fn v2_paid_or_partly_funded_ship_keeps_its_contract() {
+    let g = game();
+    let id = ColonyId(0);
+    let old = g.ships.len();
+    for paid in [0, 38] {
+        let mut file: serde_json::Value = serde_json::from_str(&g.save_to_json().unwrap()).unwrap();
+        file["save_version"] = 2.into();
+        let c = &mut file["state"]["colonies"]["0"];
+        c["build_queue"] = serde_json::json!([{"Ship":"scout"}]);
+        c["production_stored"] = 2.into();
+        c["paid_work"] = paid.into();
+        let mut loaded = GameState::load_from_json(&file.to_string()).unwrap();
+        let col = &loaded.colonies[&id];
+        let BuildItem::Reserved(r) = &col.build_queue[0] else {
+            panic!("missing migrated reservation")
+        };
+        assert_eq!(r.price, 40);
+        assert_eq!((col.paid_work, col.production_stored), (paid, 2));
+        run(&mut loaded, PlayerCommand::EndTurn);
+        assert_eq!(loaded.ships.len(), old + usize::from(paid > 0));
+    }
+}
+
+#[test]
+fn drive_grant_changes_yard_and_fleet_course_but_preserves_installed_tactical_drive() {
+    let mut g = game();
+    let e = g.player_empire;
+    let ship = g.ships.values().find(|s| s.hull_id == "scout").unwrap().id;
+    let installed = g.ships[&ship].clone();
+    let col = ColonyId(0);
+    run(
+        &mut g,
+        PlayerCommand::SetBuildQueue {
+            colony_id: col,
+            queue: vec![BuildItem::Ship("scout".into())],
+        },
+    );
+    let before = g.colonies[&col].build_queue[0].clone();
+    g.empires
+        .get_mut(&e)
+        .unwrap()
+        .known_techs
+        .insert("fusion_drives".into());
+    g.refresh_equipment(pack(), e).unwrap();
+    assert_eq!(g.ships[&ship], installed);
+    assert_eq!(g.ship_movement(pack(), ship).unwrap(), (3., 6.));
+    let (BuildItem::Reserved(after), BuildItem::Reserved(before)) =
+        (&g.colonies[&col].build_queue[0], before)
+    else {
+        panic!("missing hull")
+    };
+    assert_eq!(after.price, before.price);
+    let fit = &after.fitted.as_ref().unwrap().quote;
+    assert_eq!(fit.drive, "fusion_drives");
+    assert_eq!(
+        fit.combat_speed,
+        before.fitted.unwrap().quote.combat_speed + 2
+    );
+}
+
+#[test]
+fn strategic_standard_regeneration_preserves_the_operational_ship() {
+    let mut g = GameState::new_campaign(
+        pack(),
+        config("small", 1, 1),
+        Civilization::Average,
+        ShipRules::Strategic,
+    )
+    .unwrap();
+    let owner = g.player_empire;
+    let entry = g.empires[&owner]
+        .stock_design("frigate")
+        .unwrap()
+        .current
+        .clone();
+    let old = g.ships.clone();
+    g.empires
+        .get_mut(&owner)
+        .unwrap()
+        .known_techs
+        .insert("phasor".into());
+    g.refresh_equipment(pack(), owner).unwrap();
+    let upgraded = &g.empires[&owner].library[&entry.id].current;
+    assert!(upgraded.revision > entry.revision);
+    assert!(upgraded.fit.banks.iter().any(|w| w.weapon == "phasor"));
+    assert_eq!(g.ships, old);
+    let offer = g.empires[&owner].design_offer(pack(), entry.id).unwrap();
+    run(
+        &mut g,
+        PlayerCommand::SetBuildQueue {
+            colony_id: ColonyId(0),
+            queue: vec![BuildItem::Design(offer)],
+        },
+    );
+    let BuildItem::Reserved(order) = &g.colonies[&ColonyId(0)].build_queue[0] else {
+        panic!("unreserved standard")
+    };
+    let id = order.ship;
+    for _ in 0..80 {
+        if g.ships.contains_key(&id) {
+            break;
+        }
+        run(&mut g, PlayerCommand::EndTurn);
+    }
+    assert!(
+        g.ships[&id]
+            .fitted
+            .as_ref()
+            .unwrap()
+            .fit
+            .banks
+            .iter()
+            .any(|w| w.weapon == "phasor")
+    );
 }

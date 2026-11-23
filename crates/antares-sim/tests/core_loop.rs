@@ -209,7 +209,9 @@ fn play_to_checkpoint(content: &ContentRegistry, game: &mut GameState) {
         FleetLocation::InTransit { .. }
     ));
     let colony = &game.colonies()[&home_id];
-    assert_eq!(colony.build_queue, [BuildItem::Ship("colony_ship".into())]);
+    assert!(
+        matches!(colony.build_queue.as_slice(),[BuildItem::Reserved(r)] if r.hull=="colony_ship" && r.price==500)
+    );
     assert!(colony.production_stored > 0);
 }
 

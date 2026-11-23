@@ -14,6 +14,8 @@ pub fn details<'a>(c: &'a ContentRegistry, item: &'a BuildItem) -> (&'a str, i32
         BuildItem::Building(id) | BuildItem::Site(id, _) => {
             c.buildings().get(id).map(|b| (b.name.as_str(), b.cost))
         }
+        BuildItem::Design(o) => Some((o.name.as_str(), o.price)),
+        BuildItem::Reserved(r) => Some((r.name.as_str(), r.price)),
         BuildItem::Ship(id) => c.hulls().get(id).map(|h| (h.name.as_str(), h.cost)),
     }
     .unwrap_or(("Unknown project", 0))

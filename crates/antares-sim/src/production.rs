@@ -9,6 +9,14 @@ impl GameState {
         item: &BuildItem,
     ) -> Result<i32, CommandError> {
         let (base, _) = item.definition(content)?;
+        if let BuildItem::Ship(key) = item {
+            let e = &self.empires[&colony.owner];
+            return if let Some(entry) = e.stock_design(key) {
+                Ok(e.fit_quote(content, &entry.current.fit)?.price)
+            } else {
+                Ok(e.ship_price(content, base))
+            };
+        }
         let BuildItem::Building(id) = item else {
             return Ok(base);
         };
@@ -42,7 +50,31 @@ impl GameState {
         }
         let climate = self.effective_climate(col);
         let ok = match item {
+            BuildItem::Design(o) => {
+                if o.owner != col.owner {
+                    return Err(CommandError::NotOwner);
+                }
+                if e.design_offer(c, o.id)? != *o {
+                    return Err(CommandError::StaleDesign);
+                }
+                if e.ship_rules == ShipRules::Tactical {
+                    let free = e.fit_quote(c, &e.library[&o.id].current.fit)?.free_space();
+                    if free < 0 {
+                        return Err(CommandError::InsufficientSpace(-free));
+                    }
+                }
+                return self.check_product(c, col, &BuildItem::Ship(o.hull.clone()));
+            }
+            BuildItem::Reserved(r) => {
+                if r.colony != col.id || r.owner != col.owner || !col.build_queue.contains(item) {
+                    return Err(CommandError::InvalidReservation);
+                }
+                true
+            }
             BuildItem::Ship(id) => {
+                if id == "transport" && !col.buildings.contains("marine_barracks") {
+                    return Err(CommandError::Order("Troop transports need Marine Barracks"));
+                }
                 if c.hulls[id].command_points >= 3
                     && !["star_base", "battlestation", "star_fortress"]
                         .iter()
@@ -65,6 +97,7 @@ impl GameState {
             BuildItem::Site(id, site) => self.planets.get(site).is_some_and(|p| {
                 p.star_id == col.star_id
                     && p.colony_id.is_none()
+                    && !self.outposts.contains_key(&p.id)
                     && match c.buildings[id].kind {
                         BuildingKind::ColonyBase => p.body == Body::Planet,
                         BuildingKind::Artificial => p.body != Body::Planet,
@@ -143,7 +176,23 @@ impl GameState {
             }
         }
         pool.extend(c.projects.keys().cloned().map(BuildItem::Project));
-        pool.extend(c.hulls.keys().cloned().map(BuildItem::Ship));
+        let e = &self.empires[&col.owner];
+        pool.extend(
+            c.hulls
+                .keys()
+                .filter(|k| {
+                    !c.equipment.templates.iter().any(|t| t.id == ***k)
+                        && !c.equipment.classes.iter().any(|h| h.id == ***k)
+                })
+                .cloned()
+                .map(BuildItem::Ship),
+        );
+        pool.extend(
+            e.library
+                .keys()
+                .filter_map(|id| e.design_offer(c, *id).ok())
+                .map(BuildItem::Design),
+        );
         pool.retain(|item| self.check_product(c, col, item).is_ok());
         pool
     }
@@ -295,6 +344,10 @@ impl GameState {
             .filter(|i| self.check_product(c, col, i).is_ok())
             .cloned()
             .collect();
+        let completed = match completed {
+            Some(BuildItem::Reserved(r)) => self.renew_order(c, &r),
+            other => other,
+        };
         let expired = completed
             .as_ref()
             .is_some_and(|i| col.repeat && self.check_product(c, col, i).is_err());
@@ -486,6 +539,7 @@ impl GameState {
             }
         }
         let lost_head = col.paid_work > 0 && col.build_queue.first() != queue.first();
+        let queue = self.reserve_queue(c, id, queue)?;
         let col = self.colonies.get_mut(&id).unwrap();
         if lost_head {
             col.paid_work = 0;
@@ -501,6 +555,8 @@ impl BuildItem {
     pub fn label<'a>(&'a self, c: &'a ContentRegistry) -> &'a str {
         match self {
             Self::Site(k, _) | Self::Building(k) => c.buildings.get(k).map(|b| b.name.as_str()),
+            Self::Design(o) => Some(o.name.as_str()),
+            Self::Reserved(r) => Some(r.name.as_str()),
             Self::Ship(k) => c.hulls.get(k).map(|h| h.name.as_str()),
             Self::Project(k) => c.projects.get(k).map(|p| p.name.as_str()),
         }

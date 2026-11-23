@@ -4,6 +4,7 @@ use eframe::egui::*;
 
 pub struct Construction {
     pub colony: ColonyId,
+    pub designer: Option<super::designer::Designer>,
     auto_build: bool,
     repeat: bool,
     queue: Vec<BuildItem>,
@@ -14,6 +15,7 @@ impl Construction {
     pub fn new(colony: &Colony) -> Self {
         Self {
             colony: colony.id,
+            designer: None,
             auto_build: colony.auto_build,
             repeat: colony.repeat,
             selected: colony.build_queue.first().cloned(),
@@ -30,6 +32,13 @@ impl Construction {
         command: &mut Option<PlayerCommand>,
     ) -> bool {
         let colony = &g.colonies()[&self.colony];
+        let e = &g.empires()[&colony.owner];
+        if let Some(d) = &mut self.designer {
+            if d.show(ui, c, e, a, self.colony, command) {
+                self.designer = None;
+            }
+            return false;
+        }
         let planet = &g.planets()[&colony.planet_id];
         let p = Panel::scene(ui);
         picture(ui, &a.panels[&PanelArt::ColonySky], p.rect);
@@ -44,7 +53,7 @@ impl Construction {
         let (ships, buildings): (Vec<_>, Vec<_>) = g
             .offers(c, colony)
             .into_iter()
-            .partition(|item| matches!(item, BuildItem::Ship(_)));
+            .partition(|item| matches!(item, BuildItem::Ship(_) | BuildItem::Design(_)));
         for (x, width, height, title, list) in [
             (7., 178., 447., "Buildings", buildings),
             (480., 150., 283., "Ships", ships),
@@ -78,6 +87,47 @@ impl Construction {
                     }
                 });
             });
+        }
+        let design = match &self.selected {
+            Some(BuildItem::Design(o)) => Some(o.id),
+            Some(BuildItem::Reserved(r)) => r.fitted.as_ref().and_then(|f| f.origin.map(|v| v.0)),
+            _ => None,
+        };
+        if ui
+            .put(
+                p.area(482., 288., 145., 24.),
+                Button::new(if e.ship_rules == ShipRules::Strategic {
+                    "Inspect standard design"
+                } else {
+                    "Design ship"
+                }),
+            )
+            .clicked()
+        {
+            self.designer = Some(super::designer::Designer::new(
+                c,
+                e,
+                design.or_else(|| e.library.keys().next().copied()),
+            ));
+        }
+        if e.ship_rules == ShipRules::Tactical {
+            if ui
+                .put(p.area(482., 313., 68., 22.), Button::new("New"))
+                .clicked()
+            {
+                self.designer = Some(super::designer::Designer::new(c, e, None));
+            }
+            if let Some(id) = design
+                && ui
+                    .put(p.area(554., 313., 74., 22.), Button::new("Retire"))
+                    .clicked()
+            {
+                *command = Some(PlayerCommand::RetireDesign {
+                    colony: colony.id,
+                    id,
+                    revision: e.library[&id].current.revision,
+                });
+            }
         }
         let control_size = (p.rect.height() / 54.).clamp(13., 23.);
         let yields = match g.colony_yields(c, colony.id) {
@@ -154,6 +204,8 @@ impl Construction {
                         )
                     })
                     .unwrap_or_default(),
+                BuildItem::Design(o) => format!("Blueprint revision {}", o.revision),
+                BuildItem::Reserved(r) => format!("Reserved ship {}", r.ship.0),
                 BuildItem::Ship(id) => c
                     .hulls()
                     .get(id)

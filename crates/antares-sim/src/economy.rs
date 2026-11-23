@@ -307,6 +307,8 @@ impl GameState {
                     BuildItem::Site(key, site) => {
                         self.finish_building(content, id, &key, Some(site), events)?
                     }
+                    BuildItem::Reserved(r) => self.commission(&r, events)?,
+                    BuildItem::Design(_) => return Err(CommandError::InvalidReservation),
                     BuildItem::Ship(hull_id) => {
                         let fleet_id = match self.fleets.values().find(|f| {
                             f.owner == owner && f.location == FleetLocation::Orbiting(star_id)

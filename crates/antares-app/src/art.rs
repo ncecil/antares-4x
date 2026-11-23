@@ -10,6 +10,7 @@ pub const MUTED: Color32 = Color32::from_rgb(150, 170, 193);
 pub const UV: Rect = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
 
 pub struct Art {
+    pub hull_images: Vec<TextureHandle>,
     pub research_headers: Vec<TextureHandle>,
     pub panels: BTreeMap<PanelArt, TextureHandle>,
     pub landscapes: Vec<TextureHandle>,
@@ -56,6 +57,12 @@ impl Art {
             ctx.load_texture(name, image, TextureOptions::NEAREST)
         };
         Self {
+            hull_images: a
+                .hull_images
+                .iter()
+                .enumerate()
+                .map(|(i, h)| pixel_art(format!("Hull {i}"), h))
+                .collect(),
             research_headers: a
                 .research_headers
                 .iter()
@@ -158,16 +165,19 @@ impl Art {
         plate(ui, rect, label, label)
     }
     pub fn ship(&self, hull: &Hull) -> &TextureHandle {
-        let kind = if hull.can_colonize {
-            ShipIconKind::Colony
-        } else if hull.hull_class == "Destroyer" {
-            ShipIconKind::Destroyer
-        } else if hull.id == "scout" {
-            ShipIconKind::Scout
-        } else {
-            ShipIconKind::Frigate
+        let class = match hull.hull_class.as_str() {
+            "Frigate" => 0,
+            "Destroyer" => 1,
+            "Cruiser" => 2,
+            "Battleship" => 3,
+            "Titan" => 4,
+            "Doom Star" => 5,
+            "Colony" => 6,
+            "Outpost" => 7,
+            "Transport" => 8,
+            _ => 0,
         };
-        &self.ships[kind as usize]
+        &self.hull_images[class]
     }
     pub fn project(&self, content: &ContentRegistry, item: &BuildItem) -> Option<&TextureHandle> {
         match item {
@@ -182,6 +192,8 @@ impl Art {
             BuildItem::Building(id) | BuildItem::Site(id, _) => self
                 .structures
                 .get(&content.buildings().get(id)?.original_product?),
+            BuildItem::Design(o) => Some(self.ship(content.hulls().get(&o.hull)?)),
+            BuildItem::Reserved(r) => Some(self.ship(content.hulls().get(&r.hull)?)),
             BuildItem::Ship(id) => Some(self.ship(content.hulls().get(id)?)),
         }
     }

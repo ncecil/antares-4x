@@ -12,7 +12,7 @@ hull_class = "Frigate"
 id = "colony_ship"
 requires_tech = "colony_ship"
 name = "Colony Ship"
-cost = 250
+cost = 500
 speed = 2.0
 fuel_range = 4.0
 extended_fuel = true
@@ -79,3 +79,24 @@ fuel_range = 4.0
 can_colonize = false
 hull_class = "Doom Star"
 requires_tech = "doom_star_construction"
+
+[[hulls]]
+id = "outpost_ship"
+name = "Outpost Ship"
+cost = 100
+speed = 2.0
+fuel_range = 4.0
+extended_fuel = true
+can_colonize = false
+hull_class = "Outpost"
+requires_tech = "outpost_ship"
+
+[[hulls]]
+id = "transport"
+name = "Troop Transport"
+cost = 100
+speed = 2.0
+fuel_range = 4.0
+can_colonize = false
+hull_class = "Transport"
+requires_tech = "transport"

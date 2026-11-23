@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, path::Path};
 use thiserror::Error;
 
-pub const SAVE_VERSION: u32 = 3;
+pub const SAVE_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveFile {
@@ -32,6 +32,12 @@ impl GameState {
     }
 
     pub fn load_from_json(json: &str) -> Result<Self, SaveError> {
+        Self::load_campaign_json(json, None)
+    }
+    pub fn load_campaign_json(
+        json: &str,
+        content: Option<&ContentRegistry>,
+    ) -> Result<Self, SaveError> {
         // Inspect the version before interpreting the payload in the v1 schema.
         #[derive(Deserialize)]
         struct Header {
@@ -89,7 +95,156 @@ impl GameState {
             }
         }
         save.state.validate_links()?;
+        if header.save_version < 4 {
+            static VANILLA: std::sync::OnceLock<Result<ContentRegistry, String>> =
+                std::sync::OnceLock::new();
+            let c = match content {
+                Some(c) => c,
+                None => VANILLA
+                    .get_or_init(|| ContentRegistry::vanilla().map_err(|e| e.to_string()))
+                    .as_ref()
+                    .map_err(|e| SaveError::InvalidState(e.clone()))?,
+            };
+            save.state
+                .migrate_shipyard(c)
+                .map_err(|e| SaveError::InvalidState(e.to_string()))?;
+        }
+        save.state.validate_yards()?;
         Ok(save.state)
+    }
+
+    fn migrate_shipyard(&mut self, c: &ContentRegistry) -> Result<(), CommandError> {
+        // v2 and v3 stored a hull product, with no per-ship purchase record.
+        let legacy_cost = |key: &str| match key {
+            "scout" => Ok(40),
+            "frigate" => Ok(75),
+            "destroyer" => Ok(140),
+            "colony_ship" => Ok(250),
+            other => c
+                .hulls
+                .get(other)
+                .map(|h| h.cost)
+                .ok_or_else(|| missing("legacy hull", other)),
+        };
+        for e in self.empires.values_mut() {
+            if !c.races.contains_key(&e.race_id) {
+                return Err(missing("race", &e.race_id));
+            }
+            if e.library.is_empty() {
+                e.initial_library(c);
+            }
+        }
+        for ship in self.ships.values_mut().filter(|s| s.recorded_price == 0) {
+            let owner = &self.empires[&ship.owner];
+            ship.recorded_price = legacy_cost(&ship.hull_id)?;
+            ship.fitted = owner
+                .stock_design(&ship.hull_id)
+                .map(|entry| owner.fitted(c, entry))
+                .transpose()?;
+            if let Some(f) = &mut ship.fitted {
+                f.original_price = ship.recorded_price;
+                f.quote.price = ship.recorded_price;
+            }
+        }
+        let ids: Vec<_> = self.colonies.keys().copied().collect();
+        for id in ids {
+            let old = self.colonies[&id].build_queue.clone();
+            if !old.iter().any(|i| matches!(i, BuildItem::Ship(_))) {
+                continue;
+            }
+            let mut queue = self.reserve_queue(c, id, old.clone())?;
+            for (item, prior) in queue.iter_mut().zip(old) {
+                if let (BuildItem::Reserved(r), BuildItem::Ship(key)) = (item, prior) {
+                    r.price = legacy_cost(&key)?;
+                    if let Some(f) = &mut r.fitted {
+                        f.original_price = r.price;
+                        f.quote.price = r.price;
+                    }
+                }
+            }
+            self.colonies.get_mut(&id).unwrap().build_queue = queue;
+        }
+        Ok(())
+    }
+    fn validate_yards(&self) -> Result<(), SaveError> {
+        let mut reserved = BTreeSet::new();
+        if self.outposts.iter().any(|(p, e)| {
+            self.planets.get(p).is_none_or(|p| p.colony_id.is_some())
+                || !self.empires.contains_key(e)
+        }) || self.missions.iter().any(|(id, p)| {
+            let Some(planet) = self.planets.get(p) else {
+                return true;
+            };
+            !self
+                .ships
+                .get(id)
+                .is_some_and(|s| matches!(s.hull_id.as_str(), "colony_ship" | "outpost_ship"))
+                || !self.fleet_of(*id).is_some_and(|f| match f.location {
+                    FleetLocation::Orbiting(at) => at == planet.star_id,
+                    FleetLocation::InTransit { destination, .. } => destination == planet.star_id,
+                })
+        }) {
+            return Err(SaveError::InvalidState(
+                "Invalid outpost or settlement order".into(),
+            ));
+        }
+        for (owner, e) in &self.empires {
+            if e.library.iter().any(|(id, entry)| {
+                entry.current.owner != *owner
+                    || entry.current.id != *id
+                    || entry.current.revision == 0
+            }) {
+                return Err(SaveError::InvalidState(
+                    "Invalid blueprint owner or revision".into(),
+                ));
+            }
+        }
+        for col in self.colonies.values() {
+            for item in &col.build_queue {
+                match item {
+                    BuildItem::Reserved(r)
+                        if r.ship.0 >= self.next_ship_id
+                            || self.ships.contains_key(&r.ship)
+                            || !reserved.insert(r.ship)
+                            || r.owner != col.owner
+                            || r.colony != col.id
+                            || r.price <= 0 =>
+                    {
+                        return Err(SaveError::InvalidState("Invalid ship reservation".into()));
+                    }
+                    BuildItem::Ship(_) | BuildItem::Design(_) => {
+                        return Err(SaveError::InvalidState("Unreserved ship order".into()));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let fits = self
+            .ships
+            .values()
+            .filter_map(|s| Some((s.owner, s.fitted.as_ref()?)))
+            .chain(self.colonies.values().flat_map(|c| {
+                c.build_queue.iter().filter_map(|i| {
+                    if let BuildItem::Reserved(r) = i {
+                        Some((r.owner, r.fitted.as_deref()?))
+                    } else {
+                        None
+                    }
+                })
+            }));
+        for (owner, fit) in fits {
+            if let Some((id, rev)) = fit.origin
+                && !self.empires[&owner]
+                    .library
+                    .get(&id)
+                    .is_some_and(|e| rev > 0 && rev <= e.current.revision)
+            {
+                return Err(SaveError::InvalidState(
+                    "Unknown fitted blueprint revision".into(),
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub fn save_to_file(&self, path: impl AsRef<Path>) -> Result<(), SaveError> {

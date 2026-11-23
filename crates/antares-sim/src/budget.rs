@@ -126,6 +126,7 @@ impl GameState {
         let Some((cost, std::cmp::Reverse(id), fleet, home)) = best else {
             return Ok(None);
         };
+        self.missions.remove(&id);
         let ship = self.ships.remove(&id).unwrap();
         let f = self.fleets.get_mut(&fleet).unwrap();
         f.ships.retain(|s| *s != id);

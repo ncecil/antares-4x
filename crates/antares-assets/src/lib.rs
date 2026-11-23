@@ -158,11 +158,13 @@ pub enum PanelArt {
     Colony,
     ColonySky,
     Construction,
+    Designer,
     TurnSummary,
 }
 
 pub struct AssetAtlas {
     data_dir: PathBuf,
+    pub hull_images: Vec<RgbaImage>,
     pub research_headers: Vec<RgbaImage>,
     pub technology_names: Vec<String>,
     pub home_names: Vec<String>,
@@ -222,6 +224,7 @@ impl AssetAtlas {
             (Colony, "COLPUPS.LBX", 5, &colony_palette),
             (ColonySky, "COLONY2.LBX", 49, &colony_palette),
             (Construction, "COLBLDG.LBX", 0, &colony_palette),
+            (Designer, "DESIGN.LBX", 0, &palette),
             (TurnSummary, "TURNSUM.LBX", 0, &palette),
         ] {
             panels.insert(panel, picture(name, index, pal)?);
@@ -244,6 +247,10 @@ impl AssetAtlas {
         }
 
         Ok(Self {
+            hull_images: ships.sprites(
+                &ship_palette,
+                [200, 208, 216, 224, 232, 243, 245, 246, 247].into_iter(),
+            )?,
             research_headers: install.archive("TECHSEL.LBX")?.sprites(&base, 15..23)?,
             technology_names: install
                 .archive("TECHNAME.LBX")?

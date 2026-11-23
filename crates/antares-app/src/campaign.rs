@@ -14,7 +14,7 @@ enum Screen {
     Colonies,
     Galaxy,
     Colony(ColonyId),
-    Build(Construction),
+    Build(Box<Construction>),
 }
 pub struct Campaign {
     pub game: GameState,
@@ -25,6 +25,8 @@ pub struct Campaign {
     queue_from_list: bool,
     planet: Option<PlanetId>,
     screen: Screen,
+    prospects: Option<super::prospects::Prospects>,
+    detail: Option<ShipId>,
     research: bool,
     evolution: Option<Vec<TraitChoice>>,
     resident: Option<ResidentId>,
@@ -70,6 +72,8 @@ impl Campaign {
             queue_from_list: false,
             planet: None,
             screen: Screen::Galaxy,
+            prospects: None,
+            detail: None,
             research: false,
             evolution: None,
             resident: None,
@@ -108,7 +112,27 @@ impl Campaign {
         let mut command = None;
         let mut action = None;
         let key = |key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key));
-        if self.colonies.dialog.is_none() && !self.research && !ctx.memory(|m| m.any_popup_open()) {
+        let arrived = self
+            .game
+            .missions()
+            .iter()
+            .find(|(s, p)| {
+                self.game.ships()[s].owner == self.game.player_empire()
+                    && self.game.fleet_of(**s).is_some_and(|f| {
+                        f.location == FleetLocation::Orbiting(self.game.planets()[p].star_id)
+                    })
+            })
+            .map(|(ship, planet)| (*ship, *planet));
+        if !matches!(&self.screen,Screen::Build(b) if b.designer.is_some())
+            && self.prospects.is_none()
+            && self.detail.is_none()
+            && self.colonies.dialog.is_none()
+            && !self.research
+            && (arrived.is_none()
+                || self.summary.is_some()
+                || !matches!(self.screen, Screen::Galaxy))
+            && !ctx.memory(|m| m.any_popup_open())
+        {
             if key(Key::Escape) {
                 if self.resident.take().is_some() {
                     return None;
@@ -161,7 +185,8 @@ impl Campaign {
                     }
                     Some(colonies::Action::Queue(id)) => {
                         self.queue_from_list = true;
-                        self.screen = Screen::Build(Construction::new(&self.game.colonies()[&id]));
+                        self.screen =
+                            Screen::Build(Box::new(Construction::new(&self.game.colonies()[&id])));
                     }
                     None => {}
                 }
@@ -169,7 +194,10 @@ impl Campaign {
             Screen::Galaxy => {
                 self.from_list = false;
                 self.queue_from_list = false;
-                let active = self.summary.is_none() && !self.research;
+                let active = self.summary.is_none()
+                    && !self.research
+                    && self.prospects.is_none()
+                    && self.detail.is_none();
                 let (w, h) = (ctx.screen_rect().width(), ctx.screen_rect().height());
                 SidePanel::right("command rail")
                     .exact_width((h * 0.224).clamp(110., w * 0.19))
@@ -205,6 +233,7 @@ impl Campaign {
                             "Home colony",
                             "Reports",
                             "Research",
+                            "Planets",
                             "− Zoom",
                             "+ Zoom",
                             "Fit",
@@ -215,7 +244,7 @@ impl Campaign {
                         .iter()
                         .enumerate()
                         {
-                            let width = 622. / 9.;
+                            let width = 622. / 10.;
                             let area = p.area(9. + i as f32 * width, 1., width - 1., 43.);
                             let clicked = a.deck_button(ui, p, area, label).clicked();
                             if clicked && active {
@@ -230,11 +259,12 @@ impl Campaign {
                                     }
                                     1 => self.summary = Some(0),
                                     2 => self.research = true,
-                                    3 => self.map.zoom_by(0.8),
-                                    4 => self.map.zoom_by(1.25),
-                                    5 => self.map.fit(&self.game),
-                                    6 => action = Some(MenuAction::Save),
-                                    7 => action = Some(MenuAction::Load),
+                                    3 => self.prospects = Some(Default::default()),
+                                    4 => self.map.zoom_by(0.8),
+                                    5 => self.map.zoom_by(1.25),
+                                    6 => self.map.fit(&self.game),
+                                    7 => action = Some(MenuAction::Save),
+                                    8 => action = Some(MenuAction::Load),
                                     _ => action = Some(MenuAction::Setup),
                                 }
                             }
@@ -243,16 +273,28 @@ impl Campaign {
                 CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
                     ui.add_enabled_ui(active, |ui| {
                         self.map.show(ui, &self.game, c, a, &mut command, active);
-                        if let Some(f) = self.map.fleet.and_then(|id| self.game.fleets().get(&id)) {
-                            inspector::fleet(ui, &self.game, c, a, &mut self.map, f);
+                        if self
+                            .map
+                            .fleet
+                            .is_some_and(|id| self.game.fleets().contains_key(&id))
+                        {
+                            inspector::fleet(
+                                ui,
+                                &self.game,
+                                c,
+                                a,
+                                &mut self.map,
+                                &mut command,
+                                &mut self.detail,
+                            );
                         } else if let Some(id) = inspector::system(
                             ui,
-                            &self.game,
+                            (&self.game, c),
                             a,
                             &mut self.map,
                             &mut self.planet,
+                            &mut self.prospects,
                             &mut command,
-                            c,
                         ) {
                             visit = Some(Destination::Colony(id));
                         }
@@ -297,7 +339,8 @@ impl Campaign {
                     Some(colony::ColonyAction::Change) => {
                         self.queue_from_list = false;
                         self.resident = None;
-                        self.screen = Screen::Build(Construction::new(&self.game.colonies()[&id]))
+                        self.screen =
+                            Screen::Build(Box::new(Construction::new(&self.game.colonies()[&id])))
                     }
                     None => {}
                 }
@@ -392,6 +435,65 @@ impl Campaign {
                 self.evolution = None;
             }
         }
+        if let Some(prospects) = &mut self.prospects
+            && !prospects.show(ctx, &self.game, c, &mut command)
+        {
+            self.prospects = None;
+        }
+        if let Some(s) = self.detail.and_then(|id| self.game.ships().get(&id)) {
+            let mut closed = false;
+            let m = Modal::new("ship detail".into()).show(ctx, |ui| {
+                super::prospects::detail(ui, c, s);
+                if let Ok((warp, range)) = self.game.ship_movement(c, s.id) {
+                    ui.label(format!("Speed {warp} pc/turn · Supply range {range} pc"));
+                }
+                closed = ui.button("Return").clicked();
+            });
+            if closed || m.should_close() {
+                self.detail = None;
+            }
+        }
+        if self.summary.is_none()
+            && matches!(self.screen, Screen::Galaxy)
+            && self.prospects.is_none()
+            && !self.research
+            && let Some((ship, planet)) = arrived
+        {
+            let p = &self.game.planets()[&planet];
+            let s = &self.game.ships()[&ship];
+            let outpost = s.hull_id == "outpost_ship";
+            Modal::new("settlement confirmation".into()).show(ctx, |ui| {
+                ui.heading(if outpost {
+                    "Establish outpost"
+                } else {
+                    "Found colony"
+                });
+                ui.label(format!(
+                    "Deploy {} at {} {}?",
+                    s.name,
+                    self.game.stars()[&p.star_id].name,
+                    p.orbit + 1
+                ));
+                ui.label(if outpost {
+                    "The vessel becomes an unpopulated supply base."
+                } else {
+                    "The vessel establishes a populated settlement."
+                });
+                let legal = self.game.settlement_eligible(s.owner, p.id, outpost);
+                if !legal {
+                    ui.label("This orbit has since been settled.");
+                }
+                if ui.add_enabled(legal, Button::new("Deploy")).clicked() {
+                    command = Some(PlayerCommand::DecideSettlement { ship, accept: true });
+                }
+                if ui.button("Decline · retain vessel").clicked() {
+                    command = Some(PlayerCommand::DecideSettlement {
+                        ship,
+                        accept: false,
+                    });
+                }
+            });
+        }
         if let Some(cmd) = command {
             let end = cmd == PlayerCommand::EndTurn;
             let moved = if let PlayerCommand::MoveFleet { fleet_id, .. } = &cmd {
@@ -419,6 +521,10 @@ impl Campaign {
                     }
                     let mut count = 0;
                     for e in &events {
+                        if let TurnEvent::FleetDetached { fleet } = e {
+                            self.map.fleet = Some(*fleet);
+                            self.map.course_fleet = None;
+                        }
                         if let Some(report) = Report::from_event(&self.game, c, e) {
                             self.feed.push_back(report);
                             count += 1;
@@ -613,6 +719,19 @@ impl Report {
                     Destination::Colony(*colony),
                 )
             }
+            TurnEvent::OutpostEstablished {
+                owner,
+                star,
+                planet,
+                ..
+            } if *owner == player => (
+                format!(
+                    "Outpost established at {} {}. Fleet supply extended.",
+                    g.stars()[star].name,
+                    g.planets()[planet].orbit + 1
+                ),
+                Destination::System(*star),
+            ),
             TurnEvent::StarExplored { empire, star_id } if *empire == player => (
                 format!("Survey complete at {}.", g.stars().get(star_id)?.name),
                 Destination::System(*star_id),

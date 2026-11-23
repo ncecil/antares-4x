@@ -6,8 +6,10 @@ mod campaign;
 mod colonies;
 mod colony;
 mod construction;
+mod designer;
 mod inspector;
 mod map;
+mod prospects;
 mod research;
 
 use antares_assets::AssetAtlas;

@@ -1,0 +1,1269 @@
+# Numeric fitting rules from the installed English tables. Prices are production points.
+
+[[classes]]
+id = "frigate"
+price = 20
+space = 25
+structure = 4
+armor = 4
+strategic = [1, 0, 0, 0]
+hits = 4
+
+[[classes]]
+id = "destroyer"
+price = 70
+space = 60
+structure = 10
+armor = 10
+strategic = [2, 0, 0, 0]
+hits = 15
+
+[[classes]]
+id = "cruiser"
+price = 250
+space = 120
+structure = 30
+armor = 30
+strategic = [2, 1, 0, 2]
+hits = 25
+
+[[classes]]
+id = "battleship"
+price = 600
+space = 250
+structure = 50
+armor = 50
+strategic = [4, 2, 1, 5]
+hits = 40
+
+[[classes]]
+id = "titan"
+price = 1500
+space = 500
+structure = 80
+armor = 80
+strategic = [6, 4, 3, 10]
+hits = 80
+
+[[classes]]
+id = "doom_star"
+price = 4000
+space = 1200
+structure = 150
+armor = 150
+strategic = [10, 10, 5, 25]
+hits = 300
+
+[[weapons]]
+id = "none"
+access = "Empty"
+kind = "Beam"
+price = 0
+space = 0
+damage = 0
+modifications = 0
+priority = 0
+shrink = 0
+
+[[weapons]]
+id = "mass_driver"
+access = "Player"
+kind = "Beam"
+price = 7
+space = 10
+damage = 6
+modifications = 142
+priority = 6
+shrink = 0
+
+[[weapons]]
+id = "gauss_cannon"
+access = "Player"
+kind = "Beam"
+price = 10
+space = 10
+damage = 18
+modifications = 138
+priority = 10
+shrink = 0
+
+[[weapons]]
+id = "laser_cannon"
+access = "Player"
+kind = "Beam"
+price = 5
+space = 10
+damage = 4
+modifications = 190
+priority = 4
+shrink = 0
+
+[[weapons]]
+id = "particle_beam"
+access = "Player"
+kind = "Beam"
+price = 35
+space = 15
+damage = 30
+modifications = 22
+priority = 25
+shrink = 0
+
+[[weapons]]
+id = "fusion_beam"
+access = "Player"
+kind = "Beam"
+price = 6
+space = 10
+damage = 6
+modifications = 278
+priority = 6
+shrink = 0
+
+[[weapons]]
+id = "ion_pulse_cannon"
+access = "Player"
+kind = "Beam"
+price = 15
+space = 30
+damage = 10
+modifications = 144
+priority = 10
+shrink = 0
+
+[[weapons]]
+id = "graviton_beam"
+access = "Player"
+kind = "Beam"
+price = 12
+space = 15
+damage = 15
+modifications = 18
+priority = 15
+shrink = 0
+
+[[weapons]]
+id = "neutron_blaster"
+access = "Player"
+kind = "Beam"
+price = 8
+space = 10
+damage = 12
+modifications = 18
+priority = 12
+shrink = 0
+
+[[weapons]]
+id = "phasor"
+access = "Player"
+kind = "Beam"
+price = 10
+space = 10
+damage = 20
+modifications = 214
+priority = 20
+shrink = 0
+
+[[weapons]]
+id = "disrupter_cannon"
+access = "Player"
+kind = "Beam"
+price = 25
+space = 20
+damage = 40
+modifications = 130
+priority = 20
+shrink = 0
+
+[[weapons]]
+id = "death_ray"
+access = "Player"
+kind = "Beam"
+price = 75
+space = 30
+damage = 100
+modifications = 2
+priority = 40
+shrink = 0
+
+[[weapons]]
+id = "plasma_cannon"
+access = "Player"
+kind = "Beam"
+price = 15
+space = 25
+damage = 30
+modifications = 18
+priority = 24
+shrink = 0
+
+[[weapons]]
+id = "spatial_compressor"
+access = "Player"
+kind = "Device"
+price = 40
+space = 50
+damage = 32
+modifications = 0
+priority = 40
+shrink = 1
+
+[[weapons]]
+id = "nuclear_missile"
+access = "Player"
+kind = "Missile"
+price = 0
+space = 0
+damage = 8
+modifications = 15872
+priority = 8
+shrink = 0
+
+[[weapons]]
+id = "merculite_missile"
+access = "Player"
+kind = "Missile"
+price = 0
+space = 0
+damage = 14
+modifications = 15872
+priority = 14
+shrink = 0
+
+[[weapons]]
+id = "pulson_missile"
+access = "Player"
+kind = "Missile"
+price = 0
+space = 0
+damage = 20
+modifications = 15872
+priority = 20
+shrink = 0
+
+[[weapons]]
+id = "zeon_missile"
+access = "Player"
+kind = "Missile"
+price = 0
+space = 0
+damage = 30
+modifications = 15872
+priority = 30
+shrink = 0
+
+[[weapons]]
+id = "anti_matter_torpedoes"
+access = "Player"
+kind = "Torpedo"
+price = 15
+space = 20
+damage = 25
+modifications = 21760
+priority = 25
+shrink = 1
+
+[[weapons]]
+id = "proton_torpedoes"
+access = "Player"
+kind = "Torpedo"
+price = 20
+space = 30
+damage = 40
+modifications = 17664
+priority = 40
+shrink = 1
+
+[[weapons]]
+id = "plasma_torpedoes"
+access = "Player"
+kind = "Torpedo"
+price = 75
+space = 40
+damage = 120
+modifications = 17696
+priority = 50
+shrink = 1
+
+[[weapons]]
+id = "nuclear_bomb"
+access = "Player"
+kind = "Bomb"
+price = 3
+space = 5
+damage = 12
+modifications = 0
+priority = 12
+shrink = 0
+
+[[weapons]]
+id = "fusion_bomb"
+access = "Player"
+kind = "Bomb"
+price = 5
+space = 7
+damage = 24
+modifications = 0
+priority = 24
+shrink = 0
+
+[[weapons]]
+id = "anti_matter_bomb"
+access = "Player"
+kind = "Bomb"
+price = 6
+space = 7
+damage = 40
+modifications = 0
+priority = 40
+shrink = 0
+
+[[weapons]]
+id = "neutronium_bomb"
+access = "Player"
+kind = "Bomb"
+price = 9
+space = 10
+damage = 60
+modifications = 0
+priority = 60
+shrink = 0
+
+[[weapons]]
+id = "death_spores"
+access = "Player"
+kind = "Bomb"
+price = 5
+space = 5
+damage = 10
+modifications = 0
+priority = 10
+shrink = 0
+
+[[weapons]]
+id = "bio_terminator"
+access = "Player"
+kind = "Bomb"
+price = 8
+space = 7
+damage = 20
+modifications = 0
+priority = 20
+shrink = 0
+
+[[weapons]]
+id = "mauler_device"
+access = "Player"
+kind = "Beam"
+price = 75
+space = 50
+damage = 100
+modifications = 2
+priority = 25
+shrink = 0
+
+[[weapons]]
+id = "assault_shuttles"
+access = "Player"
+kind = "Craft"
+price = 10
+space = 25
+damage = 0
+modifications = 0
+priority = 0
+shrink = 2
+
+[[weapons]]
+id = "heavy_fighter_bays"
+access = "Player"
+kind = "Craft"
+price = 50
+space = 80
+damage = 0
+modifications = 0
+priority = 16
+shrink = 2
+
+[[weapons]]
+id = "bomber_bays"
+access = "Player"
+kind = "Craft"
+price = 30
+space = 60
+damage = 0
+modifications = 0
+priority = 7
+shrink = 2
+
+[[weapons]]
+id = "fighter_bays"
+access = "Player"
+kind = "Craft"
+price = 10
+space = 30
+damage = 15
+modifications = 0
+priority = 4
+shrink = 2
+
+[[weapons]]
+id = "stasis_field"
+access = "Player"
+kind = "Device"
+price = 75
+space = 75
+damage = 0
+modifications = 0
+priority = 0
+shrink = 1
+
+[[weapons]]
+id = "anti_missile_rockets"
+access = "Player"
+kind = "Device"
+price = 5
+space = 20
+damage = 0
+modifications = 0
+priority = 0
+shrink = 1
+
+[[weapons]]
+id = "gyro_destabilizer"
+access = "Player"
+kind = "Device"
+price = 50
+space = 75
+damage = 4
+modifications = 0
+priority = 8
+shrink = 1
+
+[[weapons]]
+id = "plasma_web"
+access = "Player"
+kind = "Device"
+price = 40
+space = 40
+damage = 25
+modifications = 0
+priority = 12
+shrink = 1
+
+[[weapons]]
+id = "pulsar"
+access = "Player"
+kind = "Device"
+price = 30
+space = 50
+damage = 24
+modifications = 0
+priority = 20
+shrink = 1
+
+[[weapons]]
+id = "black_hole_generator"
+access = "Player"
+kind = "Device"
+price = 150
+space = 150
+damage = 15
+modifications = 0
+priority = 100
+shrink = 1
+
+[[weapons]]
+id = "stellar_converter"
+access = "Player"
+kind = "Device"
+price = 500
+space = 500
+damage = 400
+modifications = 0
+priority = 250
+shrink = 1
+
+[[weapons]]
+id = "tractor_beam"
+access = "Player"
+kind = "Device"
+price = 20
+space = 30
+damage = 0
+modifications = 0
+priority = 0
+shrink = 1
+
+[[weapons]]
+id = "npc_weapon_40"
+access = "Npc"
+kind = "Torpedo"
+price = 20
+space = 25
+damage = 300
+modifications = 2
+priority = 0
+shrink = 1
+
+[[weapons]]
+id = "npc_weapon_41"
+access = "Npc"
+kind = "Beam"
+price = 10
+space = 10
+damage = 10
+modifications = 214
+priority = 0
+shrink = 0
+
+[[weapons]]
+id = "npc_weapon_42"
+access = "Npc"
+kind = "Beam"
+price = 75
+space = 60
+damage = 80
+modifications = 18
+priority = 0
+shrink = 0
+
+[[weapons]]
+id = "npc_weapon_43"
+access = "Npc"
+kind = "Beam"
+price = 75
+space = 50
+damage = 60
+modifications = 2
+priority = 0
+shrink = 0
+
+[[weapons]]
+id = "npc_weapon_44"
+access = "Npc"
+kind = "Device"
+price = 100
+space = 250
+damage = 40
+modifications = 0
+priority = 0
+shrink = 1
+
+[[weapons]]
+id = "npc_weapon_45"
+access = "Npc"
+kind = "Device"
+price = 100
+space = 300
+damage = 50
+modifications = 0
+priority = 0
+shrink = 1
+
+[[specials]]
+id = "none"
+access = "Empty"
+price = [0, 0, 0, 0, 0, 0]
+space = [0, 0, 0, 0, 0, 0]
+excludes = []
+shrink = 1
+group = 0
+value = 0
+
+[[specials]]
+id = "achilles_targeting_unit"
+access = "Player"
+price = [15, 22, 37, 75, 150, 375]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["achilles_targeting_unit"]
+shrink = 1
+group = 1
+value = 100
+
+[[specials]]
+id = "augmented_engines"
+access = "Player"
+price = [5, 7, 12, 25, 50, 125]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["augmented_engines"]
+shrink = 2
+group = 0
+value = 0
+
+[[specials]]
+id = "automated_repair_unit"
+access = "Player"
+price = [10, 15, 25, 50, 100, 250]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["automated_repair_unit"]
+shrink = 1
+group = 0
+value = 0
+
+[[specials]]
+id = "battle_pods"
+access = "Player"
+price = [20, 60, 175, 400, 800, 2500]
+space = [-12, -30, -60, -125, -250, -600]
+excludes = ["battle_pods"]
+shrink = 1
+group = 0
+value = 0
+
+[[specials]]
+id = "battle_scanner"
+access = "Player"
+price = [5, 7, 12, 25, 50, 125]
+space = [12, 18, 30, 60, 125, 325]
+excludes = ["battle_scanner"]
+shrink = 1
+group = 1
+value = 25
+
+[[specials]]
+id = "cloaking_device"
+access = "Player"
+price = [12, 18, 30, 60, 125, 325]
+space = [12, 18, 30, 60, 125, 325]
+excludes = ["phasing_cloak", "cloaking_device"]
+shrink = 1
+group = 0
+value = 0
+
+[[specials]]
+id = "damper_field"
+access = "Player"
+price = [7, 10, 18, 40, 75, 190]
+space = [5, 7, 12, 25, 50, 125]
+excludes = ["damper_field", "hard_shields", "multi_phased_shields", "shield_capacitors"]
+shrink = 1
+group = 0
+value = 0
+
+[[specials]]
+id = "displacement_device"
+access = "Player"
+price = [15, 22, 40, 75, 150, 375]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["displacement_device"]
+shrink = 1
+group = 6
+value = 30
+
+[[specials]]
+id = "ecm_jammer"
+access = "Player"
+price = [5, 7, 12, 25, 50, 125]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["multi_wave_ecm_jammer", "ecm_jammer", "wide_area_jammer"]
+shrink = 1
+group = 4
+value = 50
+
+[[specials]]
+id = "energy_absorber"
+access = "Player"
+price = [12, 18, 30, 60, 125, 325]
+space = [12, 18, 30, 60, 125, 325]
+excludes = ["energy_absorber"]
+shrink = 1
+group = 0
+value = 0
+
+[[specials]]
+id = "extended_fuel_tanks"
+access = "Player"
+price = [5, 10, 15, 30, 60, 100]
+space = [12, 18, 30, 60, 125, 325]
+excludes = ["extended_fuel_tanks"]
+shrink = 2
+group = 0
+value = 0
+
+[[specials]]
+id = "fast_missile_racks"
+access = "Player"
+price = [10, 15, 25, 50, 100, 250]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["fast_missile_racks"]
+shrink = 1
+group = 5
+value = 25
+
+[[specials]]
+id = "hard_shields"
+access = "Player"
+price = [10, 15, 25, 50, 100, 250]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["hard_shields", "damper_field"]
+shrink = 1
+group = 0
+value = 0
+
+[[specials]]
+id = "heavy_armor"
+access = "Player"
+price = [5, 7, 12, 25, 50, 125]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["heavy_armor"]
+shrink = 2
+group = 0
+value = 0
+
+[[specials]]
+id = "high_energy_focus"
+access = "Player"
+price = [10, 15, 25, 50, 100, 250]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["high_energy_focus"]
+shrink = 1
+group = 2
+value = 25
+
+[[specials]]
+id = "hyper_x_capacitors"
+access = "Player"
+price = [10, 15, 25, 50, 100, 250]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["hyper_x_capacitors"]
+shrink = 1
+group = 2
+value = 50
+
+[[specials]]
+id = "inertial_nullifier"
+access = "Player"
+price = [22, 40, 60, 100, 225, 500]
+space = [15, 25, 40, 75, 150, 375]
+excludes = ["inertial_stabilizer", "inertial_nullifier"]
+shrink = 1
+group = 3
+value = 50
+
+[[specials]]
+id = "inertial_stabilizer"
+access = "Player"
+price = [5, 7, 12, 25, 50, 125]
+space = [15, 25, 40, 75, 150, 375]
+excludes = ["inertial_nullifier", "inertial_stabilizer"]
+shrink = 1
+group = 3
+value = 25
+
+[[specials]]
+id = "lightning_field"
+access = "Player"
+price = [10, 15, 25, 50, 100, 250]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["lightning_field"]
+shrink = 1
+group = 4
+value = 90
+
+[[specials]]
+id = "multi_phased_shields"
+access = "Player"
+price = [10, 15, 25, 50, 100, 250]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["multi_phased_shields", "damper_field"]
+shrink = 1
+group = 0
+value = 0
+
+[[specials]]
+id = "multi_wave_ecm_jammer"
+access = "Player"
+price = [10, 15, 25, 50, 100, 250]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["ecm_jammer", "multi_wave_ecm_jammer", "wide_area_jammer"]
+shrink = 1
+group = 4
+value = 70
+
+[[specials]]
+id = "phase_shifter"
+access = "Player"
+price = [15, 22, 37, 75, 150, 375]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["sub_space_teleporter", "phase_shifter"]
+shrink = 1
+group = 0
+value = 0
+
+[[specials]]
+id = "phasing_cloak"
+access = "Player"
+price = [22, 40, 60, 100, 225, 500]
+space = [15, 25, 40, 75, 150, 375]
+excludes = ["cloaking_device", "phasing_cloak"]
+shrink = 1
+group = 0
+value = 0
+
+[[specials]]
+id = "quantum_detonator"
+access = "Player"
+price = [3, 5, 10, 22, 45, 100]
+space = [2, 3, 7, 15, 30, 75]
+excludes = ["quantum_detonator"]
+shrink = 1
+group = 0
+value = 0
+
+[[specials]]
+id = "rangemaster_unit"
+access = "Player"
+price = [10, 15, 25, 50, 100, 250]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["rangemaster_unit"]
+shrink = 1
+group = 1
+value = 50
+
+[[specials]]
+id = "reflection_field"
+access = "Player"
+price = [15, 22, 37, 75, 150, 375]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["reflection_field"]
+shrink = 1
+group = 0
+value = 0
+
+[[specials]]
+id = "reinforced_hull"
+access = "Player"
+price = [5, 7, 12, 25, 50, 125]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["reinforced_hull"]
+shrink = 2
+group = 0
+value = 0
+
+[[specials]]
+id = "scout_lab"
+access = "Player"
+price = [7, 12, 20, 37, 75, 180]
+space = [12, 20, 40, 75, 150, 375]
+excludes = ["scout_lab"]
+shrink = 1
+group = 0
+value = 0
+
+[[specials]]
+id = "security_stations"
+access = "Player"
+price = [2, 3, 6, 12, 25, 70]
+space = [5, 7, 12, 25, 50, 125]
+excludes = ["security_stations"]
+shrink = 1
+group = 0
+value = 0
+
+[[specials]]
+id = "shield_capacitors"
+access = "Player"
+price = [10, 15, 25, 50, 100, 250]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["shield_capacitors", "damper_field"]
+shrink = 1
+group = 0
+value = 0
+
+[[specials]]
+id = "stealth_field"
+access = "Player"
+price = [10, 15, 25, 50, 100, 250]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["stealth_field"]
+shrink = 1
+group = 0
+value = 0
+
+[[specials]]
+id = "structural_analyzer"
+access = "Player"
+price = [10, 15, 25, 50, 100, 250]
+space = [7, 10, 18, 40, 75, 190]
+excludes = ["structural_analyzer"]
+shrink = 1
+group = 2
+value = 75
+
+[[specials]]
+id = "sub_space_teleporter"
+access = "Player"
+price = [15, 22, 37, 75, 150, 375]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["phase_shifter", "sub_space_teleporter"]
+shrink = 1
+group = 0
+value = 0
+
+[[specials]]
+id = "time_warp_facilitator"
+access = "Player"
+price = [22, 40, 60, 100, 225, 500]
+space = [15, 25, 40, 75, 150, 375]
+excludes = ["time_warp_facilitator"]
+shrink = 1
+group = 7
+value = 100
+
+[[specials]]
+id = "transporters"
+access = "Player"
+price = [5, 7, 12, 25, 50, 125]
+space = [10, 15, 25, 50, 100, 250]
+excludes = ["transporters"]
+shrink = 1
+group = 0
+value = 0
+
+[[specials]]
+id = "troop_pods"
+access = "Player"
+price = [5, 7, 12, 25, 50, 125]
+space = [12, 18, 30, 60, 125, 325]
+excludes = ["troop_pods"]
+shrink = 2
+group = 0
+value = 0
+
+[[specials]]
+id = "warp_dissipater"
+access = "Player"
+price = [15, 25, 40, 75, 150, 375]
+space = [15, 25, 40, 75, 150, 375]
+excludes = ["warp_dissipater"]
+shrink = 1
+group = 0
+value = 0
+
+[[specials]]
+id = "wide_area_jammer"
+access = "Player"
+price = [20, 30, 50, 100, 200, 500]
+space = [20, 30, 50, 100, 200, 500]
+excludes = ["ecm_jammer", "wide_area_jammer", "multi_wave_ecm_jammer"]
+shrink = 1
+group = 4
+value = 100
+
+[[specials]]
+id = "npc_repair"
+access = "Npc"
+price = [5, 10, 20, 50, 125, 500]
+space = [4, 10, 20, 40, 80, 200]
+excludes = []
+shrink = 1
+group = 0
+value = 0
+
+[[modifiers]]
+bit = 0
+level = 0
+price = 0
+space = 0
+
+[[modifiers]]
+bit = 1
+level = 0
+price = 100
+space = 100
+
+[[modifiers]]
+bit = 2
+level = 0
+price = -50
+space = -50
+
+[[modifiers]]
+bit = 3
+level = 1
+price = 50
+space = 50
+
+[[modifiers]]
+bit = 4
+level = 1
+price = 50
+space = 50
+
+[[modifiers]]
+bit = 5
+level = 1
+price = 25
+space = 25
+
+[[modifiers]]
+bit = 6
+level = 1
+price = 50
+space = 50
+
+[[modifiers]]
+bit = 7
+level = 2
+price = 50
+space = 50
+
+[[modifiers]]
+bit = 8
+level = 2
+price = 100
+space = 100
+
+[[modifiers]]
+bit = 9
+level = 2
+price = 100
+space = 100
+
+[[modifiers]]
+bit = 10
+level = 1
+price = 25
+space = 25
+
+[[modifiers]]
+bit = 11
+level = 1
+price = 25
+space = 25
+
+[[modifiers]]
+bit = 12
+level = 1
+price = 25
+space = 25
+
+[[modifiers]]
+bit = 13
+level = 0
+price = 300
+space = 300
+
+[[modifiers]]
+bit = 14
+level = 1
+price = 50
+space = 50
+
+[[drives]]
+tech = "none"
+price = [0, 0, 0, 0, 0, 0]
+space = [0, 0, 0, 0, 0, 0]
+minimum = [0, 0, 0, 0, 0, 0]
+maximum = [0, 0, 0, 0, 0, 0]
+warp = 0
+
+[[drives]]
+tech = "nuclear_drive"
+price = [0, 0, 0, 0, 0, 0]
+space = [0, 0, 0, 0, 0, 0]
+minimum = [10, 8, 6, 5, 4, 3]
+maximum = [20, 18, 16, 15, 14, 13]
+warp = 2
+
+[[drives]]
+tech = "fusion_drives"
+price = [0, 0, 0, 0, 0, 0]
+space = [0, 0, 0, 0, 0, 0]
+minimum = [12, 10, 8, 7, 6, 5]
+maximum = [22, 20, 18, 17, 16, 15]
+warp = 3
+
+[[drives]]
+tech = "ion_drive"
+price = [0, 0, 0, 0, 0, 0]
+space = [0, 0, 0, 0, 0, 0]
+minimum = [14, 12, 10, 9, 8, 7]
+maximum = [24, 22, 20, 19, 18, 17]
+warp = 4
+
+[[drives]]
+tech = "anti_matter_drive"
+price = [0, 0, 0, 0, 0, 0]
+space = [0, 0, 0, 0, 0, 0]
+minimum = [16, 14, 12, 11, 10, 9]
+maximum = [26, 24, 22, 21, 20, 19]
+warp = 5
+
+[[drives]]
+tech = "hyper_drive"
+price = [0, 0, 0, 0, 0, 0]
+space = [0, 0, 0, 0, 0, 0]
+minimum = [18, 16, 14, 13, 12, 11]
+maximum = [28, 26, 24, 23, 22, 21]
+warp = 6
+
+[[drives]]
+tech = "interphased_drive"
+price = [0, 0, 0, 0, 0, 0]
+space = [0, 0, 0, 0, 0, 0]
+minimum = [20, 18, 16, 15, 14, 13]
+maximum = [30, 28, 26, 25, 24, 23]
+warp = 7
+
+[[shields]]
+tech = "none"
+price = [0, 0, 0, 0, 0, 0]
+space = [0, 0, 0, 0, 0, 0]
+value = 0
+
+[[computers]]
+tech = "none"
+price = [0, 0, 0, 0, 0, 0]
+space = [0, 0, 0, 0, 0, 0]
+value = 0
+
+[[shields]]
+tech = "class_i_shield"
+price = [3, 5, 10, 25, 50, 100]
+space = [5, 10, 20, 50, 100, 200]
+value = 1
+
+[[computers]]
+tech = "electronic_computer"
+price = [5, 15, 50, 125, 300, 800]
+space = [0, 0, 0, 0, 0, 0]
+value = 25
+
+[[shields]]
+tech = "class_iii_shield"
+price = [3, 5, 10, 25, 50, 100]
+space = [5, 10, 20, 50, 100, 200]
+value = 3
+
+[[computers]]
+tech = "optronic_computer"
+price = [5, 15, 50, 125, 300, 800]
+space = [0, 0, 0, 0, 0, 0]
+value = 50
+
+[[shields]]
+tech = "class_v_shield"
+price = [3, 5, 10, 25, 50, 100]
+space = [5, 10, 20, 50, 100, 200]
+value = 5
+
+[[computers]]
+tech = "positronic_computer"
+price = [5, 15, 50, 125, 300, 800]
+space = [0, 0, 0, 0, 0, 0]
+value = 75
+
+[[shields]]
+tech = "class_vii_shield"
+price = [3, 5, 10, 25, 50, 100]
+space = [5, 10, 20, 50, 100, 200]
+value = 7
+
+[[computers]]
+tech = "cybertronic_computer"
+price = [5, 15, 50, 125, 300, 800]
+space = [0, 0, 0, 0, 0, 0]
+value = 100
+
+[[shields]]
+tech = "class_x_shield"
+price = [3, 5, 10, 25, 50, 100]
+space = [5, 10, 20, 50, 100, 200]
+value = 10
+
+[[computers]]
+tech = "moleculartronic_computer"
+price = [5, 15, 50, 125, 300, 800]
+space = [0, 0, 0, 0, 0, 0]
+value = 125
+
+[[armor]]
+tech = "none"
+price_percent = 0
+protection = -100
+
+[[armor]]
+tech = "titanium_armor"
+price_percent = 0
+protection = 0
+
+[[armor]]
+tech = "tritanium_armor"
+price_percent = 0
+protection = 100
+
+[[armor]]
+tech = "zortrium_armor"
+price_percent = 0
+protection = 300
+
+[[armor]]
+tech = "neutronium_armor"
+price_percent = 0
+protection = 500
+
+[[armor]]
+tech = "adamantium_armor"
+price_percent = 0
+protection = 700
+
+[[armor]]
+tech = "xentronium_armor"
+price_percent = 0
+protection = 900
+
+[[fuel]]
+tech = "standard_fuel_cells"
+range = 4
+
+[[fuel]]
+tech = "deuterium_fuel_cells"
+range = 6
+
+[[fuel]]
+tech = "iridium_fuel_cells"
+range = 9
+
+[[fuel]]
+tech = "urridium_fuel_cells"
+range = 12
+
+[[fuel]]
+tech = "thorium_fuel_cells"
+range = 255
+
+[[templates]]
+id = "scout"
+hull = "frigate"
+weapon = "laser_cannon"
+count = 1
+specials = ["extended_fuel_tanks"]
+
+[[templates]]
+id = "frigate"
+hull = "frigate"
+weapon = "laser_cannon"
+count = 2
+specials = []
+
+[[templates]]
+id = "destroyer"
+hull = "destroyer"
+weapon = "nuclear_missile"
+count = 3
+specials = []
+
+[[templates]]
+id = "cruiser"
+hull = "cruiser"
+weapon = "laser_cannon"
+count = 5
+specials = []
+
+[[templates]]
+id = "battleship"
+hull = "battleship"
+weapon = "laser_cannon"
+count = 10
+specials = []

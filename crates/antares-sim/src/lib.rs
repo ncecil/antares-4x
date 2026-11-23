@@ -10,8 +10,11 @@ macro_rules! table_accessors {
 mod budget;
 mod commands;
 mod content;
+mod design;
 mod economy;
+pub use design::*;
 mod evolution;
+mod expedition;
 mod freight;
 pub use evolution::*;
 mod production;
