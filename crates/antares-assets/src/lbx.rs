@@ -190,14 +190,23 @@ pub fn decode_sprite(entry: &[u8], base: &Palette) -> Result<RgbaImage> {
     decode_keyframe(entry, base, 0)
 }
 pub(crate) fn decode_keyframe(entry: &[u8], base: &Palette, index: usize) -> Result<RgbaImage> {
+    let frame = sprite_frame(entry, base, index)?;
+    let mut image = RgbaImage {
+        width: frame.width as u32,
+        height: frame.height as u32,
+        pixels: vec![0; frame.width * frame.height * 4],
+    };
+    draw_frame(frame, &mut image.pixels)?;
+    Ok(image)
+}
+fn draw_frame(frame: SpriteFrame<'_>, pixels: &mut [u8]) -> Result<()> {
     let SpriteFrame {
         width,
         height,
         flags,
         palette,
         mut frame,
-    } = sprite_frame(entry, base, index)?;
-    let mut pixels = vec![0; width * height * 4];
+    } = frame;
     if flags & 0x0100 != 0 {
         for (&index, pixel) in take(&mut frame, width * height)?
             .iter()
@@ -239,9 +248,33 @@ pub(crate) fn decode_keyframe(entry: &[u8], base: &Palette, index: usize) -> Res
             }
         }
     }
-    Ok(RgbaImage {
-        width: width as u32,
-        height: height as u32,
-        pixels,
-    })
+    Ok(())
+}
+
+// The audience introduction paints deltas over its previous frame. The
+// completed room already contains the ambassador in the neutral pose.
+pub(crate) fn animation_still(entry: &[u8], palette: &Palette) -> Result<RgbaImage> {
+    let mut still = decode_sprite(entry, palette)?;
+    for i in 1..usize::from(entry[6]) {
+        draw_frame(sprite_frame(entry, palette, i)?, &mut still.pixels)?;
+    }
+    Ok(still)
+}
+
+/// Read the first English variant. Bytes 0x80..0x83 stand for the rulers
+/// and race names and are expanded by the client for the current audience.
+pub(crate) fn audience_greeting(mut data: &[u8]) -> Result<String> {
+    if word(&mut data)? != 1 || word(&mut data)? != 5202 {
+        return Err(DecodeError("diplomatic statement table"));
+    }
+    let row = take(&mut data, 5202)?;
+    if !(1..=26).contains(&row[1]) {
+        return Err(DecodeError("diplomatic statement variants"));
+    }
+    let bytes = &row[2..202];
+    let end = bytes
+        .iter()
+        .position(|&v| v == 0)
+        .ok_or(DecodeError("unterminated greeting"))?;
+    Ok(bytes[..end].iter().map(|&v| char::from(v)).collect())
 }

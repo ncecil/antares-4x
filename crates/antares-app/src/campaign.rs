@@ -33,6 +33,7 @@ pub struct Campaign {
     evolution: Option<Vec<TraitChoice>>,
     resident: Option<ResidentId>,
     summary: Option<usize>,
+    diplomacy: Option<super::diplomacy::Races>,
     info: super::info::Info,
     defense: Option<StarId>,
     feed: VecDeque<Report>,
@@ -58,6 +59,7 @@ impl Campaign {
             game,
             map,
             colonies: Colonies::default(),
+            diplomacy: None,
             accounts: None,
             from_list: false,
             queue_from_list: false,
@@ -81,9 +83,14 @@ impl Campaign {
             self.research = true;
             return;
         }
+        if let Destination::Government(id) = target {
+            self.diplomacy = Some(super::diplomacy::Races::at(id));
+            return;
+        }
         self.screen = Screen::Galaxy;
         self.map.fleet = None;
         match target {
+            Destination::Government(_) => unreachable!(),
             Destination::Research => self.research = true,
             Destination::Ship(id, star) => {
                 let at = if let Some(f) = self.game.fleet_of(id) {
@@ -159,6 +166,36 @@ impl Campaign {
                 });
             });
             return menu;
+        }
+        if let Some(view) = &mut self.diplomacy {
+            let result = view.show(ctx, &self.game, c, a);
+            return match result {
+                Some(super::diplomacy::Action::Close) => {
+                    self.diplomacy = None;
+                    None
+                }
+                Some(super::diplomacy::Action::Save) => Some(MenuAction::Save),
+                Some(super::diplomacy::Action::Order(cmd)) => {
+                    match self.game.apply_command(c, self.game.player_empire(), cmd) {
+                        Ok(events) => {
+                            for event in &events {
+                                if let Some(report) = Report::from_event(
+                                    &self.game,
+                                    c,
+                                    self.game.player_empire(),
+                                    event,
+                                ) {
+                                    view.reply = report.message.clone();
+                                    self.feed.push_back(report);
+                                }
+                            }
+                            None
+                        }
+                        Err(e) => Some(MenuAction::Notice(e.to_string())),
+                    }
+                }
+                None => None,
+            };
         }
         self.battlefield = Default::default();
         let mut command = None;
@@ -303,15 +340,17 @@ impl Campaign {
                             "Load",
                             "New game",
                             "Fleets",
+                            "Races",
                         ]
                         .iter()
                         .enumerate()
                         {
-                            let width = 622. / 11.;
+                            let width = 622. / 12.;
                             let area = p.area(9. + i as f32 * width, 1., width - 1., 43.);
                             let clicked = a.deck_button(ui, p, area, label).clicked();
                             if clicked && active {
                                 match i {
+                                    11 => self.diplomacy = Some(Default::default()),
                                     10 => self.ops = Some(Default::default()),
                                     0 => {
                                         visit = self

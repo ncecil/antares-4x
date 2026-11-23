@@ -164,6 +164,9 @@ pub enum PanelArt {
 
 pub struct AssetAtlas {
     data_dir: PathBuf,
+    pub ambassadors: Vec<RgbaImage>,
+    pub greetings: Vec<String>,
+    pub treaty_labels: Vec<String>,
     pub hull_images: Vec<RgbaImage>,
     pub combat_hulls: Vec<Vec<RgbaImage>>,
     pub research_headers: Vec<RgbaImage>,
@@ -272,7 +275,29 @@ impl AssetAtlas {
                 );
             }
         }
+        let court = install.archive("DIPLOMAT.LBX")?;
+        let ambassadors = (0..13)
+            .map(|race| {
+                let colors = court.decode(race, |e| lbx::sprite_palette(e, &base))?;
+                court.decode(13 + 2 * race, |e| lbx::animation_still(e, &colors))
+            })
+            .collect::<Result<_, _>>()?;
+        let statements = install.archive("DIPLOMSE.LBX")?;
+        let labels = install.archive("JIMTEXT.LBX")?;
+        let treaty_labels = [246, 252, 258, 264, 270, 306, 312]
+            .into_iter()
+            .map(|entry| {
+                labels
+                    .decode(entry, lbx::read_names)
+                    .map(|mut names| names.remove(0))
+            })
+            .collect::<Result<_, _>>()?;
         Ok(Self {
+            ambassadors,
+            greetings: (126..=129)
+                .map(|i| statements.decode(i, lbx::audience_greeting))
+                .collect::<Result<_, _>>()?,
+            treaty_labels,
             combat_hulls,
             hull_images: ships.sprites(
                 &ship_palette,

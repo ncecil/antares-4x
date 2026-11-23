@@ -13,3 +13,7 @@ ai_production = [-10, 0, 10, 20, 40]
 ai_income = [0, 0, 1, 2, 3]
 # Colony balance compares total RP * 18 with industrial output * 10.
 balance_weights = [18, 10]
+
+# Personality tables used by political audiences and treaty ceasefires.
+peace_duration = [5,10,20,5,50,40,5]
+relation_modifiers = [-50,-20,-20,0,20,30,-70,0]

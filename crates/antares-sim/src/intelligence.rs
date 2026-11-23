@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, VecDeque};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Destination {
+    Government(EmpireId),
     Approach(FleetId, StarId),
     Ship(ShipId, StarId),
     System(StarId),
@@ -25,6 +26,11 @@ impl Report {
         event: &TurnEvent,
     ) -> Option<Self> {
         let (message, target) = match event {
+            TurnEvent::Diplomatic {
+                observer,
+                other,
+                message,
+            } if *observer == player => (message.clone(), Destination::Government(*other)),
             TurnEvent::Occupation {
                 colony,
                 star,
@@ -464,6 +470,7 @@ impl GameState {
     }
     pub fn actionable(&self, c: &ContentRegistry, owner: EmpireId, target: Destination) -> bool {
         match target {
+            Destination::Government(id) => self.relationship(owner, id).is_some(),
             Destination::Research => true,
             Destination::Colony(id) => self.colonies.get(&id).is_some_and(|v| v.owner == owner),
             Destination::Ship(id, _) => self.ships.get(&id).is_some_and(|s| s.owner == owner),

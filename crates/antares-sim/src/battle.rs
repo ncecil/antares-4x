@@ -50,7 +50,7 @@ pub enum Encounter {
 pub(crate) struct Encounters {
     #[serde(default)]
     initiative: bool,
-    wars: BTreeSet<(EmpireId, EmpireId)>,
+    pub(crate) wars: BTreeSet<(EmpireId, EmpireId)>,
     blockades: BTreeSet<ColonyId>,
     queue: Vec<BattleTarget>,
     pending: Option<Encounter>,
@@ -77,7 +77,12 @@ impl GameState {
             return vec![];
         }
         let mut targets = Vec::new();
-        for defender in self.empires.keys().copied().filter(|e| *e != f.owner) {
+        for defender in self
+            .empires
+            .keys()
+            .copied()
+            .filter(|e| *e != f.owner && !self.protected(f.owner, *e))
+        {
             let target = BattleTarget {
                 fleet,
                 attacker: f.owner,
@@ -142,9 +147,7 @@ impl GameState {
             .flat_map(|id| self.battle_targets(*id))
             .filter(|t| {
                 let hostile = self.at_war(t.attacker, t.defender);
-                let human = self.player_empire == t.attacker || self.player_empire == t.defender;
-                hostile
-                    || (arrivals.contains(&t.fleet) && (t.attacker == self.player_empire || !human))
+                hostile || (arrivals.contains(&t.fleet) && t.attacker == self.player_empire)
             })
             .collect();
         let incoming: Vec<_> = self
@@ -417,11 +420,20 @@ impl GameState {
         self.declare_war(t.attacker, t.defender);
     }
     pub(crate) fn declare_war(&mut self, attacker: EmpireId, defender: EmpireId) {
+        if self.at_war(attacker, defender) {
+            return;
+        }
         self.encounters
             .wars
             .insert((attacker.min(defender), attacker.max(defender)));
         for (a, b) in [(attacker, defender), (defender, attacker)] {
             self.empires.get_mut(&a).unwrap().visible_empires.insert(b);
+            let turn = self.turn;
+            let r = self.foreign_office(a, b);
+            r.war_since = Some(turn);
+            r.willingness = -200;
+            r.ceasefire = 0;
+            r.pact = Pact::None;
         }
     }
     pub(crate) fn refresh_blockades(&mut self) {

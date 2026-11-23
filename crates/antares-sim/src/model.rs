@@ -421,6 +421,8 @@ pub struct Empire {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameState {
     #[serde(default)]
+    pub(crate) diplomacy: crate::Diplomacy,
+    #[serde(default)]
     pub(crate) difficulty: Difficulty,
     #[serde(default)]
     pub(crate) invasions: BTreeMap<EmpireId, crate::Invasion>,

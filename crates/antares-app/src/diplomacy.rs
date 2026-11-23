@@ -1,0 +1,249 @@
+use super::art::{ACCENT, AMBER, Art};
+use antares_sim::*;
+use eframe::egui::*;
+pub enum Action {
+    Close,
+    Save,
+    Order(PlayerCommand),
+}
+#[derive(Default)]
+pub struct Races {
+    selected: Option<EmpireId>,
+    audience: bool,
+    report: bool,
+    confirm: Option<Terms>,
+    pub reply: String,
+}
+impl Races {
+    pub fn at(id: EmpireId) -> Self {
+        Self {
+            selected: Some(id),
+            ..Default::default()
+        }
+    }
+    pub fn show(
+        &mut self,
+        ctx: &Context,
+        g: &GameState,
+        c: &ContentRegistry,
+        art: &Art,
+    ) -> Option<Action> {
+        let owner = g.player_empire();
+        let contacts: Vec<_> = g
+            .empires()
+            .values()
+            .filter(|e| g.relationship(owner, e.id).is_some() && !e.eliminated)
+            .collect();
+        if self.selected.is_none() {
+            self.selected = g
+                .incoming_offers(owner)
+                .next()
+                .map(|o| o.from)
+                .or_else(|| contacts.first().map(|e| e.id));
+        }
+        let mut action = None;
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+            && self.confirm.take().is_none()
+        {
+            if self.audience || self.report {
+                self.audience = false;
+                self.report = false;
+                self.reply.clear()
+            } else {
+                return Some(Action::Close);
+            }
+        }
+        TopBottomPanel::top("diplomatic navigation").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                if ui.button("Return").clicked() {
+                    action = Some(Action::Close)
+                }
+                ui.heading("Races");
+                ui.separator();
+                ui.label(format!("Stardate {:.1}", g.stardate()));
+                if ui.button("Save").clicked() {
+                    action = Some(Action::Save);
+                }
+            });
+        });
+        SidePanel::left("known governments")
+            .resizable(false)
+            .exact_width((ctx.screen_rect().width() * 0.21).clamp(145., 250.))
+            .show(ctx, |ui| {
+                ui.heading("Governments");
+                ScrollArea::vertical().show(ui, |ui| {
+                    for e in &contacts {
+                        let pending = g.incoming_offers(owner).any(|o| o.from == e.id);
+                        let label = if pending {
+                            format!("{} · Emissary", e.name)
+                        } else {
+                            e.name.clone()
+                        };
+                        if ui
+                            .selectable_label(self.selected == Some(e.id), label)
+                            .clicked()
+                        {
+                            *self = Self::at(e.id);
+                        }
+                    }
+                });
+            });
+        CentralPanel::default().show(ctx, |ui| {
+            ScrollArea::vertical().show(ui, |ui| {
+                let Some(other) = self
+                    .selected
+                    .and_then(|id| contacts.iter().find(|e| e.id == id))
+                    .copied()
+                else {
+                    ui.label("Explore or expand into communication range to meet another ruler.");
+                    return;
+                };
+                let b = other.id;
+                let r = g.relationship(owner, b).unwrap();
+                ui.heading(&other.name);
+                ui.colored_label(
+                    ACCENT,
+                    if g.at_war(owner, b) {
+                        "At war"
+                    } else {
+                        match r.pact {
+                            Pact::None => "No political pact",
+                            Pact::NonAggression => "Non-aggression pact",
+                            Pact::Alliance => "Alliance · shared fuel range",
+                        }
+                    },
+                );
+                ui.separator();
+                let width = (ui.available_width() * 0.4).min(390.);
+                ui.horizontal_top(|ui| {
+                    if let Some(tex) = c.races()[&other.race_id]
+                        .original_index
+                        .and_then(|i| art.ambassadors.get(i))
+                    {
+                        ui.image((tex.id(), tex.size_vec2() * (width / tex.size_vec2().x)));
+                    }
+                    ui.vertical(|ui| {
+                        if !self.reply.is_empty() {
+                            ui.colored_label(AMBER, &self.reply);
+                            ui.separator();
+                        }
+                        let offer = g.incoming_offers(owner).find(|o| o.from == b);
+                        if let Some(o) = offer {
+                            ui.heading("Incoming emissary");
+                            ui.label(format!(
+                                "{} offers your empire a {}.",
+                                other.name,
+                                o.terms.label()
+                            ));
+                            ui.horizontal_wrapped(|ui| {
+                                for (label, accept) in [("Accept", true), ("Refuse", false)] {
+                                    if ui.button(label).clicked() {
+                                        action = Some(Action::Order(PlayerCommand::Answer {
+                                            offer: o.id,
+                                            accept,
+                                        }));
+                                    }
+                                }
+                            });
+                            ui.separator();
+                        }
+                        let actions = g.political_actions(c, owner, b);
+                        if let Some(terms) = self.confirm {
+                            ui.label(format!("{} with {}?", terms.label(), other.name));
+                            if ui.button("Confirm").clicked() {
+                                action = Some(Action::Order(PlayerCommand::Negotiate {
+                                    other: b,
+                                    terms,
+                                }));
+                                self.confirm = None;
+                            }
+                            if ui.button("Cancel").clicked() {
+                                self.confirm = None;
+                            }
+                        } else if self.report {
+                            ui.heading("Diplomatic report");
+                            ui.label(format!(
+                                "Last reported relationship · {}",
+                                r.reported.label()
+                            ));
+                            ui.label(format!("Ceasefire remaining · {} turns", r.ceasefire));
+                            for notice in g.empires()[&owner]
+                                .intel
+                                .reports
+                                .iter()
+                                .rev()
+                                .filter(|n| n.target == Destination::Government(b))
+                                .take(12)
+                            {
+                                ui.label(&notice.message);
+                            }
+                            if ui.button("Return to Races").clicked() {
+                                self.report = false;
+                            }
+                        } else if self.audience {
+                            ui.heading("Audience");
+                            let line = &art.greetings[2 + usize::from(r.disposition < -12)];
+                            ui.label(
+                                line.replace(['\u{80}', '\u{81}'], &g.empires()[&owner].name)
+                                    .replace(['\u{82}', '\u{83}'], &other.name),
+                            );
+                            for terms in actions
+                                .iter()
+                                .copied()
+                                .filter(|x| !matches!(x, Terms::Recall | Terms::SendAmbassador))
+                            {
+                                let label = match terms {
+                                    Terms::Peace => &art.treaty_labels[2],
+                                    Terms::NonAggression => &art.treaty_labels[3],
+                                    Terms::Alliance => &art.treaty_labels[4],
+                                    Terms::BreakPact => {
+                                        &art.treaty_labels
+                                            [if r.pact == Pact::Alliance { 6 } else { 5 }]
+                                    }
+                                    _ => terms.label(),
+                                };
+                                if ui.button(label).clicked() {
+                                    if matches!(terms, Terms::War | Terms::BreakPact) {
+                                        self.confirm = Some(terms)
+                                    } else {
+                                        action = Some(Action::Order(PlayerCommand::Negotiate {
+                                            other: b,
+                                            terms,
+                                        }));
+                                    }
+                                }
+                            }
+                            if ui.button("Goodbye").clicked() {
+                                self.audience = false;
+                                self.reply.clear();
+                            }
+                        } else {
+                            if ui.button("Report").clicked() {
+                                self.report = true;
+                            }
+                            let admission = g.audience(owner, b);
+                            if ui
+                                .add_enabled(admission.is_ok(), Button::new("Audience"))
+                                .clicked()
+                            {
+                                self.audience = true;
+                                self.reply.clear();
+                            }
+                            if let Err(e) = admission {
+                                ui.label(e.to_string());
+                            }
+                            for terms in actions.iter().copied().filter(|x| {
+                                matches!(x, Terms::Recall | Terms::SendAmbassador | Terms::War)
+                            }) {
+                                if ui.button(terms.label()).clicked() {
+                                    self.confirm = Some(terms);
+                                }
+                            }
+                        }
+                    });
+                });
+            });
+        });
+        action
+    }
+}

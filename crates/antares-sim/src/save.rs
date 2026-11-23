@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, path::Path};
 use thiserror::Error;
 
-pub const SAVE_VERSION: u32 = 9;
+pub const SAVE_VERSION: u32 = 10;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveFile {
@@ -142,6 +142,10 @@ impl GameState {
                 "Unknown invasion participants or objective".into(),
             ));
         }
+        if header.save_version < 10 {
+            save.state.register_contacts(true, &mut vec![]);
+        }
+        save.state.validate_diplomacy()?;
         Ok(save.state)
     }
 

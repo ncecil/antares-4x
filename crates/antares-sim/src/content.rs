@@ -233,6 +233,8 @@ pub struct Project {
 }
 #[derive(Debug, Deserialize)]
 pub struct CivilizationRules {
+    pub peace_duration: [u16; 7],
+    pub relation_modifiers: [i16; 8],
     pub ai_production: [i8; 5],
     pub ai_income: [u8; 5],
     pub balance_weights: [u32; 2],

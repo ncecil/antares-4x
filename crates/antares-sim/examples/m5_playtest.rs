@@ -136,32 +136,13 @@ fn strategic_turn(g: &mut GameState, c: &ContentRegistry) -> Result<Vec<TurnEven
     Ok(events)
 }
 fn incursion(c: &ContentRegistry, out: &Path) -> Result<()> {
-    let mut g = advanced(c, 10, "small", 3)?;
+    // M6 replaces the M5 provisional war decision. Resume the original v9
+    // checkpoint to test its two live branches across the migration.
+    let g = GameState::load_from_json(include_str!("../tests/fixtures/m5-incursion.json"))?;
     let target = PlanetId(44);
     let star = g.planets()[&target].star_id;
     let human = g.player_empire();
     let rival = EmpireId(2);
-    while g.turn() < 84 {
-        let events = strategic_turn(&mut g, c)?;
-        for e in events {
-            if let TurnEvent::ShipBuilt {
-                ship_id,
-                hull_id,
-                colony_id,
-                ..
-            } = e
-                && g.ships().get(&ship_id).is_some_and(|s| s.owner == rival)
-            {
-                println!(
-                    "T{} Bulrathi commissioned {} #{} at {:?}",
-                    g.turn(),
-                    hull_id,
-                    ship_id.0,
-                    colony_id
-                );
-            }
-        }
-    }
     let fleet = g.invasions()[&rival]
         .fleet
         .ok_or("No incursion in flight")?;

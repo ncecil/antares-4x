@@ -63,7 +63,8 @@ impl GameState {
         {
             return Err(CommandError::Order("No observed colony at this orbit"));
         }
-        if defender == owner
+        if self.protected(owner, defender)
+            || defender == owner
             || self.empires[&defender].eliminated
             || !self.empires[&owner].visible_empires.contains(&defender)
             || !self.colonies.values().any(|col| {
@@ -105,7 +106,8 @@ impl GameState {
             .get(&owner)
             .cloned()
             .ok_or(CommandError::Order("No invasion staged"))?;
-        if mission.fleet.is_some()
+        if self.protected(owner, mission.defender)
+            || mission.fleet.is_some()
             || self.target_owner(mission.target) != Some(mission.defender)
             || !self.supply_stars(owner).contains(&mission.rally)
         {
@@ -167,7 +169,7 @@ impl GameState {
             .iter()
             .filter(|(owner, m)| {
                 self.empires[owner].eliminated
-                    || self.empires[&m.defender].eliminated
+                    || self.protected(**owner,m.defender) || self.empires[&m.defender].eliminated
                     || self.target_owner(m.target) != Some(m.defender)
                     || !self.supply_stars(**owner).contains(&m.rally)
                     || m.fleet.is_some_and(|id| {
@@ -200,9 +202,9 @@ impl GameState {
         owner: EmpireId,
     ) -> Result<(), CommandError> {
         let e = &self.empires[&owner];
-        let Some(pref) = e.government_plan else {
+        if e.government_plan.is_none() {
             return Ok(());
-        };
+        }
         if !e.known_techs.contains("transport") {
             return Ok(());
         }
@@ -215,7 +217,7 @@ impl GameState {
                     && !v.outpost
                     && e.visible_empires.contains(&v.owner)
                     && !self.empires[&v.owner].eliminated
-                    && (self.at_war(owner, v.owner) || !matches!(pref.personality, 4 | 5))
+                    && self.at_war(owner, v.owner)
                     && self.in_range(owner, v.star_id, range)
             }) {
                 let Some(yard) = self

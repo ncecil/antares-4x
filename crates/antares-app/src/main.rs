@@ -8,6 +8,7 @@ mod colonies;
 mod colony;
 mod construction;
 mod designer;
+mod diplomacy;
 mod encounter;
 mod fleet_ops;
 mod info;

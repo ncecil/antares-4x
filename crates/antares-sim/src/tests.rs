@@ -3510,6 +3510,8 @@ fn another_attacker_can_engage_after_a_decline_and_an_ai_fight_stays_private() {
         .filter(|f| f.owner != g.player_empire)
         .map(|f| f.id)
         .collect();
+    // M6 requires a political war before either AI may initiate combat.
+    g.declare_war(EmpireId(1), EmpireId(2));
     for id in hostile_fleets {
         let f = g.fleets.get_mut(&id).unwrap();
         let FleetLocation::Orbiting(origin) = f.location else {

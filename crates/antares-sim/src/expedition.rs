@@ -5,12 +5,12 @@ impl GameState {
     pub fn supply_stars(&self, owner: EmpireId) -> BTreeSet<StarId> {
         self.colonies
             .values()
-            .filter(|c| c.owner == owner)
+            .filter(|c| c.owner == owner || self.allied(owner, c.owner))
             .map(|c| c.star_id)
             .chain(
                 self.outposts
                     .iter()
-                    .filter(|(_, e)| **e == owner)
+                    .filter(|(_, e)| **e == owner || self.allied(owner, **e))
                     .map(|(p, _)| self.planets[p].star_id),
             )
             .collect()

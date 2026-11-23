@@ -10,6 +10,9 @@ pub const MUTED: Color32 = Color32::from_rgb(150, 170, 193);
 pub const UV: Rect = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
 
 pub struct Art {
+    pub ambassadors: Vec<TextureHandle>,
+    pub greetings: Vec<String>,
+    pub treaty_labels: Vec<String>,
     pub hull_images: Vec<TextureHandle>,
     pub combat_hulls: Vec<Vec<TextureHandle>>,
     pub research_headers: Vec<TextureHandle>,
@@ -58,6 +61,14 @@ impl Art {
             ctx.load_texture(name, image, TextureOptions::NEAREST)
         };
         Self {
+            ambassadors: a
+                .ambassadors
+                .iter()
+                .enumerate()
+                .map(|(i, im)| upload(format!("Ambassador {i}"), im))
+                .collect(),
+            greetings: a.greetings.clone(),
+            treaty_labels: a.treaty_labels.clone(),
             combat_hulls: a
                 .combat_hulls
                 .iter()

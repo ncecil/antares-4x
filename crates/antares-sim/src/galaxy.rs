@@ -225,6 +225,7 @@ impl GameState {
             difficulty,
             encounters: Default::default(),
             missions: BTreeMap::new(),
+            diplomacy: Default::default(),
             invasions: BTreeMap::new(),
             outposts: BTreeMap::new(),
             turn: 1,
@@ -431,6 +432,9 @@ impl GameState {
         state.record_surveys(content);
         state.initialize_governments(content)?;
         state.refresh_contacts(content);
+        let mut greetings = vec![];
+        state.register_contacts(false, &mut greetings);
+        state.archive_reports(content, &greetings);
         Ok(state)
     }
 

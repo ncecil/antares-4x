@@ -199,3 +199,26 @@ fn separate_hull_headings_decode_their_own_keyframe() {
     );
     assert!(lbx::decode_keyframe(&entry, &palette, 2).is_err());
 }
+
+#[test]
+fn ambassador_intro_accumulates_sparse_deltas() {
+    let mut pal = [[0; 4]; 256];
+    pal[1] = [20, 50, 80, 255];
+    pal[2] = [90, 30, 40, 255];
+    let mut entry = vec![];
+    for w in [2u16, 1, 0, 2, 0, 0x400] {
+        entry.extend(w.to_le_bytes());
+    }
+    for offset in [24u32, 38, 52] {
+        entry.extend(offset.to_le_bytes());
+    }
+    for (skip, color) in [(0, 1), (1, 2)] {
+        entry.extend([1, 0, 0, 0, 1, 0, skip, 0, color, 0, 0, 0, 232, 3]);
+    }
+    assert_eq!(
+        lbx::animation_still(&entry, &pal).unwrap().pixels,
+        pal[1..3].concat()
+    );
+    entry.pop();
+    assert!(lbx::animation_still(&entry, &pal).is_err());
+}

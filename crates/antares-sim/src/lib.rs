@@ -7,6 +7,8 @@ macro_rules! table_accessors {
     };
 }
 
+mod diplomacy;
+pub use diplomacy::*;
 mod ai;
 mod strategy;
 pub use strategy::Invasion;

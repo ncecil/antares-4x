@@ -5,6 +5,14 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerCommand {
+    Negotiate {
+        other: EmpireId,
+        terms: Terms,
+    },
+    Answer {
+        offer: u64,
+        accept: bool,
+    },
     StageInvasion {
         planet: PlanetId,
         rally: StarId,
@@ -135,6 +143,11 @@ pub enum PlayerCommand {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TurnEvent {
+    Diplomatic {
+        observer: EmpireId,
+        other: EmpireId,
+        message: String,
+    },
     Incoming {
         observer: EmpireId,
         fleet: FleetId,
@@ -398,6 +411,12 @@ impl GameState {
             | PlayerCommand::Orbit(_)
             | PlayerCommand::AcknowledgeBattle
             | PlayerCommand::InspectTargets { .. } => unreachable!(),
+            PlayerCommand::Negotiate { other, terms } => {
+                self.negotiate(content, empire, other, terms, &mut events)?
+            }
+            PlayerCommand::Answer { offer, accept } => {
+                self.answer(content, empire, offer, accept, &mut events)?
+            }
             PlayerCommand::StageInvasion { planet, rally } => {
                 self.stage_invasion(content, empire, planet, rally)?
             }
@@ -830,6 +849,8 @@ impl GameState {
                 // fleet arrivals and production completed earlier in this same turn.
                 let mut next = self.clone();
                 next.refresh_contacts(content);
+                next.register_contacts(false, &mut events);
+                next.advance_relations(content, &mut events)?;
                 next.plan_governments(content)?;
                 next.advance_fleets(content, &mut events)?;
                 next.start_encounter_phase(content, &mut events)?;
@@ -873,6 +894,10 @@ impl GameState {
         self.turn = self.turn.checked_add(1).ok_or(CommandError::LimitReached)?;
         self.retire_invasions();
         self.record_surveys(content);
+        self.refresh_contacts(content);
+        self.register_contacts(false, events);
+        self.emissaries(content, events)?;
+        self.publish_relations(events);
         self.approach_warnings(content, events);
         self.archive_reports(content, events);
         self.event_log.clone_from(events);
