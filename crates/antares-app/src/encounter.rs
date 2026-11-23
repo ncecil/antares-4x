@@ -28,7 +28,7 @@ pub fn show(
                         }
                     }
                     let t = targets[0];
-                    ui.heading(format!("Encounter at {}", g.stars()[&t.star].name));
+                    ui.heading(format!("Encounter at {}", g.battle_system(t)));
                     let Some(fleet) = g.combat_fleet(t.fleet) else {return};
                     ui.label(format!(
                         "{} · Fleet {} · {} vessels",
@@ -36,7 +36,7 @@ pub fn show(
                         t.fleet.0,
                         fleet.ships.len()
                     ));
-                    roster(ui, g, c, a, fleet);
+                    if fleet.ships.len()>18 { ui.collapsing("Inspect attacking ships",|ui| roster(ui,g,c,a,fleet)); } else {roster(ui,g,c,a,fleet);}
                     for &target in targets {
                         ui.separator();
                         let colony = target
@@ -51,10 +51,10 @@ pub fn show(
                                 })
                             })
                             .unwrap_or_else(|| "Open space".into());
-                        ui.strong(format!("{} · {place}", g.combatant_name(target.defender)));
+                        ui.strong(format!("{} · {}", g.combatant_name(target.defender),if g.is_antares(target) {"Antaran homeworld"}else{&place}));
                         if let Some(f)=g.monsters().forces.get(&target.defender){
                             roster(ui,g,c,a,&f.fleet);
-                            ui.label("This force guards the system. Settlement requires control of its orbit.");
+                            if g.is_antares(target) {ui.label("Defeat the Antaran fleet and its fortress to win the campaign.");} else {ui.label("This force guards the system. Settlement requires control of its orbit.");}
                         }
                         if target.defender==g.player_empire() && target.planet.is_some()
                             && g.monsters().forces.get(&target.attacker).is_some_and(|f|f.kind=="space_dragon" && f.roaming) {
@@ -242,7 +242,7 @@ pub fn show(
                     });
                 }
                 Encounter::Result(r) => {
-                    ui.heading(format!("Battle of {}", g.stars()[&r.target.star].name));
+                    ui.heading(format!("Battle of {}", g.battle_system(r.target)));
                     let victor = if r.attacker_won {
                         r.target.attacker
                     } else {
@@ -256,7 +256,11 @@ pub fn show(
                     for side in [r.target.attacker, r.target.defender] {
                         ui.separator();
                         ui.strong(g.combatant_name(side));
-                        for s in r.ships.iter().filter(|s| s.owner == side) {
+                        let units:Vec<_>=r.ships.iter().filter(|s|s.owner==side).collect();
+                        let count=units.len();
+                        let lost=units.iter().filter(|s|s.fate==ShipFate::Destroyed).count();
+                        let list=|ui:&mut Ui|{
+                        for s in units {
                             let status = match s.fate {
                                 ShipFate::Holding => {
                                     format!(
@@ -280,6 +284,9 @@ pub fn show(
                             });
                             ui.label(format!("{} (#{})   {}{}", s.name, s.id.0, status, prize));
                         }
+                        };
+                        if count>18 {ui.collapsing(format!("{count} ships · {lost} destroyed · inspect results"),list);} else {list(ui);}
+
                     }
                     for b in &r.lost_buildings {
                         ui.label(format!(
@@ -313,12 +320,6 @@ pub fn show(
 }
 fn roster(ui: &mut Ui, g: &GameState, c: &ContentRegistry, a: &Art, f: &Fleet) {
     let per_row = (ui.available_width() / 190.).floor().clamp(1., 3.) as usize;
-    let monster = g
-        .monsters()
-        .forces
-        .get(&f.owner)
-        .and_then(|force| a.monster_hulls.get(&force.picture))
-        .and_then(|frames| frames.first());
     Grid::new(("encounter fleet", f.id.0))
         .spacing(vec2(5., 3.))
         .show(ui, |ui| {
@@ -327,7 +328,11 @@ fn roster(ui: &mut Ui, g: &GameState, c: &ContentRegistry, a: &Art, f: &Fleet) {
                     let Some(ship) = g.combat_ship(*id) else {
                         continue;
                     };
-                    let texture = monster.unwrap_or_else(|| a.ship(&c.hulls()[&ship.hull_id]));
+                    let texture = g
+                        .encounter_picture(ship)
+                        .and_then(|p| a.monster_hulls.get(&p))
+                        .and_then(|frames| frames.first())
+                        .unwrap_or_else(|| a.ship(&c.hulls()[&ship.hull_id]));
                     ui.image((texture.id(), vec2(30., 24.)));
                     ui.label(format!("{} #{}", ship.name, id.0));
                 }

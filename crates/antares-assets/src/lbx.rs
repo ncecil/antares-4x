@@ -253,6 +253,26 @@ fn draw_frame(frame: SpriteFrame<'_>, pixels: &mut [u8]) -> Result<()> {
 
 // The audience introduction paints deltas over its previous frame. The
 // completed room already contains the ambassador in the neutral pose.
+/// Expand a delta animation through its ordered frames.
+pub(crate) fn animation_frames(entry: &[u8], palette: &Palette) -> Result<Vec<RgbaImage>> {
+    let mut current = decode_sprite(entry, palette)?;
+    let count = usize::from(entry[6]);
+    if current
+        .pixels
+        .len()
+        .checked_mul(count)
+        .is_none_or(|bytes| bytes > 96 * 1024 * 1024)
+    {
+        return Err(DecodeError("animation exceeds decoded size limit"));
+    }
+    let mut frames = Vec::with_capacity(count);
+    frames.push(current.clone());
+    for i in 1..count {
+        draw_frame(sprite_frame(entry, palette, i)?, &mut current.pixels)?;
+        frames.push(current.clone());
+    }
+    Ok(frames)
+}
 pub(crate) fn animation_still(entry: &[u8], palette: &Palette) -> Result<RgbaImage> {
     let mut still = decode_sprite(entry, palette)?;
     for i in 1..usize::from(entry[6]) {

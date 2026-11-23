@@ -8,6 +8,7 @@ pub struct StarMap {
     pub fleet: Option<FleetId>,
     pub ship: Option<ShipId>,
     pub course_fleet: Option<FleetId>,
+    fleet_list: Option<StarId>,
     clouds: Vec<(Vec2, usize)>,
     initial_view: bool,
     center: Vec2,
@@ -28,6 +29,7 @@ impl StarMap {
             fleet: None,
             ship: None,
             course_fleet: None,
+            fleet_list: None,
             initial_view: true,
             center,
             clouds,
@@ -263,8 +265,15 @@ impl StarMap {
             }
         }
         let mut hit_fleet = None;
+        let mut stacks: BTreeMap<StarId, Vec<FleetId>> = BTreeMap::new();
+        let mut hit_stack = None;
         let mut slots = BTreeMap::<StarId, u32>::new();
-        for force in g.monsters().forces.values().filter(|f| !f.ships.is_empty()) {
+        for force in g
+            .monsters()
+            .forces
+            .values()
+            .filter(|f| !f.ships.is_empty() && f.kind != "antares_defense")
+        {
             if g.detected_ships(c, human.id, &force.fleet).is_empty() {
                 continue;
             }
@@ -302,6 +311,10 @@ impl StarMap {
             match f.location {
                 FleetLocation::Orbiting(id) => {
                     let slot = slots.entry(id).or_default();
+                    if *slot >= 2 {
+                        stacks.entry(id).or_default().push(f.id);
+                        continue;
+                    }
                     at += vec2(24. + *slot as f32 * 26., -16.) * self.zoom.sqrt().clamp(0.9, 1.7);
                     *slot += 1;
                 }
@@ -353,8 +366,61 @@ impl StarMap {
                 hit_fleet = Some(f.id);
             }
         }
+        for (&star, ids) in &stacks {
+            let point = project(g.stars()[&star].position)
+                + vec2(79., -16.) * self.zoom.sqrt().clamp(0.9, 1.7);
+            let badge = Rect::from_center_size(point, vec2(35., 20.));
+            p.rect_filled(badge, 4., Color32::from_rgb(26, 41, 57));
+            p.text(
+                point,
+                Align2::CENTER_CENTER,
+                format!("+{}", ids.len()),
+                FontId::proportional(12.),
+                Color32::WHITE,
+            );
+            if cursor.is_some_and(|pt| badge.contains(pt)) {
+                hit_stack = Some(star);
+            }
+        }
+        if let Some(star) = self.fleet_list {
+            let mut open = true;
+            Window::new(format!("Fleets at {}", g.stars()[&star].name))
+                .open(&mut open)
+                .show(ui.ctx(), |ui| {
+                    ScrollArea::vertical().max_height(320.).show(ui, |ui| {
+                        for f in g
+                            .fleets()
+                            .values()
+                            .filter(|f| f.location == FleetLocation::Orbiting(star))
+                        {
+                            let n = g.detected_ships(c, human.id, f).len();
+                            if n > 0
+                                && ui
+                                    .button(format!(
+                                        "{} fleet {} · {} visible ships",
+                                        g.combatant_name(f.owner),
+                                        f.id.0,
+                                        n
+                                    ))
+                                    .clicked()
+                            {
+                                self.fleet = Some(f.id);
+                                self.star = Some(star);
+                                self.ship = None;
+                                self.course_fleet = None;
+                                self.fleet_list = None;
+                            }
+                        }
+                    });
+                });
+            if !open {
+                self.fleet_list = None;
+            }
+        }
         if r.clicked() {
-            if let Some(id) = hit_fleet {
+            if let Some(star) = hit_stack {
+                self.fleet_list = Some(star);
+            } else if let Some(id) = hit_fleet {
                 self.course_fleet = None;
                 self.fleet = Some(id);
                 if let FleetLocation::Orbiting(star) = g.fleets()[&id].location {

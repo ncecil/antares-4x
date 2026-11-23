@@ -64,7 +64,7 @@ impl Battlefield {
         let banks = &mut self.bank_selection.as_mut().unwrap().1;
         TopBottomPanel::top("battle title").show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.heading(&g.stars()[&b.target.star].name);
+                ui.heading(g.battle_system(b.target));
                 ui.label(format!(
                     "Round {}   ·   {}",
                     b.round,
@@ -317,6 +317,18 @@ impl Battlefield {
                 - vec2((b.size[0] - 1) as f32, (b.size[1] - 1) as f32) * unit / 2.;
             let at = |xy: Cell| origin + vec2(xy[0] as f32, xy[1] as f32) * unit;
             a.backdrop(&p, r, self.pan * 0.1);
+            if let Some(center) = b.antares_planet {
+                let rect = Rect::from_center_size(
+                    at(center) + vec2(unit / 2., 0.),
+                    vec2(2. * unit, 3. * unit),
+                );
+                p.image(
+                    a.antares_planet.id(),
+                    rect,
+                    Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
+                    Color32::WHITE,
+                );
+            }
             for x in 0..b.size[0] {
                 let v = at([x, 0]) - Vec2::splat(unit / 2.);
                 p.line_segment(
@@ -339,7 +351,7 @@ impl Battlefield {
                     || xy[1] < 0
                     || xy[0] >= b.size[0]
                     || xy[1] >= b.size[1]
-                    || b.ships.iter().any(|s| s.live() && s.position == xy)
+                    || !b.open_cell(xy)
                 {
                     break;
                 }
@@ -367,8 +379,11 @@ impl Battlefield {
                             continue;
                         };
                         let builder = ship.builder.unwrap_or(ship.owner);
-                        if let Some(f) = g.monsters().forces.get(&builder) {
-                            &a.monster_hulls[&f.picture][folded]
+                        if let Some(frames) = g
+                            .encounter_picture(ship)
+                            .and_then(|p| a.monster_hulls.get(&p))
+                        {
+                            &frames[folded]
                         } else {
                             &a.combat_hulls[(builder.0 as usize % 8) * 9 + s.hull.min(5)][folded]
                         }

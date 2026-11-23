@@ -173,6 +173,8 @@ pub struct AssetAtlas {
     pub greetings: Vec<String>,
     pub treaty_labels: Vec<String>,
     pub hull_images: Vec<RgbaImage>,
+    pub antaran_room: Vec<RgbaImage>,
+    pub antares_planet: RgbaImage,
     pub monster_hulls: BTreeMap<usize, Vec<RgbaImage>>,
     pub combat_hulls: Vec<Vec<RgbaImage>>,
     pub research_headers: Vec<RgbaImage>,
@@ -287,9 +289,21 @@ impl AssetAtlas {
                 );
             }
         }
+        let planets = install.archive("CMBTPLNT.LBX")?;
+        let planet_palette = planets.decode(62, |e| lbx::sprite_palette(e, &combat_palette))?;
+        let antares_planet = planets.decode(60, |e| decode_sprite(e, &planet_palette))?;
+        let room = install.archive("ANTAROOM.LBX")?;
+        let room_palette = room.decode(0, |e| lbx::sprite_palette(e, &combat_palette))?;
+        let antaran_room = room.decode(1, |e| lbx::animation_frames(e, &room_palette))?;
         let monsters = install.archive("MONSTER.LBX")?;
         let mut monster_hulls = BTreeMap::new();
         for (entry, paint) in [
+            (0, 13),
+            (1, 13),
+            (2, 13),
+            (3, 13),
+            (4, 13),
+            (5, 13),
             (7, 14),
             (8, 15),
             (9, 16),
@@ -340,6 +354,8 @@ impl AssetAtlas {
                 .collect::<Result<_, _>>()?,
             treaty_labels,
             combat_hulls,
+            antaran_room,
+            antares_planet,
             monster_hulls,
             hull_images: ships.sprites(
                 &ship_palette,

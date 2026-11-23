@@ -891,6 +891,7 @@ impl GameState {
         self.ships.insert(
             r.ship,
             Ship {
+                encounter_picture: None,
                 battle_wear: Default::default(),
                 ai_mission: 0,
                 captain_attack: r.veteran.as_ref().map_or(0, |s| s.captain_attack),

@@ -16,6 +16,7 @@ pub enum Track {
     Design,
     Science,
     News,
+    Incursion,
 }
 impl Track {
     fn resource(self) -> (AudioBank, usize) {
@@ -31,6 +32,7 @@ impl Track {
             ),
             Self::Design => (AudioBank::Stream, 8),
             Self::Science => (AudioBank::StreamHd, 17),
+            Self::Incursion => (AudioBank::StreamHd, 20),
             Self::News => (AudioBank::StreamHd, 18),
         }
     }

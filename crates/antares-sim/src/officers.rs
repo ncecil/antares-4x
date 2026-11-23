@@ -442,6 +442,13 @@ impl GameState {
         post: OfficerPost,
         bit: u8,
     ) -> i32 {
+        if let Some(defense) = &self.antarans.expedition
+            && a == defense.defender
+            && post == OfficerPost::Ship(defense.fortress)
+            && let Some(o) = self.officers.people.get(&LeaderId(66))
+        {
+            return self.skill_at_rank(c, o, 2, bit);
+        }
         self.staff(a)
             .find(|o| o.service == Service::Posted { post, eta: 0 })
             .map_or(0, |o| {

@@ -26,7 +26,9 @@ pub fn fleet(
     let visible_rows = rows.min(if r.height() / unit < 390. { 1 } else { 3 });
     let grid_height = 56. * visible_rows as f32;
     let footer = 35. + grid_height;
-    let native = vec2(198., footer + 123.);
+    let own = f.owner == g.player_empire();
+    let portal_height = if own { 24. } else { 0. };
+    let native = vec2(198., footer + 123. + portal_height);
     let origin = pos2(r.left() + 16., r.bottom() - 12. - native.y * unit);
     let panel = Panel::new(Rect::from_min_size(origin, native * unit), native);
     ui.interact(
@@ -219,7 +221,30 @@ pub fn fleet(
             map.star = Some(id);
         }
     }
-    let close = area(1., footer + 91., 195., 32.);
+    if own {
+        let status = g.portal_departure(f.owner, f.id);
+        ui.add_enabled_ui(status.is_ok(), |ui| {
+            for (x, label, include) in [(4., "To Antares", false), (99., "All to Antares", true)] {
+                let b = ui
+                    .put(area(x, footer + 91., 94., 23.), Button::new(label))
+                    .on_hover_text(if include {
+                        "Launch all local warships through the portal to Antares"
+                    } else {
+                        "Launch this fleet through the portal to Antares"
+                    });
+                if b.clicked() {
+                    *cmd = Some(PlayerCommand::LaunchPortal {
+                        fleet: f.id,
+                        include_local_warships: include,
+                    });
+                }
+                if let Err(e) = &status {
+                    b.on_disabled_hover_text(format!("Antares expedition · {e}"));
+                }
+            }
+        });
+    }
+    let close = area(1., footer + 91. + portal_height, 195., 32.);
     picture(ui, &a.panels[&PanelArt::FleetClose], close);
     if plate(ui, close, "close fleet", "Close fleet").clicked() {
         map.fleet = None;

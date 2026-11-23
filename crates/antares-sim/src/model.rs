@@ -318,6 +318,8 @@ impl Colony {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ship {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encounter_picture: Option<usize>,
     #[serde(default)]
     pub battle_wear: crate::BattleWear,
     #[serde(default)]
@@ -421,6 +423,8 @@ pub struct Empire {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameState {
+    #[serde(default)]
+    pub(crate) antarans: crate::AntaranState,
     #[serde(default)]
     pub(crate) monsters: crate::MonsterForces,
     #[serde(default)]

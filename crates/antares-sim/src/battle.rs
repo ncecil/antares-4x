@@ -75,6 +75,20 @@ impl GameState {
         let FleetLocation::Orbiting(star) = f.location else {
             return vec![];
         };
+        if let Some(e) = self
+            .antarans
+            .expedition
+            .as_ref()
+            .filter(|e| e.fleet == fleet)
+        {
+            return vec![BattleTarget {
+                fleet,
+                star,
+                attacker: f.owner,
+                defender: e.defender,
+                planet: None,
+            }];
+        }
         if let Some(npc) = self.guarded_by(star) {
             return vec![BattleTarget {
                 fleet,
@@ -150,12 +164,31 @@ impl GameState {
             })
             .collect();
         self.monsters_advance(c)?;
-        let roaming: Vec<_> = self
+        let sources: Vec<_> = self
             .monsters
             .forces
             .values()
-            .flat_map(|f| self.incoming_monster_targets(f.fleet.id))
+            .filter(|f| f.roaming && f.eta == 0 && !f.ships.is_empty())
+            .map(|f| (f.fleet.id, self.antarans.raids.contains_key(&f.fleet.owner)))
             .collect();
+        let mut roaming = Vec::new();
+        for (fleet, raid) in sources {
+            let mut possible = self.incoming_monster_targets(fleet);
+            if raid {
+                // The raid already selected its victim and system. On arrival the
+                // nonplayer chooser samples that government's inhabited orbits.
+                possible.sort_by_key(|t| t.planet.map(|p| self.planets[&p].orbit));
+                let mut picked = None;
+                for (i, t) in possible.into_iter().enumerate() {
+                    if self.galaxy_events.draw(i + 1) == 1 {
+                        picked = Some(t);
+                    }
+                }
+                roaming.extend(picked);
+            } else {
+                roaming.extend(possible);
+            }
+        }
         if arrivals.is_empty() && self.encounters.wars.is_empty() && roaming.is_empty() {
             return self.finish_turn(c, events);
         }
@@ -336,6 +369,14 @@ impl GameState {
                     vec![TurnEvent::CombatFeedback(cues)]
                 });
             }
+            PlayerCommand::LaunchPortal {
+                fleet,
+                include_local_warships,
+            } if self.encounter().is_none() => {
+                let t = self.launch_portal(c, empire, fleet, include_local_warships)?;
+                self.encounters.queue = vec![t];
+                self.encounters.pending = Some(Encounter::Targets(vec![t]));
+            }
             PlayerCommand::InspectTargets { fleet } if self.encounter().is_none() => {
                 if self.fleets.get(&fleet).is_none_or(|f| f.owner != empire) {
                     return Err(CommandError::NotOwner);
@@ -405,6 +446,9 @@ impl GameState {
                         self.encounters.pending = Some(Encounter::Result(report));
                     }
                 } else {
+                    if self.is_antares(target) {
+                        self.close_expedition();
+                    }
                     return self.next_encounter(c);
                 }
             }

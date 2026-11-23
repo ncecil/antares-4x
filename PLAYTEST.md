@@ -81,6 +81,40 @@ cargo run -p antares-app -- --save saves/m7/roaming-battle.json
 
 Engage the incoming ship or open the deployed battlefield directly. Use individual ship orders or **Fast Finish**. In the agent playthrough the defenders held orbit after six rounds. Colony #0 survived to turn 253. The original battle music played at Music 55%. At Music 0%, recording the finish on an isolated output captured the firing sounds. Its laser-cannon cue matched installed SOUND entry 1 with correlation 0.93. The amoeba constructor includes special bit 39. The recovered evidence establishes its presence and the web weapon, and leaves the bit's independent gameplay effect unresolved.
 
+## Milestone 7 Antaran raid and portal expedition
+
+Generate the two independent seed 2 campaigns and the tactical scout. Use a disposable profile for the installed client.
+
+```bash
+export ANTARES_PROFILE_DIR="$(mktemp -d)"
+cargo run --release -p antares-sim --example m7_antares -- saves/m7 2 huge silicoid
+cargo run --release -p antares-sim --example m7_antares -- saves/m7 2 small silicoid strategic raid
+cargo run --release -p antares-sim --example m7_antares -- saves/m7 2 huge silicoid tactical scout
+cargo run -p antares-app -- --save saves/m7/raid-warning.json
+```
+
+**Save Alfirk 2.** On turn 94 the warning gives five turns to reinforce Alfirk. Antaran Fleet 3 carries destroyer #27. Send Fleet 0 to Alfirk or leave it at home. The two arrival saves reproduce the decision with and without the 15 defending ships.
+
+```bash
+cargo run -p antares-app -- --save saves/m7/raid-unreinforced.json
+cargo run -p antares-app -- --save saves/m7/raid-reinforced.json
+```
+
+Engage, read the ship and battlestation losses and continue. Without help, the battlestation falls in three rounds and the colony is destroyed. On turn 99 the Silicoids have 566 BC and the destroyer returns to the offensive reserve. With Fleet 0, #27 is destroyed in two rounds. Ships #14 and #18 are lost, five colonists and four buildings survive, and the Silicoids have 683 BC. The destroyer reserve is empty.
+
+**Attack Antares.** The Huge campaign assigns Silicoid scientists, researches Multi-Dimensional Physics (4500 RP), and builds a Dimensional Portal (500 PP, 2 BC upkeep) on Diphda 3. The portal opens on turn 37. Multiple shipyards send warships to the system. The capital yard has commissioned 27 ships by turn 182, when the treasury holds 625 BC.
+
+```bash
+cargo run -p antares-app -- --save saves/m7/portal-departure.json
+cargo run -p antares-app -- --save saves/m7/portal-engage.json
+cargo run -p antares-app -- --save saves/m7/portal-loss-engage.json
+cargo run -p antares-app -- --save saves/m7/portal-tactical.json
+```
+
+From departure, press **Home** to fit the map. Click the fleet-count badge at Diphda, select Fleet 0, then choose **All to Antares**. The engage save opens at the same encounter. Inspect the 137 attacking ships and select **Engage**. Both cruisers (#362 and #363), Titan #364 and fortress #365 fall in four rounds. Only 24 Silicoid ships survive. Continue to claim the Antaran victory. The loss branch sends frigate #31 from the same departure. Antares holds in one round and the empire can continue.
+
+The Tactical scout branches at the earlier turn 39 portal. Engage frigate #31 against Titan #39 and fortress #40. Move or use **Fast Finish**. The planet occupies space and the fortress fights beside it. The ship is lost in round one. Full original DOS play from a constructed portal to victory remains unobserved. These are Antares campaigns verified against recovered ship, reserve, bombardment and home-defense rules.
+
 ## Milestone 6 agent playtest
 
 Generate the two decision checkpoints from the repository root. The generator plays a Small, Average, Strategic campaign as Humans against the Alkari and Bulrathi with seed **209**. It branches by saving and issuing ordinary player orders. Relaunch the same checkpoint to reverse a choice.

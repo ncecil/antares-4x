@@ -16,13 +16,19 @@ pub(crate) struct EncounterDesign {
     computer: String,
     shield: String,
     price: i32,
+    plating: Option<i32>,
+    pub(crate) crew: Option<u16>,
     picture: [usize; 2],
     specials: Vec<String>,
     stationary: Vec<WeaponBank>,
     roaming: Vec<WeaponBank>,
 }
 impl EncounterDesign {
-    fn fit(&self, c: &ContentRegistry, roaming: bool) -> Result<FittedShip, CommandError> {
+    pub(crate) fn fit(
+        &self,
+        c: &ContentRegistry,
+        roaming: bool,
+    ) -> Result<FittedShip, CommandError> {
         let eq = &c.equipment;
         let i = usize::from(roaming);
         let h = eq
@@ -85,7 +91,9 @@ impl EncounterDesign {
                 } else {
                     h.structure * (100 + armor.protection) / 100
                 },
-                plating: h.armor * (100 + armor.protection) / 100,
+                plating: self
+                    .plating
+                    .unwrap_or(h.armor * (100 + armor.protection) / 100),
                 absorption: shield.value,
                 drive: self.drive.clone(),
                 armor: self.armor.clone(),
@@ -164,10 +172,12 @@ impl GameState {
         &self.monsters
     }
     pub fn guarded_by(&self, star: StarId) -> Option<&MonsterForce> {
-        self.monsters
-            .forces
-            .values()
-            .find(|f| f.star == star && !f.ships.is_empty() && f.eta == 0)
+        self.monsters.forces.values().find(|f| {
+            f.star == star
+                && !f.ships.is_empty()
+                && f.eta == 0
+                && !matches!(f.kind.as_str(), "antares_defense" | "antaran_raid")
+        })
     }
     pub fn orion_score(&self, owner: EmpireId) -> u32 {
         100 * u32::from(self.monsters.victor == Some(owner))
@@ -441,7 +451,14 @@ impl GameState {
         };
         self.colonies
             .values()
-            .filter(|c| c.star_id == f.star)
+            .filter(|c| {
+                c.star_id == f.star
+                    && self
+                        .antarans
+                        .raids
+                        .get(&f.fleet.owner)
+                        .is_none_or(|r| r.victim == c.owner)
+            })
             .map(|c| BattleTarget {
                 fleet,
                 attacker: f.fleet.owner,
@@ -607,7 +624,14 @@ impl GameState {
         let mut vacant = vec![];
         let mut brood = vec![];
         for (&owner, f) in &mut self.monsters.forces {
-            if !f.roaming || f.ships.is_empty() {
+            if !f.roaming
+                || f.ships.is_empty()
+                || self
+                    .antarans
+                    .raids
+                    .get(&owner)
+                    .is_some_and(|r| r.launched == self.turn)
+            {
                 continue;
             }
             if f.eta > 0 {
@@ -630,12 +654,23 @@ impl GameState {
                     f.age = 0;
                     brood.push(owner);
                 }
-            } else if !self.colonies.values().any(|col| col.star_id == f.star) {
+            } else if !self.colonies.values().any(|col| {
+                col.star_id == f.star
+                    && self
+                        .antarans
+                        .raids
+                        .get(&owner)
+                        .is_none_or(|r| r.victim == col.owner)
+            }) {
                 vacant.push(owner);
             }
         }
         for owner in vacant {
-            self.depart_monster(c, owner);
+            if self.antarans.raids.contains_key(&owner) {
+                self.raid_return(owner, None);
+            } else {
+                self.depart_monster(c, owner);
+            }
         }
         for parent in brood {
             if self
@@ -665,6 +700,14 @@ impl GameState {
         let Some(owner) = self.monster_target(r.target) else {
             return Ok(());
         };
+        if self
+            .antarans
+            .expedition
+            .as_ref()
+            .is_some_and(|e| e.defender == owner)
+        {
+            return self.expedition_return(r, events);
+        }
         let t = r.target;
         let victor = if r.attacker_won {
             t.attacker
@@ -679,11 +722,11 @@ impl GameState {
                 self.monsters.victor = Some(victor);
                 self.orion_reward(c, victor, t.star, events)?;
             }
-            if self.guarded_by(t.star).is_none() {
+            if !roaming && self.guarded_by(t.star).is_none() {
                 self.discover_site(c, victor, t.star, events)?;
                 self.search_artifacts(c, victor, t.star, events);
             }
-        } else if f.roaming && t.attacker == owner {
+        } else if f.roaming && t.attacker == owner && r.attacker_won {
             if let Some(col) = t.planet.and_then(|p| self.planets[&p].colony_id) {
                 let victim = self.colonies[&col].owner;
                 let report = self.with_combat_roster(t, |g| g.monster_bombardment(c, t, col))?;
@@ -709,7 +752,12 @@ impl GameState {
                     events,
                 );
             }
-            self.depart_monster(c, owner);
+            if !self.antarans.raids.contains_key(&owner) {
+                self.depart_monster(c, owner);
+            }
+        }
+        if self.antarans.raids.contains_key(&owner) {
+            self.raid_return(owner, Some(r));
         }
         if roaming && self.monsters.forces[&owner].ships.is_empty() {
             self.galaxy_events.active.remove(&kind);

@@ -182,6 +182,16 @@ impl GameState {
         message: String,
         events: &mut Vec<TurnEvent>,
     ) {
+        self.broadcast(owner, star, message, false, events);
+    }
+    pub(crate) fn broadcast(
+        &mut self,
+        owner: Option<EmpireId>,
+        star: Option<StarId>,
+        message: String,
+        incursion: bool,
+        events: &mut Vec<TurnEvent>,
+    ) {
         for (&id, empire) in &self.empires {
             if owner != Some(id)
                 && (owner.is_some_and(|a| !empire.visible_empires.contains(&a))
@@ -193,6 +203,7 @@ impl GameState {
                 .map(Destination::System)
                 .unwrap_or_else(|| Destination::Government(owner.unwrap_or(id)));
             let report = Report {
+                incursion,
                 turn: self.turn,
                 message: message.clone(),
                 target,

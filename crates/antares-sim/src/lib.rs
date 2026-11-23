@@ -7,6 +7,8 @@ macro_rules! table_accessors {
     };
 }
 
+mod antarans;
+pub use antarans::*;
 mod monsters;
 pub use monsters::*;
 mod events;

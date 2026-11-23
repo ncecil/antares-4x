@@ -151,3 +151,168 @@ stationary = [
 ]
 roaming = [
 ]
+
+# Recovered raid reserves in ascending hull order, and independent home defense.
+[antarans]
+designs = ["antaran_frigate", "antaran_destroyer", "antaran_cruiser", "antaran_battleship", "antaran_titan"]
+costs = [2, 5, 12, 30, 75]
+offense = [4, 4, 3, 2, 2]
+defense = [0, 0, 3, 2, 7]
+
+[[designs]]
+id = "antaran_frigate"
+name = "Antaran frigate"
+picture = [0, 0]
+speed = [18, 18]
+price = 500
+hulls = ["frigate", "frigate"]
+structure = [0, 0]
+armor = "xentronium_armor"
+shield = "none"
+computer = "moleculartronic_computer"
+drive = "interphased_drive"
+specials = ["damper_field", "quantum_detonator"]
+stationary = [
+  { weapon = "particle_beam", count = 2, modifications = 0, ammunition = 0, arc = "Forward" },
+]
+roaming = [
+  { weapon = "particle_beam", count = 2, modifications = 0, ammunition = 0, arc = "Forward" },
+  { weapon = "neutronium_bomb", count = 1, modifications = 0, ammunition = 0, arc = "All" },
+]
+
+[[designs]]
+id = "antaran_destroyer"
+name = "Antaran destroyer"
+picture = [1, 1]
+speed = [16, 16]
+price = 500
+hulls = ["destroyer", "destroyer"]
+structure = [0, 0]
+armor = "xentronium_armor"
+shield = "none"
+computer = "moleculartronic_computer"
+drive = "interphased_drive"
+specials = ["damper_field", "quantum_detonator"]
+stationary = [
+  { weapon = "particle_beam", count = 3, modifications = 0, ammunition = 0, arc = "Forward" },
+  { weapon = "particle_beam", count = 1, modifications = 2, ammunition = 0, arc = "Forward" },
+  { weapon = "neutronium_bomb", count = 1, modifications = 0, ammunition = 10, arc = "All" },
+]
+roaming = [
+  { weapon = "particle_beam", count = 3, modifications = 0, ammunition = 0, arc = "Forward" },
+  { weapon = "particle_beam", count = 1, modifications = 2, ammunition = 0, arc = "Forward" },
+  { weapon = "neutronium_bomb", count = 1, modifications = 0, ammunition = 10, arc = "All" },
+]
+
+[[designs]]
+id = "antaran_cruiser"
+name = "Antaran cruiser"
+picture = [2, 2]
+speed = [14, 14]
+price = 500
+hulls = ["cruiser", "cruiser"]
+structure = [0, 0]
+armor = "xentronium_armor"
+shield = "none"
+computer = "moleculartronic_computer"
+drive = "interphased_drive"
+specials = ["damper_field", "quantum_detonator"]
+stationary = [
+  { weapon = "particle_beam", count = 4, modifications = 0, ammunition = 0, arc = "Forward" },
+  { weapon = "particle_beam", count = 2, modifications = 2, ammunition = 0, arc = "Forward" },
+  { weapon = "neutronium_bomb", count = 5, modifications = 0, ammunition = 10, arc = "All" },
+  { weapon = "spatial_compressor", count = 2, modifications = 0, ammunition = 0, arc = "All" },
+]
+roaming = [
+  { weapon = "particle_beam", count = 4, modifications = 0, ammunition = 0, arc = "Forward" },
+  { weapon = "particle_beam", count = 2, modifications = 2, ammunition = 0, arc = "Forward" },
+  { weapon = "neutronium_bomb", count = 5, modifications = 0, ammunition = 10, arc = "All" },
+  { weapon = "spatial_compressor", count = 2, modifications = 0, ammunition = 0, arc = "All" },
+  { weapon = "fighter_bays", count = 3, modifications = 0, ammunition = 0, arc = "All" },
+]
+
+[[designs]]
+id = "antaran_battleship"
+name = "Antaran battleship"
+picture = [3, 3]
+speed = [13, 13]
+price = 500
+hulls = ["battleship", "battleship"]
+structure = [0, 0]
+armor = "xentronium_armor"
+shield = "none"
+computer = "moleculartronic_computer"
+drive = "interphased_drive"
+specials = ["damper_field", "quantum_detonator", "sub_space_teleporter", "reflection_field"]
+stationary = [
+  { weapon = "particle_beam", count = 6, modifications = 0, ammunition = 0, arc = "Forward" },
+  { weapon = "particle_beam", count = 2, modifications = 2, ammunition = 0, arc = "Forward" },
+  { weapon = "neutronium_bomb", count = 15, modifications = 0, ammunition = 10, arc = "All" },
+  { weapon = "spatial_compressor", count = 2, modifications = 0, ammunition = 0, arc = "All" },
+  { weapon = "particle_beam", count = 8, modifications = 4, ammunition = 0, arc = "Forward" },
+  { weapon = "death_ray", count = 2, modifications = 0, ammunition = 0, arc = "Forward" },
+]
+roaming = [
+  { weapon = "particle_beam", count = 10, modifications = 0, ammunition = 0, arc = "Forward" },
+  { weapon = "particle_beam", count = 4, modifications = 2, ammunition = 0, arc = "Forward" },
+  { weapon = "neutronium_bomb", count = 15, modifications = 0, ammunition = 10, arc = "Forward" },
+  { weapon = "spatial_compressor", count = 2, modifications = 0, ammunition = 0, arc = "All" },
+  { weapon = "particle_beam", count = 10, modifications = 4, ammunition = 0, arc = "Forward" },
+  { weapon = "death_ray", count = 4, modifications = 0, ammunition = 0, arc = "Forward" },
+]
+
+[[designs]]
+id = "antaran_titan"
+name = "Antaran titan"
+picture = [4, 4]
+speed = [12, 12]
+price = 500
+hulls = ["titan", "titan"]
+structure = [0, 0]
+armor = "xentronium_armor"
+shield = "none"
+computer = "moleculartronic_computer"
+drive = "interphased_drive"
+specials = ["damper_field", "quantum_detonator", "sub_space_teleporter", "reflection_field"]
+stationary = [
+  { weapon = "particle_beam", count = 10, modifications = 0, ammunition = 0, arc = "Forward" },
+  { weapon = "particle_beam", count = 2, modifications = 2, ammunition = 0, arc = "Forward" },
+  { weapon = "neutronium_bomb", count = 20, modifications = 0, ammunition = 10, arc = "All" },
+  { weapon = "spatial_compressor", count = 3, modifications = 0, ammunition = 0, arc = "All" },
+  { weapon = "particle_beam", count = 15, modifications = 4, ammunition = 0, arc = "Forward" },
+  { weapon = "death_ray", count = 2, modifications = 2, ammunition = 0, arc = "Forward" },
+  { weapon = "black_hole_generator", count = 1, modifications = 0, ammunition = 0, arc = "All" },
+]
+roaming = [
+  { weapon = "particle_beam", count = 20, modifications = 0, ammunition = 0, arc = "Forward" },
+  { weapon = "particle_beam", count = 5, modifications = 2, ammunition = 0, arc = "Forward" },
+  { weapon = "neutronium_bomb", count = 30, modifications = 0, ammunition = 10, arc = "Forward" },
+  { weapon = "spatial_compressor", count = 3, modifications = 0, ammunition = 0, arc = "All" },
+  { weapon = "particle_beam", count = 20, modifications = 4, ammunition = 0, arc = "Forward" },
+  { weapon = "death_ray", count = 5, modifications = 2, ammunition = 0, arc = "Forward" },
+  { weapon = "black_hole_generator", count = 1, modifications = 0, ammunition = 0, arc = "All" },
+  { weapon = "black_hole_generator", count = 12, modifications = 0, ammunition = 0, arc = "All" },
+]
+
+[[designs]]
+id = "antares_fortress"
+name = "Antaran fortress"
+picture = [5, 5]
+speed = [0, 0]
+price = 500
+hulls = ["titan", "titan"]
+structure = [3600, 3600]
+plating = 3600
+crew = 80
+armor = "xentronium_armor"
+shield = "none"
+computer = "moleculartronic_computer"
+drive = "interphased_drive"
+specials = ["battle_scanner", "damper_field", "quantum_detonator", "reflection_field", "heavy_armor", "reinforced_hull", "security_stations", "structural_analyzer"]
+stationary = [
+  { weapon = "death_ray", count = 5, modifications = 2, ammunition = 0, arc = "All" },
+  { weapon = "particle_beam", count = 10, modifications = 0, ammunition = 0, arc = "All" },
+  { weapon = "particle_beam", count = 23, modifications = 4, ammunition = 0, arc = "All" },
+  { weapon = "particle_beam", count = 10, modifications = 2, ammunition = 0, arc = "All" },
+]
+roaming = []

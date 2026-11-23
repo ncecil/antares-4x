@@ -29,6 +29,7 @@ struct Unit {
     capacity: i32,
     damage: i32,
     shield: i32,
+    antaran: bool,
     accuracy: i32,
     dodge: i32,
     ecm: i32,
@@ -41,7 +42,11 @@ impl Unit {
         self.damage < self.capacity
     }
     fn hit(&mut self, raw: i32) {
-        self.damage = self.damage.saturating_add((raw - self.shield).max(0));
+        self.damage = self.damage.saturating_add(if self.antaran {
+            raw / 4
+        } else {
+            (raw - self.shield).max(0)
+        });
     }
 }
 fn roll(rng: &mut SimRng, n: i32) -> i32 {
@@ -140,6 +145,7 @@ fn rounds(
             .collect();
         for i in firing {
             let owner = units[i].owner;
+            let antaran = units[i].antaran;
             let Some(mut target) = targets(units, owner, attacker, rng) else {
                 continue;
             };
@@ -179,12 +185,14 @@ fn rounds(
                     Some(target)
                 };
                 if let Some(aim) = aim {
-                    for b in units[i]
-                        .battery
-                        .clone()
-                        .into_iter()
-                        .filter(|b| b.fire == phase)
-                    {
+                    for b in units[i].battery.clone().into_iter().filter(|b| {
+                        b.fire
+                            == if phase == Fire::Missile && antaran {
+                                Fire::Beam
+                            } else {
+                                phase
+                            }
+                    }) {
                         salvo(units, i, aim, b, attacker, rng)
                     }
                 }
@@ -221,6 +229,7 @@ impl GameState {
         shield: i32,
     ) -> Result<u32, CommandError> {
         let mut us = vec![Unit {
+            antaran: false,
             object: Object::Surface(vec![]),
             owner: t.defender,
             capacity: i32::MAX,
@@ -331,6 +340,11 @@ impl GameState {
                 owner: s.owner,
                 capacity: (h.hits * (100 + armor.protection) / 100).max(1),
                 damage: s.structure_damage.min(i32::MAX as u32) as i32,
+                antaran: self
+                    .monsters
+                    .forces
+                    .get(&s.owner)
+                    .is_some_and(|f| matches!(f.kind.as_str(), "antaran_raid" | "antares_defense")),
                 shield: f.quote.absorption,
                 accuracy: f.quote.attack + bonuses[0] + s.captain_attack + weaponry,
                 dodge: h.dodge
@@ -373,6 +387,7 @@ impl GameState {
             battery,
             owner: col.owner,
             damage: 0,
+            antaran: false,
             shield: 0,
             accuracy: 0,
             dodge: 0,
@@ -535,7 +550,11 @@ impl GameState {
             dead.extend(&defenders)
         }
         let loser = if attacker_won { t.defender } else { t.attacker };
-        let destination = self.retreat_destination(loser, t.star);
+        let destination = if self.is_antares(t) && loser == t.attacker {
+            Some(t.star)
+        } else {
+            self.retreat_destination(loser, t.star)
+        };
         let mut ships = vec![];
         for id in defenders.into_iter().chain(attackers) {
             let s = &self.ships[&id];
@@ -590,6 +609,7 @@ mod tests {
             owner: EmpireId(owner),
             capacity: 100,
             damage: 0,
+            antaran: false,
             shield: 1,
             accuracy: 100,
             dodge: 0,

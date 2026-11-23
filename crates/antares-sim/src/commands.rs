@@ -59,6 +59,10 @@ pub enum PlayerCommand {
         colony: ColonyId,
         enabled: bool,
     },
+    LaunchPortal {
+        fleet: FleetId,
+        include_local_warships: bool,
+    },
     InspectTargets {
         fleet: FleetId,
     },
@@ -414,7 +418,10 @@ impl GameState {
             self.galaxy_events.news.pop_front();
             return Ok(vec![]);
         }
-        if self.encounter().is_none() && (self.conventional_winner().is_some() || actor.eliminated)
+        if self.encounter().is_none()
+            && (self.conventional_winner().is_some()
+                || self.antarans.victor.is_some()
+                || actor.eliminated)
         {
             return Err(CommandError::Order(
                 "The campaign has ended for this empire",
@@ -424,6 +431,7 @@ impl GameState {
             cmd,
             PlayerCommand::Tactical(_)
                 | PlayerCommand::ShipInitiative(_)
+                | PlayerCommand::LaunchPortal { .. }
                 | PlayerCommand::BribeDragon { .. }
                 | PlayerCommand::DecideBattle { .. }
                 | PlayerCommand::Orbit(_)
@@ -465,6 +473,7 @@ impl GameState {
             | PlayerCommand::DecideBattle { .. }
             | PlayerCommand::Orbit(_)
             | PlayerCommand::AcknowledgeBattle
+            | PlayerCommand::LaunchPortal { .. }
             | PlayerCommand::InspectTargets { .. } => unreachable!(),
             PlayerCommand::Officer { id, order } => {
                 let mut next = self.clone();
@@ -934,6 +943,7 @@ impl GameState {
                 // fleet arrivals and production completed earlier in this same turn.
                 let mut next = self.clone();
                 next.galaxy_events.news.clear();
+                next.antaran_turn(content, &mut events)?;
                 next.refresh_contacts(content);
                 next.register_contacts(false, &mut events);
                 next.advance_relations(content, &mut events)?;

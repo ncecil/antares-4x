@@ -250,6 +250,7 @@ impl GameState {
         let first = StarId(rng.index(stars.len()) as u32);
         let homes = home_stars(&stars, first, config.empire_count);
         let mut state = Self {
+            antarans: Default::default(),
             monsters: Default::default(),
             galaxy_events: GalacticEvents::new(options, config.seed),
             difficulty,
@@ -618,6 +619,7 @@ impl GameState {
         self.ships.insert(
             id,
             Ship {
+                encounter_picture: None,
                 battle_wear: Default::default(),
                 ai_mission: 0,
                 captain_attack: 0,

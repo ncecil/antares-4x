@@ -252,6 +252,7 @@ pub struct CivilizationRules {
 #[derive(Debug)]
 pub struct ContentRegistry {
     pub events: Vec<crate::EventRule>,
+    pub(crate) antarans: crate::AntaranRules,
     pub(crate) encounter_designs: BTreeMap<String, crate::EncounterDesign>,
     pub officers: crate::OfficerRules,
     pub equipment: crate::Equipment,
@@ -420,10 +421,12 @@ impl ContentRegistry {
         #[derive(Deserialize)]
         struct EncountersPack {
             designs: Vec<crate::EncounterDesign>,
+            antarans: crate::AntaranRules,
         }
         let designs: EncountersPack =
             parse(&dir.join("encounters.toml"), &read("encounters.toml")?)?;
         let mut registry = Self {
+            antarans: designs.antarans,
             encounter_designs: index("encounters.toml", designs.designs, |d| &d.id)?,
 
             events: pack.events,

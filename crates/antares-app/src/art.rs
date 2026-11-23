@@ -17,6 +17,8 @@ pub struct Art {
     pub greetings: Vec<String>,
     pub treaty_labels: Vec<String>,
     pub hull_images: Vec<TextureHandle>,
+    pub antaran_room: Vec<TextureHandle>,
+    pub antares_planet: TextureHandle,
     pub monster_hulls: std::collections::BTreeMap<usize, Vec<TextureHandle>>,
     pub combat_hulls: Vec<Vec<TextureHandle>>,
     pub research_headers: Vec<TextureHandle>,
@@ -81,6 +83,13 @@ impl Art {
                 .collect(),
             greetings: a.greetings.clone(),
             treaty_labels: a.treaty_labels.clone(),
+            antaran_room: a
+                .antaran_room
+                .iter()
+                .enumerate()
+                .map(|(i, f)| upload(format!("Antaran room {i}"), f))
+                .collect(),
+            antares_planet: cropped("Antares".into(), &a.antares_planet),
             monster_hulls: a
                 .monster_hulls
                 .iter()

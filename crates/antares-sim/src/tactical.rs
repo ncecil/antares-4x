@@ -227,6 +227,8 @@ pub enum CombatCue {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TacticalBattle {
+    #[serde(default)]
+    pub antares_planet: Option<Cell>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) cues: Vec<CombatCue>,
     #[serde(default)]
@@ -302,7 +304,7 @@ impl TacticalBattle {
     ) -> Result<Self, CommandError> {
         let mut ships = vec![];
         let mut rows = [0_i32; 2];
-        let nebula = g.in_nebula(t.star);
+        let nebula = !g.is_antares(t) && g.in_nebula(t.star);
         let defenders = g.defending_fleets(t).flat_map(|f| f.ships.iter().copied());
         let combatants: Vec<_> = g.fleets[&t.fleet]
             .ships
@@ -460,7 +462,9 @@ impl TacticalBattle {
                 reserved: false,
             };
             let mut unit = unit;
-            if let Some(force) = g.monsters.forces.get(&s.owner) {
+            if let Some(force) = g.monsters.forces.get(&s.owner)
+                && !matches!(force.kind.as_str(), "antaran_raid" | "antares_defense")
+            {
                 unit.crew = s.battle_wear.crew.unwrap_or(255);
                 unit.systems.monster = Some(force.kind.clone());
             }
@@ -474,6 +478,9 @@ impl TacticalBattle {
         };
         let mut b = Self {
             target: t,
+            antares_planet: g
+                .is_antares(t)
+                .then_some([21, (rows[0].max(rows[1]) + 2).max(7)]),
             bio_losses: 0,
             barrier: false,
             bio_resistance: 1,
@@ -491,10 +498,23 @@ impl TacticalBattle {
             extra: false,
             next_projectile: 0,
             retreat: [
-                g.retreat_destination(t.attacker, t.star),
+                if g.is_antares(t) {
+                    Some(t.star)
+                } else {
+                    g.retreat_destination(t.attacker, t.star)
+                },
                 g.retreat_destination(t.defender, t.star),
             ],
         };
+        if let Some(p) = b.antares_planet
+            && let Some(e) = &g.antarans.expedition
+            && let Some(fortress) = b
+                .ships
+                .iter_mut()
+                .find(|s| s.ship.ship_id() == Some(e.fortress))
+        {
+            fortress.position = [p[0] - 1, p[1]];
+        }
         b.deploy_installations(g, c)?;
         b.begin_pass(false);
         Ok(b)
@@ -610,11 +630,14 @@ impl TacticalBattle {
             _ => Err(error("Invalid target, range, or depleted bank")),
         }
     }
-    fn open_cell(&self, p: Cell) -> bool {
+    pub fn open_cell(&self, p: Cell) -> bool {
         p[0] >= 0
             && p[1] >= 0
             && p[0] < self.size[0]
             && p[1] < self.size[1]
+            && !self.antares_planet.is_some_and(|center| {
+                (center[0]..center[0] + 2).contains(&p[0]) && p[1].abs_diff(center[1]) <= 1
+            })
             && self.ships.iter().all(|s| !s.live() || s.position != p)
     }
     pub fn can_retreat(&self, s: &BattleShip) -> bool {

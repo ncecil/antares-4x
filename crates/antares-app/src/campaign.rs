@@ -18,6 +18,7 @@ enum Screen {
     Build(Box<Construction>),
 }
 pub struct Campaign {
+    incursion_start: Option<(u32, f64)>,
     pub game: GameState,
     battlefield: super::battlefield::Battlefield,
     map: StarMap,
@@ -57,6 +58,7 @@ impl Campaign {
             );
         }
         Self {
+            incursion_start: None,
             battlefield: Default::default(),
             game,
             map,
@@ -83,6 +85,8 @@ impl Campaign {
     pub fn track(&self) -> Option<super::audio::Track> {
         if matches!(self.game.encounter(), Some(Encounter::Tactical(_))) {
             Some(super::audio::Track::Battle)
+        } else if self.game.pending_news().is_some_and(|r| r.incursion) {
+            Some(super::audio::Track::Incursion)
         } else if self.game.pending_news().is_some() {
             Some(super::audio::Track::News)
         } else if self.research {
@@ -168,7 +172,26 @@ impl Campaign {
                 let full = ui.max_rect();
                 let h = full.height().min(full.width() * 0.75);
                 let rect = Rect::from_center_size(full.center(), vec2(h * 4. / 3., h));
-                picture(ui, &a.panels[&PanelArt::Broadcast], rect);
+                if news.incursion && !a.antaran_room.is_empty() {
+                    let now = ui.input(|i| i.time);
+                    let (turn, start) = self.incursion_start.get_or_insert((news.turn, now));
+                    if *turn != news.turn {
+                        *turn = news.turn;
+                        *start = now;
+                    }
+                    let tick = ((now - *start) * 12.) as usize;
+                    let count = a.antaran_room.len();
+                    let repeat = 25.min(count - 1);
+                    let frame = if tick < count {
+                        tick
+                    } else {
+                        repeat + (tick - count) % (count - repeat)
+                    };
+                    picture(ui, &a.antaran_room[frame], rect);
+                    ctx.request_repaint_after(std::time::Duration::from_millis(80));
+                } else {
+                    picture(ui, &a.panels[&PanelArt::Broadcast], rect);
+                }
                 let card = Rect::from_min_max(
                     pos2(rect.left() + 16., rect.bottom() - h * 0.33),
                     rect.right_bottom() - vec2(16., 10.),
@@ -178,7 +201,11 @@ impl Campaign {
                         .fill(Color32::from_rgb(13, 22, 37))
                         .show(ui, |ui| {
                             ui.set_min_width(card.width() - 35.);
-                            ui.heading("Galactic News Network");
+                            ui.heading(if news.incursion {
+                                "Antaran incursion"
+                            } else {
+                                "Galactic News Network"
+                            });
                             ui.label(format!(
                                 "Stardate {:.1}  ·  Turn {}",
                                 self.game.stardate(),

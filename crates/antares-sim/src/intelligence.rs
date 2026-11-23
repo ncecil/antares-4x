@@ -14,6 +14,8 @@ pub enum Destination {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Report {
+    #[serde(default)]
+    pub incursion: bool,
     pub turn: u32,
     pub message: String,
     pub target: Destination,
@@ -74,7 +76,7 @@ impl Report {
             TurnEvent::Battle(r) if r.target.attacker == player || r.target.defender == player => (
                 format!(
                     "Battle of {} · {} holds orbit after {} rounds",
-                    g.stars().get(&r.target.star)?.name,
+                    g.battle_system(r.target),
                     g.combatant_name(if r.attacker_won {
                         r.target.attacker
                     } else {
@@ -247,6 +249,7 @@ impl Report {
             _ => return None,
         };
         Some(Self {
+            incursion: false,
             turn: g.turn(),
             message,
             target,
