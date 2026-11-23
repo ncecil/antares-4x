@@ -2732,3 +2732,206 @@ fn strategic_standard_regeneration_preserves_the_operational_ship() {
             .any(|w| w.weapon == "phasor")
     );
 }
+
+#[test]
+fn courier_manual_refit_replays_the_paid_padus_order() {
+    let mut g = game();
+    let owner = g.player_empire;
+    let yard = ColonyId(0);
+    let e = g.empires.get_mut(&owner).unwrap();
+    for key in ["battle_pods", "ecm_jammer", "electronic_computer"] {
+        e.known_techs.insert(key.into());
+    }
+    e.research_fields
+        .as_mut()
+        .unwrap()
+        .extend(["fusion_physics".into(), "optronics".into()]);
+    let mut fit = Blueprint::empty("frigate", "Courier");
+    fit.shield = Some("none".into());
+    fit.computer = Some("electronic_computer".into());
+    fit.banks.push(WeaponBank::standard(
+        pack()
+            .equipment
+            .weapons
+            .iter()
+            .find(|w| w.id == "laser_cannon")
+            .unwrap(),
+        2,
+    ));
+    let mut old = e.fit_quote(pack(), &fit).unwrap();
+    // The earlier physical purchase predates miniaturization.
+    old.price = 35;
+    let id = *g.ships.keys().next().unwrap();
+    let s = g.ships.get_mut(&id).unwrap();
+    s.name = "Courier".into();
+    s.hull_id = "frigate".into();
+    s.crew_experience = 94;
+    s.recorded_price = 35;
+    s.fitted = Some(FittedShip {
+        origin: None,
+        fit: fit.clone(),
+        quote: old,
+        original_price: 35,
+    });
+    let untouched = g.ships.values().find(|s| s.id != id).unwrap().clone();
+    fit.specials = vec!["battle_pods".into(), "ecm_jammer".into()];
+    let quote = g.empires[&owner].fit_quote(pack(), &fit).unwrap();
+    assert_eq!((quote.price, quote.free_space()), (55, 11));
+    run(
+        &mut g,
+        PlayerCommand::PublishDesign {
+            colony: yard,
+            previous: None,
+            fit,
+            quoted: Box::new(quote),
+        },
+    );
+    let design = *g.empires[&owner].library.keys().next_back().unwrap();
+    let trade = BuildItem::Project("trade_goods".into());
+    run(
+        &mut g,
+        PlayerCommand::SetBuildQueue {
+            colony_id: yard,
+            queue: vec![trade.clone(), trade.clone()],
+        },
+    );
+    let before = g.clone();
+    let q = g.refit_offer(pack(), owner, yard, id, design).unwrap();
+    assert_eq!((q.price, q.displaced.clone()), (40, Some(trade.clone())));
+    assert_eq!(g, before);
+    run(&mut g, PlayerCommand::BeginRefit { quote: Box::new(q) });
+    assert!(g.fleet_of(id).is_none());
+    rejected(
+        &mut g,
+        owner,
+        PlayerCommand::SetBuildQueue {
+            colony_id: yard,
+            queue: vec![trade.clone()],
+        },
+        CommandError::Order("Confirm destruction of the ship in refit"),
+    );
+    let mut removed = g.clone();
+    run(
+        &mut removed,
+        PlayerCommand::RemoveRefit {
+            ship: id,
+            colony: yard,
+        },
+    );
+    assert_eq!(removed.colonies[&yard].build_queue, vec![trade.clone()]);
+    assert!(!removed.ships.contains_key(&id));
+    g.colonies.get_mut(&yard).unwrap().production_stored = 2;
+    g.empires.get_mut(&owner).unwrap().treasury = 204;
+    let (head, price) = g.buy_quote(pack(), yard).unwrap();
+    assert_eq!(price, 140);
+    run(
+        &mut g,
+        PlayerCommand::Buy {
+            colony_id: yard,
+            head,
+            price,
+        },
+    );
+    assert_eq!(g.empires[&owner].treasury, 64);
+    let mut other = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+    let events = run(&mut g, PlayerCommand::EndTurn);
+    assert_eq!(events, run(&mut other, PlayerCommand::EndTurn));
+    assert_eq!(g, other);
+    assert!(
+        events
+            .iter()
+            .any(|ev| matches!(ev,TurnEvent::ShipRefitted{ship,..} if *ship==id))
+    );
+    let ship = &g.ships[&id];
+    assert_eq!(
+        (
+            ship.recorded_price,
+            ship.name.as_str(),
+            ship.crew_experience
+        ),
+        (55, "Courier", 94)
+    );
+    assert_eq!(
+        ship.fitted.as_ref().unwrap().fit.specials,
+        ["battle_pods", "ecm_jammer"]
+    );
+    assert_eq!(g.ships[&untouched.id], untouched);
+    assert_eq!(g.colonies[&yard].build_queue.first(), Some(&trade));
+}
+
+#[test]
+fn voluntary_scrap_checks_the_group_and_salvages_foreign_equipment() {
+    let mut g = GameState::new_game(pack(), config("small", 2, 1)).unwrap();
+    let owner = g.player_empire;
+    let ship = *g.ships.keys().next().unwrap();
+    let remaining = *g.ships.keys().nth(1).unwrap();
+    let s = g.ships.get_mut(&ship).unwrap();
+    s.recorded_price = 35;
+    s.builder = Some(EmpireId(1));
+    s.fitted.as_mut().unwrap().fit.specials = vec!["battle_pods".into()];
+    let before = g.clone();
+    let quote = g
+        .scrap_offer(pack(), owner, &BTreeSet::from([ship]))
+        .unwrap();
+    assert_eq!((quote.refund, quote.command), (8, 1));
+    assert_eq!(g, before);
+    let group = g
+        .scrap_offer(pack(), owner, &BTreeSet::from([ship, remaining]))
+        .unwrap();
+    run(&mut g, PlayerCommand::ScrapShips { quote });
+    assert_eq!(
+        g.empires[&owner].treasury,
+        before.empires[&owner].treasury + 8
+    );
+    assert!(g.empires[&owner].known_techs.contains("battle_pods"));
+    rejected(
+        &mut g,
+        owner,
+        PlayerCommand::ScrapShips { quote: group },
+        CommandError::Order("One of the selected ships is unavailable"),
+    );
+    assert!(g.ships.contains_key(&remaining));
+}
+
+#[test]
+fn strategic_veteran_refits_to_the_regenerated_standard_for_the_hull_floor() {
+    let mut g = GameState::new_campaign(
+        pack(),
+        config("small", 1, 1),
+        Civilization::Average,
+        ShipRules::Strategic,
+    )
+    .unwrap();
+    let owner = g.player_empire;
+    let id = *g.ships.iter().find(|(_, s)| s.fitted.is_some()).unwrap().0;
+    let veteran = g.ships[&id].clone();
+    g.empires
+        .get_mut(&owner)
+        .unwrap()
+        .known_techs
+        .insert("phasor".into());
+    g.refresh_equipment(pack(), owner).unwrap();
+    let design = veteran.fitted.as_ref().unwrap().origin.unwrap().0;
+    let q = g
+        .refit_offer(pack(), owner, ColonyId(0), id, design)
+        .unwrap();
+    assert_eq!((q.design.price, q.price), (30, 5));
+    run(&mut g, PlayerCommand::BeginRefit { quote: Box::new(q) });
+    for _ in 0..16 {
+        run(&mut g, PlayerCommand::EndTurn);
+        if g.ships.contains_key(&id) {
+            break;
+        }
+    }
+    let ship = &g.ships[&id];
+    assert_eq!(ship.name, veteran.name);
+    assert!(
+        ship.fitted
+            .as_ref()
+            .unwrap()
+            .fit
+            .banks
+            .iter()
+            .any(|b| b.weapon == "phasor")
+    );
+}

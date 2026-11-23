@@ -27,6 +27,7 @@ pub struct Campaign {
     screen: Screen,
     prospects: Option<super::prospects::Prospects>,
     detail: Option<ShipId>,
+    ops: Option<super::fleet_ops::FleetOps>,
     research: bool,
     evolution: Option<Vec<TraitChoice>>,
     resident: Option<ResidentId>,
@@ -35,6 +36,7 @@ pub struct Campaign {
 }
 #[derive(Clone, Copy)]
 enum Destination {
+    Ship(ShipId, StarId),
     System(StarId),
     Fleet(FleetId, StarId),
     Colony(ColonyId),
@@ -74,6 +76,7 @@ impl Campaign {
             screen: Screen::Galaxy,
             prospects: None,
             detail: None,
+            ops: None,
             research: false,
             evolution: None,
             resident: None,
@@ -91,6 +94,13 @@ impl Campaign {
         self.map.fleet = None;
         match target {
             Destination::Research => self.research = true,
+            Destination::Ship(id, star) => {
+                if let Some(f) = self.game.fleet_of(id) {
+                    self.map.fleet = Some(f.id);
+                    self.detail = Some(id);
+                }
+                self.map.focus(&self.game.stars()[&star]);
+            }
             Destination::System(id) => self.map.focus(&self.game.stars()[&id]),
             Destination::Fleet(id, at) => {
                 let orbit = self.game.fleets().get(&id).and_then(|f| match f.location {
@@ -124,6 +134,7 @@ impl Campaign {
             })
             .map(|(ship, planet)| (*ship, *planet));
         if !matches!(&self.screen,Screen::Build(b) if b.designer.is_some())
+            && self.ops.is_none()
             && self.prospects.is_none()
             && self.detail.is_none()
             && self.colonies.dialog.is_none()
@@ -196,6 +207,7 @@ impl Campaign {
                 self.queue_from_list = false;
                 let active = self.summary.is_none()
                     && !self.research
+                    && self.ops.is_none()
                     && self.prospects.is_none()
                     && self.detail.is_none();
                 let (w, h) = (ctx.screen_rect().width(), ctx.screen_rect().height());
@@ -240,15 +252,17 @@ impl Campaign {
                             "Save",
                             "Load",
                             "New game",
+                            "Fleets",
                         ]
                         .iter()
                         .enumerate()
                         {
-                            let width = 622. / 10.;
+                            let width = 622. / 11.;
                             let area = p.area(9. + i as f32 * width, 1., width - 1., 43.);
                             let clicked = a.deck_button(ui, p, area, label).clicked();
                             if clicked && active {
                                 match i {
+                                    10 => self.ops = Some(Default::default()),
                                     0 => {
                                         visit = self
                                             .game
@@ -346,17 +360,28 @@ impl Campaign {
                 }
             }
             Screen::Build(draft) => {
-                if CentralPanel::default()
+                let done = CentralPanel::default()
                     .frame(Frame::NONE)
                     .show(ctx, |ui| draft.show(ui, &self.game, c, a, &mut command))
-                    .inner
-                {
+                    .inner;
+                if std::mem::take(&mut draft.show_fleet_ops) {
+                    self.ops = Some(super::fleet_ops::FleetOps::at(draft.colony));
+                }
+                if done {
                     self.screen = if self.queue_from_list {
                         Screen::Colonies
                     } else {
                         Screen::Colony(draft.colony)
                     };
                 }
+            }
+        }
+        if let Some(ops) = &mut self.ops
+            && !ops.show(ctx, &self.game, c, a, &mut command)
+        {
+            self.ops = None;
+            if let Screen::Build(d) = &mut self.screen {
+                **d = Construction::new(&self.game.colonies()[&d.colony]);
             }
         }
         if let Some(food) = open_list {
@@ -455,6 +480,7 @@ impl Campaign {
         }
         if self.summary.is_none()
             && matches!(self.screen, Screen::Galaxy)
+            && self.ops.is_none()
             && self.prospects.is_none()
             && !self.research
             && let Some((ship, planet)) = arrived
@@ -776,23 +802,30 @@ impl Report {
                     Destination::Colony(*colony_id),
                 )
             }
+            TurnEvent::ShipRefitted {
+                colony,
+                ship,
+                name,
+                turn,
+            } if g.colonies().get(colony)?.owner == player => {
+                let yard = &g.colonies()[colony];
+                (
+                    format!("Turn {turn} · {} finished refitting {name}.", yard.name),
+                    Destination::Ship(*ship, yard.star_id),
+                )
+            }
             TurnEvent::ShipBuilt {
-                colony_id,
                 turn,
                 ship_id,
                 star_id,
-                hull_id,
-                fleet_id,
+                ..
             } if g.ships().get(ship_id)?.owner == player => (
                 format!(
-                    "Turn {turn} · {} launched a {}.",
-                    colony_id
-                        .and_then(|id| g.colonies().get(&id))
-                        .map(|world| world.name.as_str())
-                        .unwrap_or(&g.stars().get(star_id)?.name),
-                    c.hulls().get(hull_id)?.name
+                    "Turn {turn} · {} launched {}.",
+                    g.stars()[star_id].name,
+                    g.ships()[ship_id].name
                 ),
-                colony_id.map_or(Destination::Fleet(*fleet_id, *star_id), Destination::Colony),
+                Destination::Ship(*ship_id, *star_id),
             ),
             TurnEvent::ArtifactDiscovery {
                 empire,

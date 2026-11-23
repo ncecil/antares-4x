@@ -517,6 +517,8 @@ pub struct DesignOffer {
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reservation {
+    #[serde(default)]
+    pub veteran: Option<Box<Ship>>,
     pub ship: ShipId,
     pub colony: ColonyId,
     pub owner: EmpireId,
@@ -785,6 +787,7 @@ impl GameState {
             let ship = ShipId(next);
             next = next.checked_add(1).ok_or(CommandError::LimitReached)?;
             queue.push(BuildItem::Reserved(Box::new(Reservation {
+                veteran: None,
                 ship,
                 colony,
                 owner: col.owner,
@@ -798,6 +801,9 @@ impl GameState {
         Ok(queue)
     }
     pub(crate) fn renew_order(&self, c: &ContentRegistry, r: &Reservation) -> Option<BuildItem> {
+        if r.veteran.is_some() {
+            return None;
+        }
         if let Some((design, _)) = r.fitted.as_ref().and_then(|f| f.origin) {
             self.empires[&r.owner]
                 .design_offer(c, design)
@@ -809,16 +815,18 @@ impl GameState {
     }
     pub(crate) fn commission(
         &mut self,
+        c: &ContentRegistry,
         r: &Reservation,
         events: &mut Vec<TurnEvent>,
     ) -> Result<(), CommandError> {
         let col = &self.colonies[&r.colony];
         let star_id = col.star_id;
-        let fleet_id = match self
-            .fleets
-            .values()
-            .find(|f| f.owner == r.owner && f.location == FleetLocation::Orbiting(star_id))
-        {
+        let relocation = col.relocation.filter(|target| *target != star_id);
+        let fleet_id = match self.fleets.values().find(|f| {
+            relocation.is_none()
+                && f.owner == r.owner
+                && f.location == FleetLocation::Orbiting(star_id)
+        }) {
             Some(f) => f.id,
             None => self.orbiting_fleet(r.owner, star_id)?,
         };
@@ -828,15 +836,37 @@ impl GameState {
         self.ships.insert(
             r.ship,
             Ship {
+                builder: Some(r.owner),
+                crew_experience: r.veteran.as_ref().map_or(0, |s| s.crew_experience),
                 id: r.ship,
-                name: format!("{} {}", r.name, u64::from(r.ship.0) + 1),
+                name: r.veteran.as_ref().map_or_else(
+                    || format!("{} {}", r.name, u64::from(r.ship.0) + 1),
+                    |s| s.name.clone(),
+                ),
                 owner: r.owner,
                 hull_id: r.hull.clone(),
-                recorded_price: r.price,
+                recorded_price: r.fitted.as_ref().map_or(r.price, |f| f.original_price),
                 fitted: r.fitted.as_deref().cloned(),
             },
         );
         self.fleets.get_mut(&fleet_id).unwrap().ships.push(r.ship);
+        if let Some(destination) = relocation
+            && self.in_range(r.owner, destination, self.ship_movement(c, r.ship)?.1)
+        {
+            self.fleets.get_mut(&fleet_id).unwrap().location = FleetLocation::InTransit {
+                origin: star_id,
+                destination,
+            };
+        }
+        if r.veteran.is_some() {
+            events.push(TurnEvent::ShipRefitted {
+                ship: r.ship,
+                colony: r.colony,
+                name: self.ships[&r.ship].name.clone(),
+                turn: self.turn,
+            });
+            return Ok(());
+        }
         events.push(TurnEvent::ShipBuilt {
             colony_id: Some(r.colony),
             turn: self.turn,

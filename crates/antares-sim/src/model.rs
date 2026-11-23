@@ -262,6 +262,8 @@ pub struct Resident {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Colony {
+    #[serde(default)]
+    pub relocation: Option<StarId>,
     pub id: ColonyId,
     pub planet_id: PlanetId,
     pub star_id: StarId,
@@ -311,6 +313,10 @@ impl Colony {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ship {
+    #[serde(default)]
+    pub builder: Option<EmpireId>,
+    #[serde(default)]
+    pub crew_experience: u32,
     #[serde(default)]
     pub fitted: Option<FittedShip>,
     #[serde(default)]

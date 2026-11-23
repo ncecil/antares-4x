@@ -4,6 +4,7 @@ use eframe::egui::*;
 
 pub struct Construction {
     pub colony: ColonyId,
+    pub show_fleet_ops: bool,
     pub designer: Option<super::designer::Designer>,
     auto_build: bool,
     repeat: bool,
@@ -15,6 +16,7 @@ impl Construction {
     pub fn new(colony: &Colony) -> Self {
         Self {
             colony: colony.id,
+            show_fleet_ops: false,
             designer: None,
             auto_build: colony.auto_build,
             repeat: colony.repeat,
@@ -87,6 +89,15 @@ impl Construction {
                     }
                 });
             });
+        }
+        if ui
+            .put(
+                p.area(481., 384., 145., 22.),
+                Button::new("Refit / fleet operations"),
+            )
+            .clicked()
+        {
+            self.show_fleet_ops = true;
         }
         let design = match &self.selected {
             Some(BuildItem::Design(o)) => Some(o.id),

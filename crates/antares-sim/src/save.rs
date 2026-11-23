@@ -200,6 +200,12 @@ impl GameState {
             }
         }
         for col in self.colonies.values() {
+            if col
+                .relocation
+                .is_some_and(|id| !self.stars.contains_key(&id))
+            {
+                return Err(SaveError::InvalidState("Unknown relocation target".into()));
+            }
             for item in &col.build_queue {
                 match item {
                     BuildItem::Reserved(r)
@@ -208,6 +214,12 @@ impl GameState {
                             || !reserved.insert(r.ship)
                             || r.owner != col.owner
                             || r.colony != col.id
+                            || r.veteran.as_ref().is_some_and(|s| {
+                                s.id != r.ship
+                                    || s.owner != r.owner
+                                    || s.fitted.is_none()
+                                    || r.fitted.is_none()
+                            })
                             || r.price <= 0 =>
                     {
                         return Err(SaveError::InvalidState("Invalid ship reservation".into()));

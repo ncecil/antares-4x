@@ -490,6 +490,7 @@ impl GameState {
         self.colonies.insert(
             id,
             Colony {
+                relocation: None,
                 id,
                 planet_id,
                 star_id: star.id,
@@ -534,6 +535,8 @@ impl GameState {
         self.ships.insert(
             id,
             Ship {
+                builder: Some(fleet.owner),
+                crew_experience: 0,
                 id,
                 owner: fleet.owner,
                 hull_id: hull.id.clone(),

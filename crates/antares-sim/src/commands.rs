@@ -5,6 +5,20 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerCommand {
+    BeginRefit {
+        quote: Box<RefitOffer>,
+    },
+    RemoveRefit {
+        colony: ColonyId,
+        ship: ShipId,
+    },
+    Relocate {
+        colony: ColonyId,
+        target: Option<StarId>,
+    },
+    ScrapShips {
+        quote: ScrapOffer,
+    },
     DispatchSettler {
         ship: ShipId,
         target: PlanetId,
@@ -94,6 +108,12 @@ pub enum PlayerCommand {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TurnEvent {
+    ShipRefitted {
+        colony: ColonyId,
+        ship: ShipId,
+        name: String,
+        turn: u32,
+    },
     OutpostEstablished {
         owner: EmpireId,
         ship: ShipId,
@@ -290,6 +310,14 @@ impl GameState {
             .ok_or(CommandError::UnknownEmpire(empire))?;
         let mut events = vec![];
         match cmd {
+            PlayerCommand::BeginRefit { quote } => self.begin_refit(content, empire, *quote)?,
+            PlayerCommand::RemoveRefit { colony, ship } => {
+                self.remove_refit(empire, colony, ship)?
+            }
+            PlayerCommand::Relocate { colony, target } => {
+                self.set_relocation(empire, colony, target)?
+            }
+            PlayerCommand::ScrapShips { quote } => self.scrap_selected(content, empire, quote)?,
             PlayerCommand::SplitFleet { fleet, ships } => {
                 let fleet = self.detach(empire, fleet, &ships)?;
                 events.push(TurnEvent::FleetDetached { fleet });
@@ -646,6 +674,13 @@ impl GameState {
             }
             PlayerCommand::SetBuildQueue { colony_id, queue } => {
                 let colony = self.owned_colony(empire, colony_id)?;
+                if colony.build_queue.iter().any(|i| {
+                    matches!(i,BuildItem::Reserved(r) if r.veteran.is_some()) && !queue.contains(i)
+                }) {
+                    return Err(CommandError::Order(
+                        "Confirm destruction of the ship in refit",
+                    ));
+                }
                 if colony.paid_work > 0 && queue.first() != colony.build_queue.first() {
                     return Err(CommandError::Order(
                         "The paid project must stay at the head",

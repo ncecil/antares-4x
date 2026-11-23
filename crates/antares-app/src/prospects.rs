@@ -136,7 +136,10 @@ impl Prospects {
 }
 pub fn detail(ui: &mut Ui, c: &ContentRegistry, s: &Ship) {
     ui.heading(&s.name);
-    ui.label(format!("Ship {} · {} PP", s.id.0, s.recorded_price));
+    ui.label(format!(
+        "Ship {} · {} PP · Crew experience {}",
+        s.id.0, s.recorded_price, s.crew_experience
+    ));
     if let Some(f) = &s.fitted {
         ui.label(format!(
             "{} · {}{}",

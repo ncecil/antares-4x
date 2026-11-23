@@ -235,6 +235,235 @@ fn frontier(c: &ContentRegistry, out: &Path, seed: u64) -> Result<()> {
     );
     Ok(())
 }
+fn queue(
+    g: &mut GameState,
+    c: &ContentRegistry,
+    colony_id: ColonyId,
+    queue: Vec<BuildItem>,
+) -> Result<()> {
+    order(g, c, PlayerCommand::SetBuildQueue { colony_id, queue })?;
+    Ok(())
+}
+fn modernization(c: &ContentRegistry, out: &Path) -> Result<()> {
+    // Select an Advanced opening where an actual research choice improves a frigate.
+    let mut start = None;
+    for seed in 1..=96 {
+        let g = GameState::new_campaign(
+            c,
+            GalaxyConfig {
+                seed,
+                size_id: "medium".into(),
+                player_race_id: "human".into(),
+                empire_count: 2,
+            },
+            Civilization::Advanced,
+            ShipRules::Tactical,
+        )?;
+        let e = &g.empires()[&g.player_empire()];
+        let yards: Vec<_> = g
+            .colonies()
+            .values()
+            .filter(|w| w.owner == e.id)
+            .map(|w| w.id)
+            .collect();
+        if yards.len() < 2 || !e.known_techs.contains("laser_cannon") {
+            continue;
+        }
+        for key in [
+            "battle_pods",
+            "stealth_field",
+            "battle_scanner",
+            "augmented_engines",
+            "inertial_stabilizer",
+            "reinforced_hull",
+            "heavy_armor",
+            "ecm_jammer",
+        ] {
+            if e.can_research(c, &c.techs()[key]) && !e.known_techs.contains(key) {
+                start = Some((g, seed, yards, key));
+                break;
+            }
+        }
+        if start.is_some() {
+            break;
+        }
+    }
+    let (mut g, seed, yards, upgrade) = start.ok_or("No suitable Advanced opening")?;
+    let owner = g.player_empire();
+    let first = yards[0];
+    let second = *yards
+        .iter()
+        .find(|id| g.colonies()[id].star_id != g.colonies()[&first].star_id)
+        .ok_or("No second system")?;
+    let (first, second) = (second, first);
+    let trade = BuildItem::Project("trade_goods".into());
+    let mut fit = Blueprint::empty("frigate", "Courier");
+    fit.shield = Some("none".into());
+    let laser = c
+        .equipment
+        .weapons
+        .iter()
+        .find(|w| w.id == "laser_cannon")
+        .unwrap();
+    fit.banks.push(WeaponBank::standard(laser, 1));
+    let courier = publish(&mut g, c, fit.clone(), None)?;
+    fit.name = "Vanguard".into();
+    let sister = publish(&mut g, c, fit.clone(), None)?;
+    queue(
+        &mut g,
+        c,
+        first,
+        vec![
+            BuildItem::Design(courier.clone()),
+            BuildItem::Design(sister),
+            trade.clone(),
+        ],
+    )?;
+    let ids: Vec<_> = g.colonies()[&first]
+        .build_queue
+        .iter()
+        .filter_map(|i| match i {
+            BuildItem::Reserved(r) => Some(r.ship),
+            _ => None,
+        })
+        .collect();
+    until(&mut g, c, |g| {
+        ids.iter().all(|id| g.ships().contains_key(id))
+    })?;
+    let frontier = g.colonies()[&second].star_id;
+    let scout = launch(&mut g, c, ids[1], frontier)?;
+    research(&mut g, c, upgrade)?;
+    until(&mut g, c, |g| {
+        g.fleets()[&scout].location == FleetLocation::Orbiting(frontier)
+    })?;
+    fit.name = "Courier II".into();
+    fit.specials.push(upgrade.into());
+    let replacement = publish(&mut g, c, fit, Some((courier.id, courier.revision)))?;
+    let focus = ids[0];
+    let veteran = g.ships()[&focus].clone();
+    let sister = g.ships()[&ids[1]].clone();
+    queue(&mut g, c, first, vec![trade.clone(), trade.clone()])?;
+    queue(&mut g, c, second, vec![trade.clone()])?;
+    let home = g.colonies()[&first].star_id;
+    order(
+        &mut g,
+        c,
+        PlayerCommand::Relocate {
+            colony: second,
+            target: Some(home),
+        },
+    )?;
+    let quote = g.refit_offer(c, owner, first, focus, replacement.id)?;
+    until(&mut g, c, |g| {
+        g.empires()[&owner].treasury >= 5 * quote.price
+    })?;
+    g.save_to_file(out.join("modernization.json"))?;
+    let start = g.turn();
+    let balance = g.empires()[&owner].treasury;
+    let before = g.empire_summary(c, owner)?.command_used;
+    let mut build_only = g.clone();
+    queue(
+        &mut build_only,
+        c,
+        second,
+        vec![BuildItem::Design(replacement.clone()), trade.clone()],
+    )?;
+    let BuildItem::Reserved(build) = &build_only.colonies()[&second].build_queue[0] else {
+        return Err("Unreserved build".into());
+    };
+    let built = build.ship;
+    until(&mut build_only, c, |game| game.ships().contains_key(&built))?;
+    assert_eq!(build_only.ships()[&focus], veteran);
+    assert_eq!(
+        build_only.empire_summary(c, owner)?.command_used,
+        before + 1
+    );
+    println!(
+        "Build-only branch retained {} and launched #{} on turn {} with {} BC and {} command.",
+        veteran.name,
+        built.0,
+        build_only.turn(),
+        build_only.empires()[&owner].treasury,
+        before + 1
+    );
+    let mut industry = g.clone();
+    order(
+        &mut industry,
+        c,
+        PlayerCommand::BeginRefit {
+            quote: Box::new(quote.clone()),
+        },
+    )?;
+    until(&mut industry, c, |game| game.ships().contains_key(&focus))?;
+    println!(
+        "Industry-only refit returned {} on turn {} with {} BC and {} command.",
+        veteran.name,
+        industry.turn(),
+        industry.empires()[&owner].treasury,
+        industry.empire_summary(c, owner)?.command_used
+    );
+    let mut retained = g.clone();
+    replay_turn(&mut retained, c)?;
+    assert_eq!(retained.ships()[&focus], veteran);
+    let offer = g.refit_offer(c, owner, first, focus, replacement.id)?;
+    order(
+        &mut g,
+        c,
+        PlayerCommand::BeginRefit {
+            quote: Box::new(offer),
+        },
+    )?;
+    queue(
+        &mut g,
+        c,
+        second,
+        vec![BuildItem::Design(replacement.clone()), trade],
+    )?;
+    let BuildItem::Reserved(r) = &g.colonies()[&second].build_queue[0] else {
+        return Err("Missing replacement".into());
+    };
+    let new = r.ship;
+    let (head, price) = g.buy_quote(c, first)?;
+    order(
+        &mut g,
+        c,
+        PlayerCommand::Buy {
+            colony_id: first,
+            head,
+            price,
+        },
+    )?;
+    let paid = g.empires()[&owner].treasury;
+    replay_turn(&mut g, c)?;
+    let finished = g.turn();
+    assert_eq!(g.ships()[&focus].name, veteran.name);
+    assert_eq!(g.ships()[&focus].recorded_price, replacement.price);
+    until(&mut g, c, |g| g.ships().contains_key(&new))?;
+    assert_eq!(g.ships()[&ids[1]], sister);
+    println!(
+        "Modernization seed {seed}, {upgrade}, turn {start}, {} and {}; {} #{} ({} PP) -> {} PP, refit {} PP, Buy {} BC ({} -> {}), returned turn {}. {} #{} at {}; replacement #{} launched {} for {}. Command {} -> {}.",
+        g.colonies()[&first].name,
+        g.colonies()[&second].name,
+        veteran.name,
+        focus.0,
+        veteran.recorded_price,
+        replacement.price,
+        quote.price,
+        price,
+        balance,
+        paid,
+        finished,
+        sister.name,
+        ids[1].0,
+        g.stars()[&frontier].name,
+        new.0,
+        g.turn(),
+        g.stars()[&g.colonies()[&first].star_id].name,
+        before,
+        g.empire_summary(c, owner)?.command_used
+    );
+    Ok(())
+}
 fn main() -> Result<()> {
     let c =
         ContentRegistry::load(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"))?;
@@ -244,5 +473,6 @@ fn main() -> Result<()> {
         .map(|s| s.parse())
         .transpose()?
         .unwrap_or(1);
-    frontier(&c, Path::new(&dir), seed)
+    frontier(&c, Path::new(&dir), seed)?;
+    modernization(&c, Path::new(&dir))
 }
