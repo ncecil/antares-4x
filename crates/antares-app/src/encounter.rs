@@ -19,7 +19,14 @@ pub fn show(
         ScrollArea::vertical()
             .max_height(ctx.screen_rect().height() * 0.68)
             .show(ui, |ui| match encounter {
+                Encounter::Tactical(_) => {}
                 Encounter::Targets(targets) => {
+                    if g.empires()[&g.player_empire()].ship_rules == ShipRules::Tactical {
+                        let mut on = g.ship_initiative();
+                        if ui.checkbox(&mut on, "Ship initiative").changed() {
+                            *cmd = Some(PlayerCommand::ShipInitiative(on));
+                        }
+                    }
                     let t = targets[0];
                     ui.heading(format!("Encounter at {}", g.stars()[&t.star].name));
                     let fleet = &g.fleets()[&t.fleet];
@@ -119,15 +126,19 @@ pub fn show(
                         for s in r.ships.iter().filter(|s| s.owner == side) {
                             let status = match s.fate {
                                 ShipFate::Holding => {
-                                    format!("Holding · {} structure damage", s.structure_damage)
+                                    format!(
+                                        "Holding · damage {} armor / {} structure",
+                                        s.armor_damage, s.structure_damage
+                                    )
                                 }
                                 ShipFate::Destroyed => "Destroyed".into(),
                                 ShipFate::Stranded => {
                                     "Lost · no friendly retreat destination".into()
                                 }
                                 ShipFate::Retreated(star) => format!(
-                                    "Retreat to {} · {} structure damage",
+                                    "Retreat to {} · damage {} armor / {} structure",
                                     g.stars()[&star].name,
+                                    s.armor_damage,
                                     s.structure_damage
                                 ),
                             };

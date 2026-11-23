@@ -165,6 +165,7 @@ pub enum PanelArt {
 pub struct AssetAtlas {
     data_dir: PathBuf,
     pub hull_images: Vec<RgbaImage>,
+    pub combat_hulls: Vec<Vec<RgbaImage>>,
     pub research_headers: Vec<RgbaImage>,
     pub technology_names: Vec<String>,
     pub home_names: Vec<String>,
@@ -246,7 +247,27 @@ impl AssetAtlas {
             );
         }
 
+        let combat = install.archive("CMBTSHP.LBX")?;
+        let combat_palette = fonts.decode(4, read_palette)?;
+        let mut combat_hulls = Vec::new();
+        // Each installed color group ends with the hull paint ramp.
+        for group in 0..8 {
+            let palette =
+                combat.decode(45 * group + 44, |e| lbx::sprite_palette(e, &combat_palette))?;
+            for hull in [0, 8, 16, 24, 32, 43] {
+                let entry = group * 45 + hull;
+                combat_hulls.push(
+                    [0, 8, 16]
+                        .into_iter()
+                        .map(|frame| {
+                            combat.decode(entry, |e| lbx::decode_keyframe(e, &palette, frame))
+                        })
+                        .collect::<Result<_, _>>()?,
+                );
+            }
+        }
         Ok(Self {
+            combat_hulls,
             hull_images: ships.sprites(
                 &ship_palette,
                 [200, 208, 216, 224, 232, 243, 245, 246, 247].into_iter(),

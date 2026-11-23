@@ -145,7 +145,7 @@ struct SpriteFrame<'a> {
     frame: &'a [u8],
 }
 
-fn sprite_frame<'a>(entry: &'a [u8], base: &Palette) -> Result<SpriteFrame<'a>> {
+fn sprite_frame<'a>(entry: &'a [u8], base: &Palette, index: usize) -> Result<SpriteFrame<'a>> {
     let mut cursor = entry;
     let width = word(&mut cursor)?;
     let height = word(&mut cursor)?;
@@ -176,23 +176,27 @@ fn sprite_frame<'a>(entry: &'a [u8], base: &Palette) -> Result<SpriteFrame<'a>> 
         height,
         flags,
         palette,
-        frame: &entry[table[0]..table[1]],
+        frame: &entry[*table.get(index).ok_or(DecodeError("missing frame"))?
+            ..*table.get(index + 1).ok_or(DecodeError("missing frame"))?],
     })
 }
 
 pub(crate) fn sprite_palette(entry: &[u8], base: &Palette) -> Result<Palette> {
-    Ok(sprite_frame(entry, base)?.palette)
+    Ok(sprite_frame(entry, base, 0)?.palette)
 }
 
 /// Decode the first presentation frame, applying the entry's palette to the caller's base.
 pub fn decode_sprite(entry: &[u8], base: &Palette) -> Result<RgbaImage> {
+    decode_keyframe(entry, base, 0)
+}
+pub(crate) fn decode_keyframe(entry: &[u8], base: &Palette, index: usize) -> Result<RgbaImage> {
     let SpriteFrame {
         width,
         height,
         flags,
         palette,
         mut frame,
-    } = sprite_frame(entry, base)?;
+    } = sprite_frame(entry, base, index)?;
     let mut pixels = vec![0; width * height * 4];
     if flags & 0x0100 != 0 {
         for (&index, pixel) in take(&mut frame, width * height)?

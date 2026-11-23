@@ -5,6 +5,8 @@ use std::collections::BTreeSet;
 
 #[derive(Debug, Deserialize)]
 pub struct StrengthRules {
+    pub range_hit: [i32; 9],
+    pub range_damage: [i32; 9],
     pub drive_speed: Vec<i32>,
     pub crew_attack: [i32; 5],
     pub damage_modifiers: [i32; 11],
@@ -35,6 +37,8 @@ pub struct OrbitalClass {
 }
 #[derive(Debug, Deserialize)]
 pub struct CombatHull {
+    pub crew: u16,
+    pub engines: i32,
     pub dodge: i32,
     pub net_chance: i32,
     pub id: String,
@@ -62,6 +66,13 @@ pub enum WeaponKind {
 }
 #[derive(Debug, Deserialize)]
 pub struct Weapon {
+    #[serde(default)]
+    pub projectile_speed: i32,
+    #[serde(default)]
+    pub projectile_hits: i32,
+    #[serde(default)]
+    pub projectile_defense: i32,
+    pub flags: u16,
     pub min_damage: i32,
     pub max_damage: i32,
     pub id: String,
@@ -872,6 +883,7 @@ impl GameState {
         self.ships.insert(
             r.ship,
             Ship {
+                battle_wear: Default::default(),
                 ai_mission: 0,
                 captain_attack: r.veteran.as_ref().map_or(0, |s| s.captain_attack),
                 structure_damage: 0,

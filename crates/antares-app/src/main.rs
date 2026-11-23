@@ -2,6 +2,7 @@
 
 mod accounts;
 mod art;
+mod battlefield;
 mod campaign;
 mod colonies;
 mod colony;

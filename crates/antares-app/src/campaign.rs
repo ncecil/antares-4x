@@ -18,6 +18,7 @@ enum Screen {
 }
 pub struct Campaign {
     pub game: GameState,
+    battlefield: super::battlefield::Battlefield,
     map: StarMap,
     colonies: Colonies,
     accounts: Option<super::accounts::Account>,
@@ -66,6 +67,7 @@ impl Campaign {
             .rev()
             .collect();
         Self {
+            battlefield: Default::default(),
             game,
             map,
             colonies: Colonies::default(),
@@ -125,6 +127,16 @@ impl Campaign {
         }
     }
     pub fn show(&mut self, ctx: &Context, c: &ContentRegistry, a: &Art) -> Option<MenuAction> {
+        if let Some(Encounter::Tactical(b)) = self.game.encounter() {
+            let (cmd, menu) = self.battlefield.show(ctx, &self.game, c, a, b);
+            if let Some(cmd) = cmd
+                && let Err(e) = self.game.apply_command(c, self.game.player_empire(), cmd)
+            {
+                return Some(MenuAction::Notice(e.to_string()));
+            }
+            return menu;
+        }
+        self.battlefield = Default::default();
         let mut command = None;
         let mut action = None;
         let key = |key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key));

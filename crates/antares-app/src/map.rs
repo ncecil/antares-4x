@@ -18,16 +18,11 @@ impl StarMap {
     pub fn new(g: &GameState, home: Option<StarId>) -> Self {
         let [w, h] = g.galaxy_dimensions();
         let center = home.map_or(vec2(w, h) * 0.5, |id| g.stars()[&id].position.into());
-        // Stable landmarks derived from the generated galaxy, including older saves.
-        let mut rng =
-            SimRng::new((u64::from(center.x.to_bits()) << 32) | u64::from(center.y.to_bits()));
-        let mut clouds = vec![(center + vec2(110., -65.), (rng.next_u64() % 12) as usize)];
-        for _ in 1..(g.stars().len() / 12).clamp(2, 16) {
-            clouds.push((
-                vec2(rng.gen_f32() * w, rng.gen_f32() * h),
-                (rng.next_u64() % 12) as usize,
-            ));
-        }
+        let clouds = g
+            .nebulae()
+            .into_iter()
+            .map(|(pos, kind)| (Vec2::from(pos), kind))
+            .collect();
         Self {
             star: None,
             fleet: None,

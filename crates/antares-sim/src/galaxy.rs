@@ -539,6 +539,7 @@ impl GameState {
         self.ships.insert(
             id,
             Ship {
+                battle_wear: Default::default(),
                 ai_mission: 0,
                 captain_attack: 0,
                 structure_damage: 0,

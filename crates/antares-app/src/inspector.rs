@@ -185,10 +185,7 @@ pub fn fleet(
                 ships: std::collections::BTreeSet::from([s.id]),
             });
         }
-    } else if f.owner == g.player_empire()
-        && g.empires()[&f.owner].ship_rules == ShipRules::Strategic
-        && !g.battle_targets(f.id).is_empty()
-    {
+    } else if f.owner == g.player_empire() && !g.battle_targets(f.id).is_empty() {
         if ui
             .put(
                 area(6., footer + 67., 186., 22.),

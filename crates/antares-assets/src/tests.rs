@@ -175,3 +175,27 @@ fn technology_labels_require_the_complete_installed_table() {
     assert_eq!(lbx::technology_names(&fixture).unwrap().len(), 560);
     assert!(lbx::technology_names(&fixture[8..]).is_err());
 }
+
+#[test]
+fn separate_hull_headings_decode_their_own_keyframe() {
+    let mut entry = Vec::new();
+    for w in [1u16, 1, 0, 2, 0, 0x100] {
+        entry.extend(w.to_le_bytes())
+    }
+    for offset in [24u32, 25, 26] {
+        entry.extend(offset.to_le_bytes())
+    }
+    entry.extend([1, 2]);
+    let mut palette = [[0; 4]; 256];
+    palette[1] = [255, 0, 0, 255];
+    palette[2] = [0, 255, 0, 255];
+    assert_eq!(
+        lbx::decode_keyframe(&entry, &palette, 0).unwrap().pixels,
+        palette[1]
+    );
+    assert_eq!(
+        lbx::decode_keyframe(&entry, &palette, 1).unwrap().pixels,
+        palette[2]
+    );
+    assert!(lbx::decode_keyframe(&entry, &palette, 2).is_err());
+}

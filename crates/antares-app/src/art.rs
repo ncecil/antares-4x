@@ -11,6 +11,7 @@ pub const UV: Rect = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
 
 pub struct Art {
     pub hull_images: Vec<TextureHandle>,
+    pub combat_hulls: Vec<Vec<TextureHandle>>,
     pub research_headers: Vec<TextureHandle>,
     pub panels: BTreeMap<PanelArt, TextureHandle>,
     pub landscapes: Vec<TextureHandle>,
@@ -57,6 +58,18 @@ impl Art {
             ctx.load_texture(name, image, TextureOptions::NEAREST)
         };
         Self {
+            combat_hulls: a
+                .combat_hulls
+                .iter()
+                .enumerate()
+                .map(|(h, frames)| {
+                    frames
+                        .iter()
+                        .enumerate()
+                        .map(|(f, im)| cropped(format!("battle hull {h} face {f}"), im))
+                        .collect()
+                })
+                .collect(),
             hull_images: a
                 .hull_images
                 .iter()

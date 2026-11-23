@@ -314,6 +314,8 @@ impl Colony {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ship {
     #[serde(default)]
+    pub battle_wear: crate::BattleWear,
+    #[serde(default)]
     pub ai_mission: u8,
     #[serde(default)]
     pub captain_attack: i32,

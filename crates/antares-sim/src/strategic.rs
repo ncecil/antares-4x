@@ -499,6 +499,7 @@ impl GameState {
                 name: s.name.clone(),
                 owner: s.owner,
                 structure_damage: s.structure_damage,
+                armor_damage: s.armor_damage,
                 fate: fate.clone(),
             });
             match fate {

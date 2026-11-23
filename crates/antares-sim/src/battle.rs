@@ -25,6 +25,8 @@ pub struct ShipOutcome {
     pub name: String,
     pub owner: EmpireId,
     pub structure_damage: u32,
+    #[serde(default)]
+    pub armor_damage: u32,
     pub fate: ShipFate,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,11 +39,14 @@ pub struct BattleReport {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Encounter {
+    Tactical(Box<TacticalBattle>),
     Targets(Vec<BattleTarget>),
     Result(BattleReport),
 }
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Encounters {
+    #[serde(default)]
+    initiative: bool,
     wars: BTreeSet<(EmpireId, EmpireId)>,
     blockades: BTreeSet<ColonyId>,
     queue: Vec<BattleTarget>,
@@ -49,6 +54,9 @@ pub(crate) struct Encounters {
     turn_events: Option<Vec<TurnEvent>>,
 }
 impl GameState {
+    pub fn ship_initiative(&self) -> bool {
+        self.encounters.initiative
+    }
     pub fn encounter(&self) -> Option<&Encounter> {
         self.encounters.pending.as_ref()
     }
@@ -132,11 +140,8 @@ impl GameState {
             .filter(|t| {
                 let hostile = self.at_war(t.attacker, t.defender);
                 let human = self.player_empire == t.attacker || self.player_empire == t.defender;
-                (hostile
-                    || (arrivals.contains(&t.fleet)
-                        && (t.attacker == self.player_empire || !human)))
-                    && (!human
-                        || self.empires[&self.player_empire].ship_rules == ShipRules::Strategic)
+                hostile
+                    || (arrivals.contains(&t.fleet) && (t.attacker == self.player_empire || !human))
             })
             .collect();
         self.encounters.queue = queue;
@@ -189,6 +194,36 @@ impl GameState {
             return Err(CommandError::NotOwner);
         }
         match cmd {
+            PlayerCommand::ShipInitiative(on)
+                if matches!(self.encounter(), None | Some(Encounter::Targets(_))) =>
+            {
+                self.encounters.initiative = on
+            }
+            PlayerCommand::Tactical(cmd) => {
+                let Some(Encounter::Tactical(mut battle)) = self.encounters.pending.take() else {
+                    return Err(CommandError::Order("No tactical battle in progress"));
+                };
+                match cmd {
+                    TacticalCommand::Order { ship, action } => {
+                        if battle.active().is_none_or(|s| s.owner != empire) {
+                            return Err(CommandError::NotOwner);
+                        }
+                        battle.act(c, &mut self.rng, ship, action)?;
+                    }
+                    TacticalCommand::Pilot | TacticalCommand::Finish => loop {
+                        let ship = battle
+                            .active()
+                            .ok_or(CommandError::Order("No active ship"))?
+                            .id;
+                        let action = battle.pilot(c)?;
+                        battle.act(c, &mut self.rng, ship, action)?;
+                        if cmd == TacticalCommand::Pilot || battle.winner().is_some() {
+                            break;
+                        }
+                    },
+                }
+                self.install_battle(battle)?;
+            }
             PlayerCommand::InspectTargets { fleet } if self.encounter().is_none() => {
                 if self.fleets.get(&fleet).is_none_or(|f| f.owner != empire) {
                     return Err(CommandError::NotOwner);
@@ -219,8 +254,18 @@ impl GameState {
                     }
                 });
                 if engage {
-                    let report = self.fight(c, target)?;
-                    self.encounters.pending = Some(Encounter::Result(report));
+                    if self.empires[&empire].ship_rules == ShipRules::Tactical {
+                        self.begin_war(target);
+                        self.install_battle(Box::new(TacticalBattle::deploy(
+                            self,
+                            c,
+                            target,
+                            self.encounters.initiative,
+                        )?))?;
+                    } else {
+                        let report = self.fight(c, target)?;
+                        self.encounters.pending = Some(Encounter::Result(report));
+                    }
                 } else {
                     return self.next_encounter(c);
                 }
@@ -248,15 +293,28 @@ impl GameState {
         c: &ContentRegistry,
         t: BattleTarget,
     ) -> Result<BattleReport, CommandError> {
+        self.begin_war(t);
+        let report = self.strategic_battle(c, t)?;
+        self.refresh_blockades();
+        Ok(report)
+    }
+    fn install_battle(&mut self, battle: Box<TacticalBattle>) -> Result<(), CommandError> {
+        self.encounters.pending = Some(if let Some(winner) = battle.winner() {
+            let report = self.tactical_return(&battle, winner)?;
+            self.refresh_blockades();
+            Encounter::Result(report)
+        } else {
+            Encounter::Tactical(battle)
+        });
+        Ok(())
+    }
+    fn begin_war(&mut self, t: BattleTarget) {
         self.encounters
             .wars
             .insert((t.attacker.min(t.defender), t.attacker.max(t.defender)));
         for (a, b) in [(t.attacker, t.defender), (t.defender, t.attacker)] {
             self.empires.get_mut(&a).unwrap().visible_empires.insert(b);
         }
-        let report = self.strategic_battle(c, t)?;
-        self.refresh_blockades();
-        Ok(report)
     }
     pub(crate) fn refresh_blockades(&mut self) {
         let blockades: BTreeSet<_> = self
@@ -333,6 +391,7 @@ impl GameState {
                                 || !self.battle_targets(t.fleet).contains(t)
                         })
                 }
+                Some(Encounter::Tactical(b)) => !valid(&b.target) || !b.valid(self),
                 Some(Encounter::Result(r)) => !valid(&r.target) || r.ships.iter().any(|s| {
                     !self.empires.contains_key(&s.owner)
                         || matches!(s.fate,ShipFate::Retreated(id) if !self.stars.contains_key(&id))

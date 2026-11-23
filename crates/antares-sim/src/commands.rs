@@ -5,6 +5,8 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerCommand {
+    Tactical(TacticalCommand),
+    ShipInitiative(bool),
     DecideBattle {
         target: BattleTarget,
         engage: bool,
@@ -327,7 +329,9 @@ impl GameState {
             .ok_or(CommandError::UnknownEmpire(empire))?;
         if matches!(
             cmd,
-            PlayerCommand::DecideBattle { .. }
+            PlayerCommand::Tactical(_)
+                | PlayerCommand::ShipInitiative(_)
+                | PlayerCommand::DecideBattle { .. }
                 | PlayerCommand::AcknowledgeBattle
                 | PlayerCommand::InspectTargets { .. }
         ) {
@@ -343,7 +347,9 @@ impl GameState {
         }
         let mut events = vec![];
         match cmd {
-            PlayerCommand::DecideBattle { .. }
+            PlayerCommand::Tactical(_)
+            | PlayerCommand::ShipInitiative(_)
+            | PlayerCommand::DecideBattle { .. }
             | PlayerCommand::AcknowledgeBattle
             | PlayerCommand::InspectTargets { .. } => unreachable!(),
             PlayerCommand::BeginRefit { quote } => self.begin_refit(content, empire, *quote)?,
