@@ -33,6 +33,13 @@ impl PublicRelation {
 pub struct Relationship {
     pub pact: Pact,
     #[serde(default)]
+    pub trade: Option<TreatyAccount>,
+    #[serde(default)]
+    pub research: Option<TreatyAccount>,
+    /// Twentieths of qualifying income paid to this partner.
+    #[serde(default)]
+    pub tribute: u8,
+    #[serde(default)]
     pub reported: PublicRelation,
     pub willingness: i16,
     pub disposition: i16,
@@ -45,6 +52,11 @@ pub struct Relationship {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Terms {
+    Trade,
+    Research,
+    EndTrade,
+    EndResearch,
+    EndTribute,
     Peace,
     NonAggression,
     Alliance,
@@ -56,6 +68,11 @@ pub enum Terms {
 impl Terms {
     pub fn label(self) -> &'static str {
         match self {
+            Self::Trade => "Trade agreement",
+            Self::Research => "Research agreement",
+            Self::EndTrade => "End trade agreement",
+            Self::EndResearch => "End research agreement",
+            Self::EndTribute => "End tribute",
             Self::Peace => "Peace treaty",
             Self::NonAggression => "Non-aggression pact",
             Self::Alliance => "Alliance",
@@ -66,7 +83,10 @@ impl Terms {
         }
     }
     fn proposal(self) -> bool {
-        matches!(self, Self::Peace | Self::NonAggression | Self::Alliance)
+        matches!(
+            self,
+            Self::Trade | Self::Research | Self::Peace | Self::NonAggression | Self::Alliance
+        )
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,7 +100,11 @@ pub struct Emissary {
 pub(crate) struct Diplomacy {
     pairs: BTreeMap<EmpireId, BTreeMap<EmpireId, Relationship>>,
     offers: BTreeMap<u64, Emissary>,
-    next: u64,
+    pub(crate) next: u64,
+    #[serde(default)]
+    pub(crate) transactions: BTreeMap<u64, DealOffer>,
+    #[serde(default)]
+    pub(crate) concessions: Vec<Concession>,
     wars: BTreeMap<EmpireId, Vec<EmpireId>>,
 }
 impl GameState {
@@ -150,7 +174,7 @@ impl GameState {
             message,
         }
     }
-    fn persona(&self, a: EmpireId) -> usize {
+    pub(crate) fn persona(&self, a: EmpireId) -> usize {
         self.empires[&a]
             .government_plan
             .map_or(3, |p| p.personality as usize)
@@ -198,6 +222,15 @@ impl GameState {
             .iter()
             .any(|id| self.empires[id].race(c).trait_levels[19] > 0)
         {
+            result.push(if r.trade.is_some() { EndTrade } else { Trade });
+            result.push(if r.research.is_some() {
+                EndResearch
+            } else {
+                Research
+            });
+            if r.tribute != 0 {
+                result.push(EndTribute);
+            }
             match r.pact {
                 Pact::None => result.push(NonAggression),
                 Pact::NonAggression => result.push(Alliance),
@@ -206,7 +239,13 @@ impl GameState {
         }
         result
     }
-    fn notice_pair(&self, a: EmpireId, b: EmpireId, detail: &str, events: &mut Vec<TurnEvent>) {
+    pub(crate) fn notice_pair(
+        &self,
+        a: EmpireId,
+        b: EmpireId,
+        detail: &str,
+        events: &mut Vec<TurnEvent>,
+    ) {
         for (observer, other) in [(a, b), (b, a)] {
             events.push(self.diplomatic_notice(
                 observer,
@@ -260,6 +299,19 @@ impl GameState {
             }
         } else {
             match terms {
+                Terms::EndTrade | Terms::EndResearch => {
+                    for (from, to) in [(a, b), (b, a)] {
+                        let r = self.foreign_office(from, to);
+                        if terms == Terms::EndTrade {
+                            r.trade = None;
+                        } else {
+                            r.research = None;
+                        }
+                    }
+                    let r = self.foreign_office(b, a);
+                    r.disposition = (r.disposition - 10).max(-100);
+                }
+                Terms::EndTribute => self.foreign_office(a, b).tribute = 0,
                 Terms::War => {
                     self.diplomacy.wars.entry(a).or_default().push(b);
                 }
@@ -285,13 +337,21 @@ impl GameState {
         }
         Ok(())
     }
-    fn evaluate(&mut self, c: &ContentRegistry, a: EmpireId, b: EmpireId, terms: Terms) -> bool {
+    pub(crate) fn evaluate(
+        &mut self,
+        c: &ContentRegistry,
+        a: EmpireId,
+        b: EmpireId,
+        terms: Terms,
+    ) -> bool {
         let r = self.relationship(b, a).cloned().unwrap_or_default();
         let race = self.empires[&a].race(c);
         let bonus = 50 * i32::from(race.trait_levels[20]) - 50 * i32::from(race.trait_levels[19])
             + 25 * i32::from(race.trait_levels[25])
             + 30 * i32::from(self.empires[&a].known_techs.contains("xeno_psychology"));
         let resistance = match terms {
+            Terms::Trade => 60,
+            Terms::Research => 40,
             Terms::NonAggression => 75,
             Terms::Alliance => 125,
             Terms::Peace => 50,
@@ -321,6 +381,9 @@ impl GameState {
         accept: bool,
         events: &mut Vec<TurnEvent>,
     ) -> Result<(), CommandError> {
+        if self.diplomacy.transactions.contains_key(&id) {
+            return self.answer_deal(c, actor, id, accept, events);
+        }
         let o = self
             .diplomacy
             .offers
@@ -348,7 +411,9 @@ impl GameState {
         accept: bool,
         events: &mut Vec<TurnEvent>,
     ) {
-        if accept {
+        if accept && matches!(terms, Terms::Trade | Terms::Research) {
+            self.open_accounts(c, a, b, terms == Terms::Research);
+        } else if accept {
             if terms == Terms::Peace {
                 self.encounters.wars.remove(&(a.min(b), a.max(b)));
             }
@@ -416,7 +481,13 @@ impl GameState {
             ));
         }
     }
-    fn change_pact(&mut self, c: &ContentRegistry, a: EmpireId, b: EmpireId, pact: Pact) {
+    pub(crate) fn change_pact(
+        &mut self,
+        c: &ContentRegistry,
+        a: EmpireId,
+        b: EmpireId,
+        pact: Pact,
+    ) {
         let lost = self.allied(a, b) && pact != Pact::Alliance;
         for (from, to) in [(a, b), (b, a)] {
             let r = self.foreign_office(from, to);
@@ -426,41 +497,47 @@ impl GameState {
             }
         }
         if lost {
-            let invalid: Vec<_> = self
-                .fleets
-                .values()
-                .filter_map(|f| {
-                    let FleetLocation::InTransit {
-                        origin,
-                        destination,
-                    } = f.location
-                    else {
-                        return None;
-                    };
-                    ([a, b].contains(&f.owner)
-                        && !self.is_star_in_fuel_range(c, f.owner, f.id, destination))
-                    .then_some((f.id, origin, destination))
-                })
-                .collect();
-            for (id, origin, destination) in invalid {
-                let f = self.fleets.get_mut(&id).unwrap();
-                f.location = FleetLocation::InTransit {
-                    origin: destination,
-                    destination: origin,
-                };
-                for s in &f.ships {
-                    self.missions.remove(s);
-                    self.ships.get_mut(s).unwrap().ai_mission = 0;
-                }
-            }
+            self.revalidate_courses(c, &[a, b]);
         }
         self.retire_invasions();
+    }
+    pub(crate) fn revalidate_courses(&mut self, c: &ContentRegistry, owners: &[EmpireId]) {
+        let invalid: Vec<_> = self
+            .fleets
+            .values()
+            .filter_map(|f| {
+                let FleetLocation::InTransit {
+                    origin,
+                    destination,
+                } = f.location
+                else {
+                    return None;
+                };
+                (owners.contains(&f.owner)
+                    && !f.returning
+                    && !self.is_star_in_fuel_range(c, f.owner, f.id, destination))
+                .then_some((f.id, origin, destination))
+            })
+            .collect();
+        for (id, origin, destination) in invalid {
+            let f = self.fleets.get_mut(&id).unwrap();
+            f.location = FleetLocation::InTransit {
+                origin: destination,
+                destination: origin,
+            };
+            f.returning = true;
+            for s in &f.ships {
+                self.missions.remove(s);
+                self.ships.get_mut(s).unwrap().ai_mission = 0;
+            }
+        }
     }
     pub(crate) fn advance_relations(
         &mut self,
         c: &ContentRegistry,
         events: &mut Vec<TurnEvent>,
     ) -> Result<(), CommandError> {
+        self.execute_concessions(c, events)?;
         for row in self.diplomacy.pairs.values_mut() {
             for r in row.values_mut() {
                 r.age = r.age.saturating_add(1);
@@ -550,6 +627,9 @@ impl GameState {
         self.diplomacy
             .offers
             .retain(|_, o| !self.empires[&o.from].eliminated && !self.empires[&o.to].eliminated);
+        self.diplomacy
+            .transactions
+            .retain(|_, o| !self.empires[&o.from].eliminated && !self.empires[&o.to].eliminated);
         if self.conventional_winner().is_some() {
             return Ok(());
         }
@@ -569,6 +649,7 @@ impl GameState {
                     .offers
                     .values()
                     .any(|o| o.from == a && o.to == b)
+                || self.incoming_deals(b).any(|o| o.from == a)
                 || r.age < 2
             {
                 continue;
@@ -602,6 +683,8 @@ impl GameState {
             let mut choice = None;
             for _ in 0..3 {
                 let term = match self.rng.index(20) + 1 {
+                    1..=3 => Terms::Trade,
+                    4..=5 => Terms::Research,
                     6..=9 => Terms::NonAggression,
                     16..=18 => Terms::Alliance,
                     _ => continue,
@@ -625,6 +708,20 @@ impl GameState {
                 && (r.disposition < -35 || personality <= 2 && ratio >= 100)
             {
                 choice = Some(Terms::War);
+            }
+            if choice.is_none() && !war && r.pact != Pact::None {
+                let exchange = self
+                    .deal_choices(c, a, b)
+                    .into_iter()
+                    .find(|d| matches!(d, Deal::Exchange { .. }));
+                if let Some(deal) = exchange {
+                    self.foreign_office(a, b).age = 0;
+                    events.extend(self.apply_command(
+                        c,
+                        a,
+                        PlayerCommand::OfferDeal { other: b, deal },
+                    )?);
+                }
             }
             let Some(terms) = choice else { continue };
             if terms.proposal()
@@ -650,17 +747,33 @@ impl GameState {
         let valid = |a: EmpireId, b: EmpireId| {
             a != b && self.empires.contains_key(&a) && self.empires.contains_key(&b)
         };
-        if self.diplomacy.pairs.iter().any(|(a, row)| {
-            row.iter().any(|(b, r)| {
-                !valid(*a, *b) || r.pact != self.relationship(*b, *a).map_or(Pact::None, |v| v.pact)
+        if !self.valid_deals()
+            || self.diplomacy.pairs.iter().any(|(a, row)| {
+                row.iter().any(|(b, r)| {
+                    !valid(*a, *b)
+                        || r.tribute > 2
+                        || [r.trade, r.research]
+                            .into_iter()
+                            .flatten()
+                            .any(|v| v.target < 0 || v.current > v.target)
+                        || self.relationship(*b, *a).is_none_or(|v| {
+                            r.pact != v.pact
+                                || r.trade.is_some() != v.trade.is_some()
+                                || r.research.is_some() != v.research.is_some()
+                        }) && (r.pact != Pact::None || r.trade.is_some() || r.research.is_some())
+                })
             })
-        }) || self.diplomacy.offers.iter().any(|(id, o)| {
-            *id != o.id || *id >= self.diplomacy.next || !valid(o.from, o.to) || !o.terms.proposal()
-        }) || self
-            .diplomacy
-            .wars
-            .iter()
-            .any(|(a, v)| v.iter().any(|b| !valid(*a, *b)))
+            || self.diplomacy.offers.iter().any(|(id, o)| {
+                *id != o.id
+                    || *id >= self.diplomacy.next
+                    || !valid(o.from, o.to)
+                    || !o.terms.proposal()
+            })
+            || self
+                .diplomacy
+                .wars
+                .iter()
+                .any(|(a, v)| v.iter().any(|b| !valid(*a, *b)))
         {
             return Err(SaveError::InvalidState(
                 "Invalid diplomatic parties, pact or offer".into(),

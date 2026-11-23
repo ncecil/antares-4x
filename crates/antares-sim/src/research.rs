@@ -113,7 +113,7 @@ impl Empire {
         })
     }
 
-    fn receives_outside(&self, c: &ContentRegistry, tech: &Tech) -> bool {
+    pub(crate) fn receives_outside(&self, c: &ContentRegistry, tech: &Tech) -> bool {
         if self.known_techs.contains(&tech.id)
             || tech.tactical_only && self.ship_rules == ShipRules::Strategic
         {

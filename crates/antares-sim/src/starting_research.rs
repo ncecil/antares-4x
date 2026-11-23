@@ -5,7 +5,7 @@ use crate::*;
 pub(crate) struct Preferences {
     pub(crate) personality: u8,
     pub(crate) objective: usize,
-    combat: usize,
+    pub(crate) combat: usize,
     theme: usize,
 }
 
@@ -173,7 +173,7 @@ impl Preferences {
             theme: draw(rng, theme),
         }
     }
-    fn weight(&self, r: &Race, t: &Tech, base: u32) -> u32 {
+    pub(crate) fn weight(&self, r: &Race, t: &Tech, base: u32) -> u32 {
         let cat = t.category;
         let mut w = match (self.combat, cat) {
             (0, 25..=27) | (1, 19 | 30) | (2, 21 | 24 | 29) | (3, 38) => 100,

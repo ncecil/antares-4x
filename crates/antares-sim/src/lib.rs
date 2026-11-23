@@ -7,6 +7,10 @@ macro_rules! table_accessors {
     };
 }
 
+mod agreements;
+mod deals;
+pub use agreements::TreatyAccount;
+pub use deals::*;
 mod diplomacy;
 pub use diplomacy::*;
 mod ai;

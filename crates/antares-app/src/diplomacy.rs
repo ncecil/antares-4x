@@ -12,6 +12,8 @@ pub struct Races {
     audience: bool,
     report: bool,
     confirm: Option<Terms>,
+    deal: Option<Deal>,
+    dealing: bool,
     pub reply: String,
 }
 impl Races {
@@ -39,13 +41,17 @@ impl Races {
                 .incoming_offers(owner)
                 .next()
                 .map(|o| o.from)
+                .or_else(|| g.incoming_deals(owner).next().map(|o| o.from))
                 .or_else(|| contacts.first().map(|e| e.id));
         }
         let mut action = None;
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+            && self.deal.take().is_none()
             && self.confirm.take().is_none()
         {
-            if self.audience || self.report {
+            if self.dealing {
+                self.dealing = false;
+            } else if self.audience || self.report {
                 self.audience = false;
                 self.report = false;
                 self.reply.clear()
@@ -73,7 +79,8 @@ impl Races {
                 ui.heading("Governments");
                 ScrollArea::vertical().show(ui, |ui| {
                     for e in &contacts {
-                        let pending = g.incoming_offers(owner).any(|o| o.from == e.id);
+                        let pending = g.incoming_offers(owner).any(|o| o.from == e.id)
+                            || g.incoming_deals(owner).any(|o| o.from == e.id);
                         let label = if pending {
                             format!("{} · Emissary", e.name)
                         } else {
@@ -113,6 +120,29 @@ impl Races {
                         }
                     },
                 );
+                for (name, account) in [("Trade", r.trade), ("Research", r.research)] {
+                    if let Some(account) = account {
+                        let rev = g
+                            .relationship(b, owner)
+                            .and_then(|r| if name == "Trade" { r.trade } else { r.research });
+                        let unit = |v| {
+                            if name == "Research" && v > 0 {
+                                "RP"
+                            } else {
+                                "BC"
+                            }
+                        };
+                        ui.label(format!(
+                            "{name} · you {:+} {} (target +{}) · {} {:+} {}",
+                            account.current,
+                            unit(account.current),
+                            account.target,
+                            other.name,
+                            rev.map_or(0, |a| a.current),
+                            unit(rev.map_or(0, |a| a.current))
+                        ));
+                    }
+                }
                 ui.separator();
                 let width = (ui.available_width() * 0.4).min(390.);
                 ui.horizontal_top(|ui| {
@@ -127,19 +157,28 @@ impl Races {
                             ui.colored_label(AMBER, &self.reply);
                             ui.separator();
                         }
-                        let offer = g.incoming_offers(owner).find(|o| o.from == b);
-                        if let Some(o) = offer {
+                        let offer = g
+                            .incoming_offers(owner)
+                            .find(|o| o.from == b)
+                            .map(|o| {
+                                (
+                                    o.id,
+                                    format!("{} proposes a {}.", other.name, o.terms.label()),
+                                )
+                            })
+                            .or_else(|| {
+                                g.incoming_deals(owner)
+                                    .find(|o| o.from == b)
+                                    .map(|o| (o.id, o.deal.describe(g, c, b, owner)))
+                            });
+                        if let Some((id, description)) = offer {
                             ui.heading("Incoming emissary");
-                            ui.label(format!(
-                                "{} offers your empire a {}.",
-                                other.name,
-                                o.terms.label()
-                            ));
+                            ui.label(description);
                             ui.horizontal_wrapped(|ui| {
                                 for (label, accept) in [("Accept", true), ("Refuse", false)] {
                                     if ui.button(label).clicked() {
                                         action = Some(Action::Order(PlayerCommand::Answer {
-                                            offer: o.id,
+                                            offer: id,
                                             accept,
                                         }));
                                     }
@@ -148,7 +187,47 @@ impl Races {
                             ui.separator();
                         }
                         let actions = g.political_actions(c, owner, b);
-                        if let Some(terms) = self.confirm {
+                        if let Some(deal) = self.deal.clone() {
+                            ui.heading("Review terms");
+                            ui.label(deal.describe(g, c, owner, b));
+                            if ui.button("Deliver terms").clicked() {
+                                action = Some(Action::Order(PlayerCommand::OfferDeal {
+                                    other: b,
+                                    deal,
+                                }));
+                                self.deal = None;
+                                self.dealing = false;
+                            }
+                            if ui.button("Cancel").clicked() {
+                                self.deal = None;
+                            }
+                        } else if self.dealing {
+                            ui.heading("Gifts, exchanges and demands");
+                            let choices = g.deal_choices(c, owner, b);
+                            for group in ["Exchange technology", "Gifts", "Demands", "Surrender"] {
+                                ui.collapsing(group, |ui| {
+                                    for d in &choices {
+                                        let kind = match d {
+                                            Deal::Exchange { .. } => "Exchange technology",
+                                            Deal::Surrender => "Surrender",
+                                            Deal::GiftTech(_)
+                                            | Deal::GiftCash(_)
+                                            | Deal::GiveSystem(_)
+                                            | Deal::PayTribute(_) => "Gifts",
+                                            _ => "Demands",
+                                        };
+                                        if kind == group
+                                            && ui.button(d.describe(g, c, owner, b)).clicked()
+                                        {
+                                            self.deal = Some(d.clone());
+                                        }
+                                    }
+                                });
+                            }
+                            if ui.button("Back to audience").clicked() {
+                                self.dealing = false;
+                            }
+                        } else if let Some(terms) = self.confirm {
                             ui.label(format!("{} with {}?", terms.label(), other.name));
                             if ui.button("Confirm").clicked() {
                                 action = Some(Action::Order(PlayerCommand::Negotiate {
@@ -193,6 +272,8 @@ impl Races {
                                 .filter(|x| !matches!(x, Terms::Recall | Terms::SendAmbassador))
                             {
                                 let label = match terms {
+                                    Terms::Trade => &art.treaty_labels[0],
+                                    Terms::Research => &art.treaty_labels[1],
                                     Terms::Peace => &art.treaty_labels[2],
                                     Terms::NonAggression => &art.treaty_labels[3],
                                     Terms::Alliance => &art.treaty_labels[4],
@@ -203,7 +284,14 @@ impl Races {
                                     _ => terms.label(),
                                 };
                                 if ui.button(label).clicked() {
-                                    if matches!(terms, Terms::War | Terms::BreakPact) {
+                                    if matches!(
+                                        terms,
+                                        Terms::War
+                                            | Terms::BreakPact
+                                            | Terms::EndTrade
+                                            | Terms::EndResearch
+                                            | Terms::EndTribute
+                                    ) {
                                         self.confirm = Some(terms)
                                     } else {
                                         action = Some(Action::Order(PlayerCommand::Negotiate {
@@ -212,6 +300,9 @@ impl Races {
                                         }));
                                     }
                                 }
+                            }
+                            if ui.button("Gifts, exchanges and demands").clicked() {
+                                self.dealing = true;
                             }
                             if ui.button("Goodbye").clicked() {
                                 self.audience = false;

@@ -423,6 +423,7 @@ impl GameState {
         if self.at_war(attacker, defender) {
             return;
         }
+        self.clear_accounts(attacker, defender);
         self.encounters
             .wars
             .insert((attacker.min(defender), attacker.max(defender)));

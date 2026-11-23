@@ -49,6 +49,9 @@ pub struct EmpireSummary {
     pub freight_upkeep: i32,
     pub treasury: i32,
     pub net_income: i32,
+    pub treaty_bc: i32,
+    pub treaty_rp: i32,
+    pub tribute_net: i32,
     pub food_net: i32,
     pub research_per_turn: i32,
     /// Earliest possible breakthrough at the current output.
@@ -159,6 +162,10 @@ impl GameState {
                 - i64::from(forecast.upkeep)
                 - i64::from(command_cost),
         )?;
+        let (treaty_bc, treaty_rp) = self.account_totals(id)?;
+        let tribute_net = self.tribute_net(content, id)?;
+        income.tax = sum(sum(income.tax, treaty_bc)?, tribute_net)?;
+        income.research = sum(income.research, treaty_rp)?;
         let mut range = 0.0f32;
         for fleet in self.fleets.values().filter(|f| f.owner == id) {
             range = range.max(self.fleet_stats(content, fleet)?.1);
@@ -192,6 +199,9 @@ impl GameState {
             freight_upkeep: forecast.upkeep,
             treasury: empire.treasury,
             net_income: income.tax,
+            treaty_bc,
+            treaty_rp,
+            tribute_net,
             food_net: income.food,
             research_per_turn: income.research,
             active_research_turns,

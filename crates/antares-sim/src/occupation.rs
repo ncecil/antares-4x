@@ -311,7 +311,7 @@ impl GameState {
             self.redirect_settlers(id, col.owner);
         }
     }
-    fn redirect_settlers(&mut self, id: ColonyId, old: EmpireId) {
+    pub(crate) fn redirect_settlers(&mut self, id: ColonyId, old: EmpireId) {
         let fallback = self
             .colonies
             .values()

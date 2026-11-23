@@ -5,6 +5,10 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerCommand {
+    OfferDeal {
+        other: EmpireId,
+        deal: Deal,
+    },
     Negotiate {
         other: EmpireId,
         terms: Terms,
@@ -411,11 +415,18 @@ impl GameState {
             | PlayerCommand::Orbit(_)
             | PlayerCommand::AcknowledgeBattle
             | PlayerCommand::InspectTargets { .. } => unreachable!(),
+            PlayerCommand::OfferDeal { other, deal } => {
+                let mut next = self.clone();
+                next.offer_deal(content, empire, other, deal, &mut events)?;
+                *self = next;
+            }
             PlayerCommand::Negotiate { other, terms } => {
                 self.negotiate(content, empire, other, terms, &mut events)?
             }
             PlayerCommand::Answer { offer, accept } => {
-                self.answer(content, empire, offer, accept, &mut events)?
+                let mut next = self.clone();
+                next.answer(content, empire, offer, accept, &mut events)?;
+                *self = next;
             }
             PlayerCommand::StageInvasion { planet, rally } => {
                 self.stage_invasion(content, empire, planet, rally)?
@@ -877,6 +888,7 @@ impl GameState {
         self.advance_occupation(content, events)?;
         self.train_crews(content);
         self.resolve_economy(content, events)?;
+        self.advance_accounts(content);
         let changed: BTreeSet<_> = events
             .iter()
             .filter_map(|e| match e {
