@@ -9,3 +9,6 @@ antares-assets = { path = "../antares-assets" }
 antares-sim = { path = "../antares-sim" }
 clap.workspace = true
 eframe.workspace = true
+rodio = { version = "0.22", default-features = false, features = ["playback"] }
+serde.workspace = true
+serde_json.workspace = true

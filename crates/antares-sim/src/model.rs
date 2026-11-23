@@ -421,6 +421,8 @@ pub struct Empire {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameState {
     #[serde(default)]
+    pub(crate) galaxy_events: crate::GalacticEvents,
+    #[serde(default)]
     pub(crate) officers: crate::Officers,
     #[serde(default)]
     pub(crate) espionage: crate::Espionage,

@@ -2,6 +2,7 @@
 
 mod accounts;
 mod art;
+mod audio;
 mod battlefield;
 mod campaign;
 mod colonies;
@@ -91,6 +92,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 struct Client {
+    audio: audio::Audio,
     content: ContentRegistry,
     art: Art,
     setup: Setup,
@@ -116,6 +118,7 @@ impl Client {
         });
         let setup = Setup::new(&content);
         let mut client = Self {
+            audio: audio::Audio::new(atlas.data_dir()),
             content,
             setup,
             art: Art::new(ctx, &atlas),
@@ -142,9 +145,17 @@ impl Client {
 }
 impl eframe::App for Client {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F10)) {
+            self.audio.settings_open = !self.audio.settings_open;
+        }
         if let Some(campaign) = &mut self.campaign {
+            let before = campaign.game.turn();
             let action = campaign.show(ctx, &self.content, &self.art);
+            if campaign.game.turn() != before {
+                self.audio.cue(40);
+            }
             match action {
+                Some(MenuAction::Audio) => self.audio.settings_open = true,
                 Some(MenuAction::Save) => match campaign.game.save_to_file(QUICK_SAVE) {
                     Ok(()) => self.notify(format!("Saved {QUICK_SAVE}")),
                     Err(e) => self.notify(e.to_string()),
@@ -159,8 +170,10 @@ impl eframe::App for Client {
             }
         } else {
             match self.setup.show(ctx, &self.content, &self.art) {
+                Some(SetupAction::Audio) => self.audio.settings_open = true,
                 Some(SetupAction::Start) => match self.setup.generate(&self.content) {
                     Ok(game) => {
+                        self.audio.cue(41);
                         self.campaign = Some(Campaign::new(game, &self.content));
                         self.notice = None;
                     }
@@ -170,6 +183,9 @@ impl eframe::App for Client {
                 None => {}
             }
         }
+        self.audio
+            .update(self.campaign.as_ref().and_then(Campaign::track));
+        self.audio.controls(ctx);
         if let Some((message, start)) = &self.notice {
             let lifetime = Duration::from_secs(6);
             if let Some(remaining) = lifetime.checked_sub(start.elapsed()) {
@@ -190,10 +206,12 @@ impl eframe::App for Client {
     }
 }
 enum SetupAction {
+    Audio,
     Start,
     Load,
 }
 struct Setup {
+    options: antares_sim::CampaignOptions,
     difficulty: Difficulty,
     civilization: Civilization,
     ship_rules: ShipRules,
@@ -213,6 +231,7 @@ impl Setup {
             .get("human")
             .unwrap_or_else(|| content.races().first_key_value().unwrap().1);
         Self {
+            options: Default::default(),
             difficulty: Difficulty::Average,
             civilization: Civilization::Average,
             ship_rules: ShipRules::Tactical,
@@ -232,7 +251,7 @@ impl Setup {
                 "Enter a whole-number seed between 0 and 18446744073709551615.".to_owned()
             })?,
         };
-        GameState::new_campaign_at_difficulty(
+        GameState::new_campaign_with_options(
             content,
             GalaxyConfig {
                 seed,
@@ -243,6 +262,7 @@ impl Setup {
             self.civilization,
             self.ship_rules,
             self.difficulty,
+            self.options,
         )
         .map_err(|e| e.to_string())
     }
@@ -357,6 +377,9 @@ impl Setup {
                                 }
                             });
                         ui.end_row();
+                        ui.checkbox(&mut self.options.random_events, "Random Events");
+                        ui.checkbox(&mut self.options.antaran_attacks, "Antaran Attacks");
+                        ui.end_row();
                         ui.label("Galaxy seed");
                         ui.add(
                             TextEdit::singleline(&mut self.seed)
@@ -369,6 +392,9 @@ impl Setup {
                 ui.horizontal(|ui| {
                     if ui.add(primary("New Game")).clicked() {
                         action = Some(SetupAction::Start);
+                    }
+                    if ui.button("Audio").clicked() {
+                        action = Some(SetupAction::Audio);
                     }
                     if ui.button("Load Save").on_hover_text(QUICK_SAVE).clicked() {
                         action = Some(SetupAction::Load);

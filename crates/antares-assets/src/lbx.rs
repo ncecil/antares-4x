@@ -4,7 +4,7 @@ use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 #[error("invalid LBX data: {0}")]
-pub struct DecodeError(&'static str);
+pub struct DecodeError(pub(crate) &'static str);
 type Result<T> = std::result::Result<T, DecodeError>;
 
 fn take<'a>(data: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {

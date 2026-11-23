@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, path::Path};
 use thiserror::Error;
 
-pub const SAVE_VERSION: u32 = 11;
+pub const SAVE_VERSION: u32 = 12;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveFile {
@@ -94,6 +94,10 @@ impl GameState {
                 }
             }
         }
+        if header.save_version < 12 {
+            save.state.galaxy_events = GalacticEvents::migrated(save.state.turn, save.state.rng);
+        }
+        save.state.validate_galactic_events()?;
         save.state.validate_links()?;
         if header.save_version < 4 {
             static VANILLA: std::sync::OnceLock<Result<ContentRegistry, String>> =

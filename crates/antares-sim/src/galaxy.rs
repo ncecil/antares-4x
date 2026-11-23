@@ -111,6 +111,23 @@ impl GameState {
         ship_rules: ShipRules,
         difficulty: Difficulty,
     ) -> Result<Self, GalaxyError> {
+        Self::new_campaign_with_options(
+            content,
+            config,
+            civilization,
+            ship_rules,
+            difficulty,
+            CampaignOptions::default(),
+        )
+    }
+    pub fn new_campaign_with_options(
+        content: &ContentRegistry,
+        config: GalaxyConfig,
+        civilization: Civilization,
+        ship_rules: ShipRules,
+        difficulty: Difficulty,
+        options: CampaignOptions,
+    ) -> Result<Self, GalaxyError> {
         let size = content
             .sizes
             .get(&config.size_id)
@@ -127,6 +144,8 @@ impl GameState {
         }
         let mut rng = SimRng::new(config.seed);
         let mut name_draws = Vec::new();
+        let mut discoveries = Vec::new();
+        let mut wormholes = 0;
         let mut stars = BTreeMap::new();
         let mut planets = BTreeMap::new();
         for index in 0..size.star_count {
@@ -197,6 +216,11 @@ impl GameState {
                     }
                 }
                 if let Some(k) = weighted(&mut rng, weights) {
+                    match k {
+                        1 => wormholes += 1,
+                        2 | 3 | 7 | 8 => discoveries.push((id, k)),
+                        _ => {}
+                    }
                     let special = match k {
                         4 => Special::Gold,
                         5 => Special::Gems,
@@ -222,6 +246,7 @@ impl GameState {
         let first = StarId(rng.index(stars.len()) as u32);
         let homes = home_stars(&stars, first, config.empire_count);
         let mut state = Self {
+            galaxy_events: GalacticEvents::new(options, config.seed),
             difficulty,
             encounters: Default::default(),
             missions: BTreeMap::new(),
@@ -438,6 +463,7 @@ impl GameState {
         state.register_contacts(false, &mut greetings);
         state.archive_reports(content, &greetings);
         state.initialize_officers(content, civilization == Civilization::Advanced);
+        state.populate_discoveries(content, &discoveries, wormholes);
         Ok(state)
     }
 

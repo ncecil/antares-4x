@@ -1,0 +1,261 @@
+use antares_assets::audio::{AudioBank, AudioLibrary};
+use eframe::egui::{self, Context};
+use rodio::{DeviceSinkBuilder, MixerDeviceSink, Player, Source, buffer::SamplesBuffer};
+use serde::{Deserialize, Serialize};
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+    sync::mpsc,
+    time::Duration,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Track {
+    Galaxy(usize),
+    Design,
+    Science,
+    News,
+}
+impl Track {
+    fn resource(self) -> (AudioBank, usize) {
+        match self {
+            Self::Galaxy(n) => (AudioBank::Stream, n),
+            Self::Design => (AudioBank::Stream, 8),
+            Self::Science => (AudioBank::StreamHd, 17),
+            Self::News => (AudioBank::StreamHd, 18),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+struct Levels {
+    music: u8,
+    sound: u8,
+    muted: bool,
+}
+impl Default for Levels {
+    fn default() -> Self {
+        Self {
+            music: 60,
+            sound: 80,
+            muted: false,
+        }
+    }
+}
+impl Levels {
+    fn gain(self, volume: u8) -> f32 {
+        if self.muted {
+            0.
+        } else {
+            f32::from(volume.min(100)) / 100.
+        }
+    }
+}
+
+pub fn profile_dir() -> PathBuf {
+    env::var_os("ANTARES_PROFILE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            env::var_os("XDG_DATA_HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".local/share")
+                })
+                .join("antares")
+        })
+}
+struct Output {
+    music: Player,
+    sound: Player,
+    device: MixerDeviceSink,
+    errors: mpsc::Receiver<String>,
+}
+impl Output {
+    fn open() -> Result<Self, String> {
+        let (tx, errors) = mpsc::channel();
+        let device = DeviceSinkBuilder::from_default_device()
+            .and_then(|b| {
+                b.with_error_callback(move |e| {
+                    let _ = tx.send(e.to_string());
+                })
+                .open_sink_or_fallback()
+            })
+            .map_err(|e| format!("Select an audio output device and retry: {e}"))?;
+        Ok(Self {
+            music: Player::connect_new(device.mixer()),
+            sound: Player::connect_new(device.mixer()),
+            device,
+            errors,
+        })
+    }
+}
+pub struct Audio {
+    library: Result<AudioLibrary, String>,
+    output: Option<Output>,
+    pub settings_open: bool,
+    diagnostic: Option<String>,
+    levels: Levels,
+    path: PathBuf,
+    playing: Option<Track>,
+    background: Track,
+    cues: std::collections::BTreeMap<usize, SamplesBuffer>,
+}
+
+impl Audio {
+    pub fn new(dir: &Path) -> Self {
+        let path = profile_dir().join("audio.json");
+        let prefs = match fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(io::Error::other),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Levels::default()),
+            Err(e) => Err(e),
+        };
+        let mut this = Self {
+            library: AudioLibrary::open(dir).map_err(|e| e.to_string()),
+            output: None,
+            settings_open: false,
+            diagnostic: prefs
+                .as_ref()
+                .err()
+                .map(|e| format!("Read {}: {e}", path.display())),
+            levels: prefs.unwrap_or_default(),
+            path,
+            playing: None,
+            background: Track::Galaxy(
+                1 + (std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs()
+                    % 3) as usize,
+            ),
+            cues: Default::default(),
+        };
+        this.reopen();
+        this
+    }
+    fn warn(&mut self, message: String) {
+        eprintln!("Antares audio: {message}");
+        self.diagnostic = Some(message);
+    }
+    fn reopen(&mut self) {
+        self.playing = None;
+        match Output::open() {
+            Ok(o) => self.output = Some(o),
+            Err(e) => {
+                self.output = None;
+                self.warn(e);
+            }
+        }
+        self.apply_levels();
+    }
+    fn apply_levels(&self) {
+        if let Some(o) = &self.output {
+            o.music.set_volume(self.levels.gain(self.levels.music));
+            o.sound.set_volume(self.levels.gain(self.levels.sound));
+        }
+    }
+    fn load(&mut self, bank: AudioBank, index: usize) -> Result<SamplesBuffer, String> {
+        let pcm = self
+            .library
+            .as_mut()
+            .map_err(|e| e.clone())?
+            .sample(bank, index)
+            .map_err(|e| format!("{e}. Check this archive in the selected MOO2 install."))?;
+        Ok(SamplesBuffer::new(pcm.channels, pcm.rate, pcm.samples))
+    }
+    pub fn update(&mut self, context: Option<Track>) {
+        if let Some(e) = self.output.as_ref().and_then(|o| o.errors.try_recv().ok()) {
+            self.output = None;
+            self.warn(format!("Audio output lost: {e}. Open Audio and retry."));
+        }
+        let track = context.unwrap_or(self.background);
+        if self.output.is_none() || self.playing == Some(track) {
+            return;
+        }
+        self.playing = Some(track);
+        let (bank, id) = track.resource();
+        match self.load(bank, id) {
+            Ok(source) => {
+                let o = self.output.as_mut().unwrap();
+                o.music = Player::connect_new(o.device.mixer());
+                o.music.set_volume(self.levels.gain(self.levels.music));
+                let fade = Duration::from_millis(160);
+                if track == Track::Science {
+                    o.music.append(source.fade_in(fade));
+                    let (bank, id) = self.background.resource();
+                    match self.load(bank, id) {
+                        Ok(bg) => self
+                            .output
+                            .as_ref()
+                            .unwrap()
+                            .music
+                            .append(bg.repeat_infinite().fade_in(fade)),
+                        Err(e) => self.warn(e),
+                    }
+                } else {
+                    o.music.append(source.repeat_infinite().fade_in(fade));
+                }
+            }
+            Err(e) => self.warn(e),
+        }
+    }
+    pub fn cue(&mut self, id: usize) {
+        if self.output.is_none() || self.levels.gain(self.levels.sound) == 0. {
+            return;
+        }
+        if !self.cues.contains_key(&id) {
+            match self.load(AudioBank::Sound, id) {
+                Ok(sample) => {
+                    self.cues.insert(id, sample);
+                }
+                Err(e) => {
+                    self.warn(e);
+                    return;
+                }
+            }
+        }
+        let o = self.output.as_mut().unwrap();
+        o.sound = Player::connect_new(o.device.mixer());
+        o.sound.set_volume(self.levels.gain(self.levels.sound));
+        o.sound.append(self.cues[&id].clone());
+    }
+    fn save(&self) -> io::Result<()> {
+        let dir = self.path.parent().unwrap();
+        fs::create_dir_all(dir)?;
+        let tmp = dir.join(format!("audio.{}.tmp", std::process::id()));
+        fs::write(&tmp, serde_json::to_vec(&self.levels)?)?;
+        fs::rename(tmp, &self.path)
+    }
+    pub fn controls(&mut self, ctx: &Context) {
+        if !self.settings_open {
+            return;
+        }
+        let mut open = true;
+        egui::Window::new("Audio")
+            .open(&mut open)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                let music =
+                    ui.add(egui::Slider::new(&mut self.levels.music, 0..=100).text("Music"));
+                let sound =
+                    ui.add(egui::Slider::new(&mut self.levels.sound, 0..=100).text("Sound"));
+                let mute = ui.checkbox(&mut self.levels.muted, "Mute");
+                if music.changed() || sound.changed() || mute.changed() {
+                    self.apply_levels();
+                    if let Err(e) = self.save() {
+                        self.warn(format!("Save {}: {e}", self.path.display()));
+                    }
+                }
+                if ui.button("Preview sound").clicked() {
+                    self.cue(40);
+                }
+                if let Some(d) = &self.diagnostic {
+                    ui.label(d);
+                }
+                if ui.button("Retry audio output").clicked() {
+                    self.diagnostic = None;
+                    self.reopen();
+                }
+            });
+        self.settings_open = open;
+    }
+}

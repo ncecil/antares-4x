@@ -179,6 +179,19 @@ impl StarMap {
             }
         }
         let cursor = r.interact_pointer_pos().or(r.hover_pos());
+        for s in g.stars().values() {
+            if let Some(exit) = g.known_wormhole(human.id, s.id)
+                && (s.id < exit || g.known_wormhole(human.id, exit).is_none())
+            {
+                let ends = [project(s.position), project(g.stars()[&exit].position)];
+                p.extend(Shape::dashed_line(
+                    &ends,
+                    Stroke::new(1.5_f32, Color32::from_rgb(153, 105, 210)),
+                    6.,
+                    4.,
+                ));
+            }
+        }
         let mut hit_star = None;
         for s in g.stars().values() {
             let at = project(s.position);

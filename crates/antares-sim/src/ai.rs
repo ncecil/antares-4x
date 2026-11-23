@@ -27,9 +27,13 @@ impl GameState {
                 self.apply_command(c, owner, PlayerCommand::SelectResearch { tech_id })?;
             }
             self.plan_agents(c, owner)?;
-            self.plan_defense(c, owner)?;
-            self.plan_offense(c, owner)?;
-            let sites = self.plan_frontier(c, owner)?;
+            let sites = if self.flux_blocks(c, owner) {
+                vec![]
+            } else {
+                self.plan_defense(c, owner)?;
+                self.plan_offense(c, owner)?;
+                self.plan_frontier(c, owner)?
+            };
             let colonies: Vec<_> = self.forecast(c, owner)?.colonies.into_keys().collect();
             let [mut rw, mut iw] = c.civilization.balance_weights;
             rw += self.empires[&owner]

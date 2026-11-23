@@ -57,6 +57,11 @@ impl GameState {
             .planets
             .get(&target)
             .ok_or(CommandError::UnknownPlanet(target))?;
+        if fleet.location != FleetLocation::Orbiting(p.star_id) && self.flux_blocks(c, owner) {
+            return Err(CommandError::Order(
+                "Hyperspace flux prevents departure until the disturbance clears",
+            ));
+        }
         if !self.charted(owner, p.star_id) {
             return Err(CommandError::Order("Survey this system first"));
         }

@@ -251,6 +251,7 @@ pub struct CivilizationRules {
 }
 #[derive(Debug)]
 pub struct ContentRegistry {
+    pub events: Vec<crate::EventRule>,
     pub officers: crate::OfficerRules,
     pub equipment: crate::Equipment,
     pub(crate) civilization: CivilizationRules,
@@ -357,6 +358,7 @@ impl ContentRegistry {
     pub(crate) fn vanilla() -> Result<Self, ContentError> {
         Self::read_pack(Path::new("vanilla"), |file| {
             Ok(match file {
+                "events.toml" => include_str!("../../../data/vanilla/events.toml"),
                 "officers.toml" => include_str!("../../../data/vanilla/officers.toml"),
                 "buildings.toml" => include_str!("../../../data/vanilla/buildings.toml"),
                 "civilization.toml" => include_str!("../../../data/vanilla/civilization.toml"),
@@ -394,7 +396,27 @@ impl ContentRegistry {
                 index(file, catalog.$key, |entry| &entry.id)?
             }};
         }
+        #[derive(Deserialize)]
+        struct EventPack {
+            events: Vec<crate::EventRule>,
+        }
+        let mut pack: EventPack = parse(&dir.join("events.toml"), &read("events.toml")?)?;
+        pack.events.sort_by_key(|e| e.slot);
+        let ids: BTreeSet<_> = pack.events.iter().map(|e| &e.id).collect();
+        if pack.events.is_empty()
+            || ids.len() != pack.events.len()
+            || pack
+                .events
+                .iter()
+                .enumerate()
+                .any(|(i, e)| e.slot != i || e.id.is_empty())
+        {
+            return Err(ContentError::Invalid(
+                "Event slots and identifiers must be unique and ordered from zero".into(),
+            ));
+        }
         let mut registry = Self {
+            events: pack.events,
             officers: parse(&dir.join("officers.toml"), &read("officers.toml")?)?,
             equipment: parse(&dir.join("equipment.toml"), &read("equipment.toml")?)?,
             fields: catalog!(fields, crate::ResearchField),

@@ -5,6 +5,7 @@ use eframe::egui::*;
 use std::collections::VecDeque;
 
 pub enum MenuAction {
+    Audio,
     Save,
     Load,
     Setup,
@@ -79,6 +80,17 @@ impl Campaign {
             feed,
         }
     }
+    pub fn track(&self) -> Option<super::audio::Track> {
+        if self.game.pending_news().is_some() {
+            Some(super::audio::Track::News)
+        } else if self.research {
+            Some(super::audio::Track::Science)
+        } else if matches!(&self.screen, Screen::Build(d) if d.designer.is_some()) {
+            Some(super::audio::Track::Design)
+        } else {
+            None
+        }
+    }
     fn visit(&mut self, target: Destination) {
         self.summary = None;
         if matches!(target, Destination::Research) {
@@ -139,6 +151,66 @@ impl Campaign {
         }
     }
     pub fn show(&mut self, ctx: &Context, c: &ContentRegistry, a: &Art) -> Option<MenuAction> {
+        if let Some(news) = self.game.pending_news().cloned() {
+            let mut acknowledge = false;
+            let mut inspect = None;
+            let mut menu = None;
+            CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                a.backdrop(ui.painter(), ui.max_rect(), Vec2::ZERO);
+                let full = ui.max_rect();
+                let h = full.height().min(full.width() * 0.75);
+                let rect = Rect::from_center_size(full.center(), vec2(h * 4. / 3., h));
+                picture(ui, &a.panels[&PanelArt::Broadcast], rect);
+                let card = Rect::from_min_max(
+                    pos2(rect.left() + 16., rect.bottom() - h * 0.33),
+                    rect.right_bottom() - vec2(16., 10.),
+                );
+                ui.scope_builder(UiBuilder::new().max_rect(card), |ui| {
+                    Frame::window(ui.style())
+                        .fill(Color32::from_rgb(13, 22, 37))
+                        .show(ui, |ui| {
+                            ui.set_min_width(card.width() - 35.);
+                            ui.heading("Galactic News Network");
+                            ui.label(format!(
+                                "Stardate {:.1}  ·  Turn {}",
+                                self.game.stardate(),
+                                news.turn
+                            ));
+                            ui.label(RichText::new(&news.message).size(17.));
+                            ui.horizontal(|ui| {
+                                acknowledge = ui.button("Continue").clicked();
+                                if let Destination::System(star) = news.target
+                                    && let Some(col) = self.game.colonies().values().find(|v| {
+                                        v.star_id == star && v.owner == self.game.player_empire()
+                                    })
+                                    && ui.button("Inspect colony").clicked()
+                                {
+                                    inspect = Some(col.id);
+                                    acknowledge = true;
+                                }
+                                if ui.button("Save").clicked() {
+                                    menu = Some(MenuAction::Save);
+                                }
+                            });
+                        });
+                });
+            });
+            if acknowledge {
+                match self.game.apply_command(
+                    c,
+                    self.game.player_empire(),
+                    PlayerCommand::AcknowledgeNews,
+                ) {
+                    Ok(_) => {
+                        if let Some(id) = inspect {
+                            self.visit(Destination::Colony(id));
+                        }
+                    }
+                    Err(e) => return Some(MenuAction::Notice(e.to_string())),
+                }
+            }
+            return menu;
+        }
         if let Some(Encounter::Tactical(b)) = self.game.encounter() {
             let (cmd, menu) = self.battlefield.show(ctx, &self.game, c, a, b);
             if let Some(cmd) = cmd
@@ -349,16 +421,17 @@ impl Campaign {
                         let p = Panel::new(r, vec2(640., 44.));
                         for (i, label) in [
                             "Home", "Info", "Research", "Planets", "− Zoom", "+ Zoom", "Fit",
-                            "Save", "Load", "New game", "Fleets", "Races", "Officers",
+                            "Save", "Load", "New game", "Fleets", "Races", "Officers", "Audio",
                         ]
                         .iter()
                         .enumerate()
                         {
-                            let width = 622. / 13.;
+                            let width = 622. / 14.;
                             let area = p.area(9. + i as f32 * width, 1., width - 1., 43.);
                             let clicked = a.deck_button(ui, p, area, label).clicked();
                             if clicked && active {
                                 match i {
+                                    13 => action = Some(MenuAction::Audio),
                                     12 => self.officers = Some(Default::default()),
                                     11 => self.diplomacy = Some(Default::default()),
                                     10 => self.ops = Some(Default::default()),

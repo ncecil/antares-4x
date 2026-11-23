@@ -5,6 +5,7 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerCommand {
+    AcknowledgeNews,
     Officer {
         id: LeaderId,
         order: OfficerOrder,
@@ -160,6 +161,10 @@ pub enum PlayerCommand {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TurnEvent {
+    News {
+        observer: EmpireId,
+        report: Report,
+    },
     Officer {
         owner: EmpireId,
         id: LeaderId,
@@ -397,6 +402,13 @@ impl GameState {
             .empires
             .get(&empire)
             .ok_or(CommandError::UnknownEmpire(empire))?;
+        if matches!(cmd, PlayerCommand::AcknowledgeNews) {
+            if empire != self.player_empire || self.galaxy_events.news.is_empty() {
+                return Err(CommandError::Order("No pending broadcast"));
+            }
+            self.galaxy_events.news.pop_front();
+            return Ok(vec![]);
+        }
         if self.encounter().is_none() && (self.conventional_winner().is_some() || actor.eliminated)
         {
             return Err(CommandError::Order(
@@ -426,8 +438,21 @@ impl GameState {
                 "Finish the encounter before issuing other orders",
             ));
         }
+        if self.flux_blocks(content, empire)
+            && matches!(
+                cmd,
+                PlayerCommand::MoveFleet { .. }
+                    | PlayerCommand::LaunchInvasion { .. }
+                    | PlayerCommand::Intercept { .. }
+            )
+        {
+            return Err(CommandError::Order(
+                "Hyperspace flux prevents departure until the disturbance clears",
+            ));
+        }
         let mut events = vec![];
         match cmd {
+            PlayerCommand::AcknowledgeNews => unreachable!(),
             PlayerCommand::Tactical(_)
             | PlayerCommand::ShipInitiative(_)
             | PlayerCommand::DecideBattle { .. }
@@ -896,6 +921,7 @@ impl GameState {
                 // A missing pack definition or exhausted ID late in resolution must roll back
                 // fleet arrivals and production completed earlier in this same turn.
                 let mut next = self.clone();
+                next.galaxy_events.news.clear();
                 next.refresh_contacts(content);
                 next.register_contacts(false, &mut events);
                 next.advance_relations(content, &mut events)?;
@@ -942,6 +968,8 @@ impl GameState {
         self.advance_settlers(content, events)?;
         self.record_history(content);
         self.turn = self.turn.checked_add(1).ok_or(CommandError::LimitReached)?;
+        self.advance_galactic_events(content, events)?;
+        self.reconcile_officers();
         self.retire_invasions();
         self.record_surveys(content);
         self.refresh_contacts(content);
@@ -1046,9 +1074,18 @@ impl GameState {
 
     pub(crate) fn in_range(&self, empire: EmpireId, destination: StarId, range: f32) -> bool {
         let dest = self.stars[&destination].position;
-        self.supply_stars(empire)
-            .iter()
-            .any(|id| distance(self.stars[id].position, dest) <= range * PARSECS_TO_WORLD)
+        self.supply_stars(empire).iter().any(|id| {
+            distance(self.stars[id].position, dest) <= range * PARSECS_TO_WORLD
+                || self
+                    .galaxy_events
+                    .wormholes
+                    .get(&destination)
+                    .is_some_and(|exit| {
+                        self.charted(empire, *exit)
+                            && distance(self.stars[id].position, self.stars[exit].position)
+                                <= range * PARSECS_TO_WORLD
+                    })
+        })
     }
     pub fn is_star_in_fuel_range(
         &self,
@@ -1072,6 +1109,9 @@ impl GameState {
         destination: StarId,
     ) -> Option<u32> {
         let fleet = self.fleets.get(&fleet_id)?;
+        if self.wormhole_transit(fleet, destination) {
+            return Some(1);
+        }
         let (speed, _) = self.fleet_stats(content, fleet).ok()?;
         let d = distance(fleet.position, self.stars.get(&destination)?.position);
         Some((d / (speed * PARSECS_TO_WORLD)).ceil() as u32)
@@ -1092,38 +1132,58 @@ impl GameState {
             .collect();
         for (id, destination) in moving {
             let (speed, _) = self.fleet_stats(content, &self.fleets[&id])?;
-            let step = speed * PARSECS_TO_WORLD;
+            let step = if self.wormhole_transit(&self.fleets[&id], destination) {
+                f32::INFINITY
+            } else {
+                speed * PARSECS_TO_WORLD
+            };
             let dest = self.stars[&destination].position;
             let fleet = self.fleets.get_mut(&id).unwrap();
             let remaining = distance(fleet.position, dest);
             if remaining <= step {
-                fleet.returning = false;
-                fleet.position = dest;
-                fleet.location = FleetLocation::Orbiting(destination);
-                if self
-                    .empires
-                    .get_mut(&fleet.owner)
-                    .unwrap()
-                    .explored_stars
-                    .insert(destination)
-                {
-                    events.push(TurnEvent::StarExplored {
-                        empire: fleet.owner,
-                        star_id: destination,
-                    });
-                }
-                let owner = fleet.owner;
-                self.search_artifacts(content, owner, destination, events);
-                events.push(TurnEvent::FleetArrived {
-                    fleet_id: id,
-                    star_id: destination,
-                });
+                self.arrive(content, id, destination, events)?;
             } else {
                 for (pos, target) in fleet.position.iter_mut().zip(dest) {
                     *pos += (target - *pos) * (step / remaining);
                 }
             }
         }
+        Ok(())
+    }
+    pub(crate) fn arrive(
+        &mut self,
+        content: &ContentRegistry,
+        id: FleetId,
+        destination: StarId,
+        events: &mut Vec<TurnEvent>,
+    ) -> Result<(), CommandError> {
+        let dest = self.stars[&destination].position;
+        let fleet = self
+            .fleets
+            .get_mut(&id)
+            .ok_or(CommandError::UnknownFleet(id))?;
+        fleet.returning = false;
+        fleet.position = dest;
+        fleet.location = FleetLocation::Orbiting(destination);
+        if self
+            .empires
+            .get_mut(&fleet.owner)
+            .unwrap()
+            .explored_stars
+            .insert(destination)
+        {
+            events.push(TurnEvent::StarExplored {
+                empire: fleet.owner,
+                star_id: destination,
+            });
+        }
+        let owner = fleet.owner;
+        self.discover_site(content, owner, destination, events)?;
+        self.search_artifacts(content, owner, destination, events);
+        events.push(TurnEvent::FleetArrived {
+            fleet_id: id,
+            star_id: destination,
+        });
         Ok(())
     }
 }

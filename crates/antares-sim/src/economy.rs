@@ -142,8 +142,12 @@ impl GameState {
             .ok_or(CommandError::UnknownEmpire(id))?;
         let mut income = Income::default();
         let forecast = self.forecast(content, id)?;
-        for y in forecast.colonies.values() {
+        for (colony, y) in &forecast.colonies {
             income.add(y.gross_income, y)?;
+            let col = &self.colonies[colony];
+            if self.colony_crisis("plague", col) || self.colony_crisis("supernova", col) {
+                income.research -= y.research;
+            }
         }
         let (command_capacity, command_used) = self.command_account(content, id)?;
         let command_cost = amount(10 * i64::from((command_used - command_capacity).max(0)))?;
@@ -259,6 +263,9 @@ impl GameState {
             }
         }
         for (id, yields) in forecasts {
+            if self.colony_crisis("time_anomaly", &self.colonies[&id]) {
+                continue;
+            }
             self.apply_growth(content, id, &yields, events)?;
             let col = &self.colonies[&id];
             let head = col.build_queue.first().cloned();

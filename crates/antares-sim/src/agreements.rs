@@ -20,6 +20,27 @@ impl GameState {
             .count()
             .min(i32::MAX as usize) as i32
     }
+    fn treaty_base(&self, a: EmpireId, b: EmpireId, research: bool) -> i32 {
+        let base = self
+            .treaty_population(a, research)
+            .min(self.treaty_population(b, research))
+            / 2;
+        if !research
+            && self
+                .galaxy_events
+                .active
+                .get("pirate_activity")
+                .is_some_and(|e| {
+                    self.colonies.values().any(|col| {
+                        (col.owner == a || col.owner == b) && Some(col.star_id) == e.star
+                    })
+                })
+        {
+            base / 2
+        } else {
+            base
+        }
+    }
     fn treaty_goal(&self, c: &ContentRegistry, owner: EmpireId, base: i32, research: bool) -> i32 {
         let e = &self.empires[&owner];
         let race = e.race(c);
@@ -49,10 +70,7 @@ impl GameState {
         b: EmpireId,
         research: bool,
     ) {
-        let base = self
-            .treaty_population(a, research)
-            .min(self.treaty_population(b, research))
-            / 2;
+        let base = self.treaty_base(a, b, research);
         for (owner, other) in [(a, b), (b, a)] {
             let account = Some(TreatyAccount {
                 current: -base,
@@ -89,10 +107,7 @@ impl GameState {
                 }
                 for (research, stored) in [(false, r.trade), (true, r.research)] {
                     let Some(old) = stored else { continue };
-                    let base = self
-                        .treaty_population(a, research)
-                        .min(self.treaty_population(b, research))
-                        / 2;
+                    let base = self.treaty_base(a, b, research);
                     let target = self.treaty_goal(c, a, base, research);
                     let extra = i32::from(
                         old.current < target

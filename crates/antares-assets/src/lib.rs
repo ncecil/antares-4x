@@ -8,6 +8,7 @@ pub struct RgbaImage {
     pub pixels: Vec<u8>,
 }
 
+pub mod audio;
 mod lbx;
 pub use lbx::{DecodeError, LbxArchive, Palette, decode_sprite, read_palette};
 
@@ -160,6 +161,7 @@ pub enum PanelArt {
     Construction,
     Designer,
     TurnSummary,
+    Broadcast,
 }
 
 pub struct AssetAtlas {
@@ -236,6 +238,12 @@ impl AssetAtlas {
         ] {
             panels.insert(panel, picture(name, index, pal)?);
         }
+        let news = install.archive("EVENTS.LBX")?;
+        let news_palette = news.decode(0, |e| lbx::sprite_palette(e, &base))?;
+        panels.insert(
+            Broadcast,
+            news.decode(1, |e| lbx::animation_still(e, &news_palette))?,
+        );
         let mut structures = BTreeMap::new();
         let orbitals = [(3, 16), (8, 10), (14, 12), (40, 11), (41, 9)];
         for product in 1..=48 {

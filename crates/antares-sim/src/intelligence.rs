@@ -27,6 +27,9 @@ impl Report {
         event: &TurnEvent,
     ) -> Option<Self> {
         let (message, target) = match event {
+            TurnEvent::News { observer, report } if *observer == player => {
+                return Some(report.clone());
+            }
             TurnEvent::Officer { owner, id, message } if *owner == player => {
                 (message.clone(), Destination::Officer(*id))
             }
@@ -420,6 +423,12 @@ impl GameState {
         f: &Fleet,
         star: StarId,
     ) -> Option<u32> {
+        if f.owner == owner {
+            return self.fleet_eta_turns(c, f.id, star);
+        }
+        if self.wormhole_transit(f, star) && self.charted(owner, star) {
+            return Some(1);
+        }
         let visible = self.detected_ships(c, owner, f);
         let speed = visible
             .iter()

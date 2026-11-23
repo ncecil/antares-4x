@@ -45,7 +45,7 @@ impl GameState {
                 SurfaceLoss::Resident(r) => o.lost_people.push(r),
                 SurfaceLoss::Marine => o.lost_marines += 1,
                 SurfaceLoss::Armor => o.lost_armor += 1,
-                SurfaceLoss::None => {}
+                SurfaceLoss::None | SurfaceLoss::Building(_) => {}
             }
             if self
                 .colonies
@@ -56,6 +56,27 @@ impl GameState {
             }
             return Ok(());
         }
+        match self.conventional_hit(c, id, &mut o.hits)? {
+            SurfaceLoss::Resident(r) => o.lost_people.push(r),
+            SurfaceLoss::Marine => o.lost_marines += 1,
+            SurfaceLoss::Armor => o.lost_armor += 1,
+            SurfaceLoss::Building(k) => o.lost_buildings.push(k),
+            SurfaceLoss::None => {}
+        }
+        if self.colonies[&id].residents.is_empty() {
+            o.lost_buildings
+                .extend(self.colonies[&id].buildings.iter().cloned());
+            self.destroy_settlement(id);
+            o.result = Some("Colony destroyed by bombardment".into());
+        }
+        Ok(())
+    }
+    pub(crate) fn conventional_hit(
+        &mut self,
+        c: &ContentRegistry,
+        id: ColonyId,
+        hits: &mut u32,
+    ) -> Result<SurfaceLoss, CommandError> {
         let col = self
             .colonies
             .get_mut(&id)
@@ -83,8 +104,8 @@ impl GameState {
         let total = n + m + a + pop;
 
         if total == 0 {
-            o.hits = 0;
-            return Ok(());
+            *hits = 0;
+            return Ok(SurfaceLoss::None);
         }
         let sel = self.rng.index(total);
         let cost = if (n..n + m).contains(&sel) {
@@ -94,20 +115,20 @@ impl GameState {
         } else {
             1
         };
-        if o.hits < cost {
-            o.hits = 0;
-            return Ok(());
+        if *hits < cost {
+            *hits = 0;
+            return Ok(SurfaceLoss::None);
         }
-        o.hits -= cost;
-        if sel < n {
+        *hits -= cost;
+        let loss = if sel < n {
             col.buildings.remove(&buildings[sel]);
-            o.lost_buildings.push(buildings[sel].clone());
+            SurfaceLoss::Building(buildings[sel].clone())
         } else if sel < n + m {
             col.occupation.marines -= 1;
-            o.lost_marines += 1;
+            SurfaceLoss::Marine
         } else if sel < n + m + a {
             col.occupation.armor -= 1;
-            o.lost_armor += 1;
+            SurfaceLoss::Armor
         } else {
             let i = sel - n - m - a;
             if col.population() == 1
@@ -116,21 +137,17 @@ impl GameState {
                 && *frac > 100
             {
                 *frac -= 100;
-                return Ok(());
+                return Ok(SurfaceLoss::None);
             }
-            o.lost_people.push(col.residents.remove(i).id);
-        }
-        if col.residents.is_empty() {
-            o.lost_buildings.extend(col.buildings.iter().cloned());
-            self.destroy_settlement(id);
-            o.result = Some("Colony destroyed by bombardment".into());
-        }
-        Ok(())
+            SurfaceLoss::Resident(col.residents.remove(i).id)
+        };
+        Ok(loss)
     }
 }
 
 pub(crate) enum SurfaceLoss {
     None,
+    Building(String),
     Marine,
     Armor,
     Resident(ResidentId),

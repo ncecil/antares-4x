@@ -1,0 +1,174 @@
+# Patched event chooser order. Slot 13 is drawn and skipped.
+[[events]]
+slot = 0
+id = "derelict"
+name = "Derelict"
+good = true
+
+[[events]]
+slot = 1
+id = "axis_shift"
+name = "Axis shift"
+good = true
+
+[[events]]
+slot = 2
+id = "comet"
+name = "Comet"
+good = false
+
+[[events]]
+slot = 3
+id = "research_loss"
+name = "Research loss"
+good = false
+
+[[events]]
+slot = 4
+id = "diplomatic_incident"
+name = "Diplomatic incident"
+good = false
+
+[[events]]
+slot = 5
+id = "diplomatic_breakthrough"
+name = "Diplomatic breakthrough"
+good = true
+
+[[events]]
+slot = 6
+id = "donation"
+name = "Donation"
+good = true
+
+[[events]]
+slot = 7
+id = "earthquake"
+name = "Earthquake"
+good = false
+
+[[events]]
+slot = 8
+id = "ship_explosion"
+name = "Ship explosion"
+good = false
+
+[[events]]
+slot = 9
+id = "hyperspace_flux"
+name = "Hyperspace flux"
+good = false
+
+[[events]]
+slot = 10
+id = "industrial_accident"
+name = "Industrial accident"
+good = false
+
+[[events]]
+slot = 11
+id = "mineral_depletion"
+name = "Mineral depletion"
+good = false
+
+[[events]]
+slot = 12
+id = "mineral_discovery"
+name = "Mineral discovery"
+good = true
+
+[[events]]
+slot = 13
+id = "unused"
+name = "Unused"
+good = false
+
+[[events]]
+slot = 14
+id = "pirate_activity"
+name = "Pirate activity"
+good = false
+
+[[events]]
+slot = 15
+id = "pirate_raid"
+name = "Pirate raid"
+good = false
+
+[[events]]
+slot = 16
+id = "plague"
+name = "Plague"
+good = false
+
+[[events]]
+slot = 17
+id = "population_boom"
+name = "Population boom"
+good = true
+
+[[events]]
+slot = 18
+id = "research_breakthrough"
+name = "Research breakthrough"
+good = true
+
+[[events]]
+slot = 19
+id = "space_amoeba"
+name = "Space amoeba"
+good = false
+
+[[events]]
+slot = 20
+id = "space_crystal"
+name = "Space crystal"
+good = false
+
+[[events]]
+slot = 21
+id = "space_dragon"
+name = "Space dragon"
+good = false
+
+[[events]]
+slot = 22
+id = "space_eel"
+name = "Space eel"
+good = false
+
+[[events]]
+slot = 23
+id = "space_hydra"
+name = "Space hydra"
+good = false
+
+[[events]]
+slot = 24
+id = "supernova"
+name = "Supernova"
+good = false
+
+[[events]]
+slot = 25
+id = "time_anomaly"
+name = "Time anomaly"
+good = false
+
+[[events]]
+slot = 26
+id = "hyperspace_beast"
+name = "Hyperspace beast"
+good = false
+
+[[events]]
+slot = 27
+id = "silent_event"
+name = "Silent event"
+good = false
+
+[[events]]
+slot = 28
+id = "wormhole_transit"
+name = "Wormhole transit"
+good = true

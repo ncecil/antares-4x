@@ -3821,7 +3821,11 @@ fn rival_settlers_replay_departure_arrival_and_the_losing_order() {
                     first.colonies[&first.planets[&target].colony_id.unwrap()].owner,
                     g.player_empire()
                 );
-                assert_eq!(first.missions[&ShipId(5)], PlanetId(21));
+                // The losing settler must reserve another eligible world. M7 discoveries
+                // and wormhole supply can change the preferred fallback for this seed.
+                let fallback = first.missions[&ShipId(5)];
+                assert_ne!(fallback, target);
+                assert!(first.settlement_eligible(rival, fallback, false));
             }
             if let Some(col) = g
                 .colonies

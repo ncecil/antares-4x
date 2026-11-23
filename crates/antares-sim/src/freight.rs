@@ -13,6 +13,7 @@ pub struct EmpireForecast {
 pub struct TransferTerms {
     pub eta: u32,
     pub at_risk: bool,
+    pub time_anomaly: bool,
     pub blockaded: bool,
     pub over_capacity: bool,
 }
@@ -54,7 +55,24 @@ impl GameState {
             .values()
             .filter(|c| c.owner == owner && !c.outpost && !c.occupation.vacant)
         {
-            let y = self.local_yields(content, c.id)?;
+            let mut y = self.local_yields(content, c.id)?;
+            if self.colony_crisis("time_anomaly", c) {
+                y.food_produced = 0;
+                y.food_demand = 0;
+                y.industry_demand = 0;
+                y.gross_production = 0;
+                y.production = 0;
+                y.food_half = [0; 4];
+                y.industry_half = [0; 4];
+                y.food_net = 0;
+                y.local_net = 0;
+                y.research = 0;
+                y.cleanup = 0;
+                y.polluting = 0;
+                y.tax = 0;
+                y.replicated = 0;
+                y.turns_to_build_front = None;
+            }
             if !c.blockaded {
                 if y.local_net > 0 {
                     exporters.push(c.id);
@@ -98,7 +116,9 @@ impl GameState {
         for (&id, y) in &mut rows {
             y.food_net = y.local_net + y.imports - y.exports;
             y.gross_income = self.colony_income(content, &self.colonies[&id], y)?;
-            self.forecast_growth(content, &self.colonies[&id], y)?;
+            if !self.colony_crisis("time_anomaly", &self.colonies[&id]) {
+                self.forecast_growth(content, &self.colonies[&id], y)?;
+            }
         }
         let free = spare - shipped;
         Ok(EmpireForecast {
@@ -190,6 +210,12 @@ impl GameState {
                         pct += 50;
                     } else if empire.known_techs.contains("microbiotics") {
                         pct += 25;
+                    }
+                    if self.colony_crisis("population_boom", c) {
+                        pct += 100;
+                    }
+                    if self.colony_crisis("plague", c) {
+                        pct -= 200;
                     }
                     if c.is_housing(content) {
                         pct += 40 * i64::from(y.production) / i64::from(total);
@@ -369,6 +395,16 @@ impl GameState {
         if c.blockaded {
             return Err(CommandError::Blockaded);
         }
+        if self.colony_crisis("plague", c) {
+            return Err(CommandError::Order(
+                "Plague prevents residents leaving this colony",
+            ));
+        }
+        if self.colony_crisis("time_anomaly", c) {
+            return Err(CommandError::Order(
+                "Residents cannot leave during a time anomaly",
+            ));
+        }
         let r = c
             .residents
             .iter()
@@ -399,9 +435,11 @@ impl GameState {
             (pc / speed).ceil().max(1.) as u32
         };
         let over_capacity = !self.admission(content, d, &r.species, true)?;
+        let time_anomaly = self.colony_crisis("time_anomaly", d);
         Ok(TransferTerms {
             eta,
-            at_risk: d.blockaded || over_capacity,
+            at_risk: d.blockaded || over_capacity || time_anomaly,
+            time_anomaly,
             blockaded: d.blockaded,
             over_capacity,
         })
@@ -416,6 +454,7 @@ impl GameState {
             d.owner == s.owner
                 && !d.outpost
                 && !d.blockaded
+                && !self.colony_crisis("time_anomaly", d)
                 && self.admission(content, d, &s.resident.species, false)?
         } else {
             false

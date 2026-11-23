@@ -74,6 +74,7 @@ pub enum OfficerPost {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Service {
+    Stranded(StarId),
     Free,
     Visiting,
     Waiting(u8),
@@ -521,6 +522,24 @@ impl GameState {
         } else {
             5
         })
+    }
+    pub(crate) fn rescue_officer(
+        &mut self,
+        c: &ContentRegistry,
+        a: EmpireId,
+        id: LeaderId,
+    ) -> bool {
+        let profession = self.officers.people[&id].profession;
+        if self.staff(a).filter(|o| o.profession == profession).count()
+            >= c.officers.slots[profession as usize]
+        {
+            return false;
+        }
+        let o = self.officers.people.get_mut(&id).unwrap();
+        o.service = Service::Reserve;
+        o.owner = Some(a);
+        self.officers.employees.take();
+        true
     }
     pub(crate) fn officer_command(
         &mut self,
@@ -1116,7 +1135,10 @@ impl GameState {
                 || o.value < 0
                 || !valid_post
                 || o.owner.is_some_and(|a| !self.empires.contains_key(&a))
-                || matches!(o.service, Service::Free | Service::Lost) != o.owner.is_none()
+                || matches!(
+                    o.service,
+                    Service::Stranded(_) | Service::Free | Service::Lost
+                ) != o.owner.is_none()
                 || c.is_some_and(|c| {
                     c.officers
                         .template(*id)

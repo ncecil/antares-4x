@@ -304,6 +304,7 @@ impl Colonies {
                             Ok(terms)=>{
                                 ui.label(if terms.eta==0 {"Same system · immediate employment".into()}else{format!("{} turns in transit · 5 freight reserved",terms.eta)});
                                 if terms.over_capacity{ui.colored_label(AMBER,"The destination is at capacity. The settler may be lost.");}
+                                if terms.time_anomaly{ui.colored_label(AMBER,"The time anomaly must clear before the settler can land.");}
                                 if terms.blockaded{ui.colored_label(AMBER,"A blockade could prevent arrival.");}
                                 Some(PlayerCommand::Transfer{source:*source,resident:*resident,destination:target,accept_loss:terms.at_risk})
                             }Err(e)=>{ui.colored_label(AMBER,e.to_string());None}

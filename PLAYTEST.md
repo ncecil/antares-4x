@@ -32,6 +32,24 @@ cargo run -p antares-app -- --save saves/quicksave.json
 
 **Save**, **Load**, and the title screen’s **Load Save** use `saves/quicksave.json` relative to the launch directory. Save your campaign before choosing **New Game**.
 
+## Milestone 7 crisis branches
+
+Generate both checkpoints from a Small, Advanced, Strategic New Game. Seed 8 uses a Human empire and both switches enabled. The generator assigns a scientist to starting colonies and plays through the intervening turns. Set a disposable profile for audio preferences.
+
+```bash
+export ANTARES_PROFILE_DIR="$(mktemp -d)"
+cargo run --release -p antares-sim --example m7_crisis -- saves/m7 8 1
+cargo run -p antares-app -- --save saves/m7/crisis-8.json
+```
+
+At turn 281, Polaris needs 50 research points in ten turns. Inspect colony #3. Keep its scientist working and advance to turn 291. The colony spends 5 RP each turn on prevention, and its three residents survive. On the following turn the treasury holds 4,060 BC. Relaunch the same checkpoint, select scientist #14 and click the worker row. With zero local research, the warning expires on turn 291. The system becomes radiated, colony #3 disappears and the next turn has 4,050 BC. Both branches were played in the installed client.
+
+```bash
+cargo run -p antares-app -- --save saves/m7/anomaly-8.json
+```
+
+Mirach I has no output during the turn-136 time anomaly. After advancing to turn 147, use **Inspect colony** on the recovery broadcast. The scientist produces 5 RP again. **F10** opens independent Music and Sound controls, mute, preview and output retry. Loading a pre-M7 save enables both switches and anchors its event clock to the saved turn. Previously generated maps keep their existing sites.
+
 ## Milestone 6 agent playtest
 
 Generate the two decision checkpoints from the repository root. The generator plays a Small, Average, Strategic campaign as Humans against the Alkari and Bulrathi with seed **209**. It branches by saving and issuing ordinary player orders. Relaunch the same checkpoint to reverse a choice.

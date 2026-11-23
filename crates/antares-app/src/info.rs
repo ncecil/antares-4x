@@ -70,6 +70,26 @@ impl Info {
                     Tab::Statistics => statistics(ui, g, c, actor),
                     Tab::History => self.history(ui, g, c),
                     Tab::Summary => {
+                        for crisis in g.galactic_events().active.values().filter(|e| {
+                            e.owner == Some(actor)
+                                || e.star.is_some_and(|s| {
+                                    g.colonies()
+                                        .values()
+                                        .any(|col| col.owner == actor && col.star_id == s)
+                                })
+                                || e.star.is_none() && e.owner.is_none()
+                        }) {
+                            if let Some(rule) = c.events.iter().find(|r| r.id == crisis.id)
+                                && let Ok(terms) = g.crisis_forecast(c, crisis)
+                            {
+                                ui.strong(format!(
+                                    "{} · {}",
+                                    rule.name,
+                                    crisis.star.map_or("Galaxy", |s| &g.stars()[&s].name)
+                                ));
+                                ui.label(terms);
+                            }
+                        }
                         if reports.is_empty() {
                             ui.weak("No reports yet.");
                         }
