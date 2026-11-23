@@ -101,7 +101,7 @@ impl Battlefield {
                         if friendly { ACCENT } else { AMBER },
                         format!(
                             "{} · {} movement",
-                            g.empires()[&active.owner].name,
+                            g.combatant_name(active.owner),
                             active.movement
                         ),
                     );
@@ -363,8 +363,15 @@ impl Battlefield {
                 let folded = [0, 1, 2, 1, 0, 1, 2, 1][s.facing as usize];
                 let tex = match &s.ship {
                     CombatObject::Ship(id) => {
-                        let builder = g.ships()[id].builder.unwrap_or(g.ships()[id].owner);
-                        &a.combat_hulls[(builder.0 as usize % 8) * 9 + s.hull.min(5)][folded]
+                        let Some(ship) = g.combat_ship(*id) else {
+                            continue;
+                        };
+                        let builder = ship.builder.unwrap_or(ship.owner);
+                        if let Some(f) = g.monsters().forces.get(&builder) {
+                            &a.monster_hulls[&f.picture][folded]
+                        } else {
+                            &a.combat_hulls[(builder.0 as usize % 8) * 9 + s.hull.min(5)][folded]
+                        }
                     }
                     CombatObject::Installation { colony, building } => {
                         let p = &g.planets()[&g.colonies()[colony].planet_id];

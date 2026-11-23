@@ -84,13 +84,20 @@ impl Campaign<'_> {
 fn developed(c: &ContentRegistry, out: &Path) {
     let mut a = Campaign {
         c,
-        g: GameState::new_game(
+        g: GameState::new_campaign_with_options(
             c,
             GalaxyConfig {
                 seed: 24,
                 size_id: "small".into(),
                 empire_count: 2,
                 player_race_id: "psilon".into(),
+            },
+            Civilization::Average,
+            ShipRules::Tactical,
+            Difficulty::Average,
+            CampaignOptions {
+                random_events: false,
+                antaran_attacks: false,
             },
         )
         .unwrap(),

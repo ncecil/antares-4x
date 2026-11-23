@@ -22,6 +22,9 @@ pub struct ResearchField {
     pub cost: i32,
     pub previous: Option<String>,
     pub members: Vec<String>,
+    /// External applications indexed to this field by the original reward table.
+    #[serde(default)]
+    pub grants: Vec<String>,
     #[serde(default)]
     pub starting: bool,
     #[serde(default)]
@@ -302,6 +305,16 @@ impl ContentRegistry {
             {
                 return Err(ContentError::Invalid(format!(
                     "Invalid research field {}",
+                    f.id
+                )));
+            }
+            if f.grants.iter().any(|key| {
+                self.techs
+                    .get(key)
+                    .is_none_or(|t| t.source != ApplicationSource::External)
+            }) {
+                return Err(ContentError::Invalid(format!(
+                    "Invalid external grant in {}",
                     f.id
                 )));
             }

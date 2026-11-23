@@ -20,6 +20,10 @@ pub enum GalaxyError {
     UnknownRace(String),
     #[error("requested {requested} empires, expected between 1 and {max}")]
     EmpireCount { requested: usize, max: usize },
+    #[error(
+        "No eligible system for Orion among {stars} stars with {empires} empires. Select fewer empires or a larger galaxy."
+    )]
+    NoOrionSite { stars: usize, empires: usize },
     #[error("could not place distinct stars in galaxy preset {0}")]
     TooCrowded(String),
     #[error(transparent)]
@@ -246,6 +250,7 @@ impl GameState {
         let first = StarId(rng.index(stars.len()) as u32);
         let homes = home_stars(&stars, first, config.empire_count);
         let mut state = Self {
+            monsters: Default::default(),
             galaxy_events: GalacticEvents::new(options, config.seed),
             difficulty,
             encounters: Default::default(),
@@ -322,7 +327,7 @@ impl GameState {
                 choices.swap_remove(((u128::from(draw) * choices.len() as u128) >> 64) as usize)
             };
         }
-        for (i, home) in homes.into_iter().enumerate() {
+        for (i, home) in homes.iter().copied().enumerate() {
             let race = races[i % races.len()];
             let owner = EmpireId(i as u32);
             let planet_id = state.stars[&home].planets[0];
@@ -429,6 +434,7 @@ impl GameState {
                 }
             }
         }
+        let (guard_sites, encounter_rng) = state.reserve_orion(&homes, config.seed)?;
         if civilization == Civilization::Advanced {
             state.advanced_colonies(content, size)?;
             state.advanced_fleets(content)?;
@@ -464,6 +470,8 @@ impl GameState {
         state.archive_reports(content, &greetings);
         state.initialize_officers(content, civilization == Civilization::Advanced);
         state.populate_discoveries(content, &discoveries, wormholes);
+        state.populate_monsters(content, guard_sites, encounter_rng)?;
+        state.record_surveys(content);
         Ok(state)
     }
 
@@ -630,7 +638,7 @@ impl GameState {
     }
 }
 
-fn next_id(counter: &mut u32) -> Result<u32, CommandError> {
+pub(crate) fn next_id(counter: &mut u32) -> Result<u32, CommandError> {
     let id = *counter;
     *counter = id.checked_add(1).ok_or(CommandError::LimitReached)?;
     Ok(id)
@@ -848,7 +856,10 @@ impl GameState {
                 let max_distance = (9 + tier).max(extent * 4 / 10);
                 let mut best = None;
                 for p in self.planets.values().filter(|p| {
-                    p.body == Body::Planet && p.colony_id.is_none() && !sites.contains_key(&p.id)
+                    p.body == Body::Planet
+                        && p.colony_id.is_none()
+                        && Some(p.star_id) != self.monsters.orion
+                        && !sites.contains_key(&p.id)
                 }) {
                     let star = &self.stars[&p.star_id];
                     if trial.get(&star.id).is_some_and(|o| *o != owner)

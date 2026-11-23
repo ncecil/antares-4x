@@ -29,10 +29,10 @@ pub fn show(
                     }
                     let t = targets[0];
                     ui.heading(format!("Encounter at {}", g.stars()[&t.star].name));
-                    let fleet = &g.fleets()[&t.fleet];
+                    let Some(fleet) = g.combat_fleet(t.fleet) else {return};
                     ui.label(format!(
                         "{} · Fleet {} · {} vessels",
-                        g.empires()[&t.attacker].name,
+                        g.combatant_name(t.attacker),
                         t.fleet.0,
                         fleet.ships.len()
                     ));
@@ -51,7 +51,24 @@ pub fn show(
                                 })
                             })
                             .unwrap_or_else(|| "Open space".into());
-                        ui.strong(format!("{} · {place}", g.empires()[&target.defender].name));
+                        ui.strong(format!("{} · {place}", g.combatant_name(target.defender)));
+                        if let Some(f)=g.monsters().forces.get(&target.defender){
+                            roster(ui,g,c,a,&f.fleet);
+                            ui.label("This force guards the system. Settlement requires control of its orbit.");
+                        }
+                        if target.defender==g.player_empire() && target.planet.is_some()
+                            && g.monsters().forces.get(&target.attacker).is_some_and(|f|f.kind=="space_dragon" && f.roaming) {
+                            ui.add_enabled_ui(g.empires()[&target.defender].treasury>=500,|ui|{
+                                ui.menu_button("Divert dragon · 500 BC",|ui|{
+                                   ScrollArea::vertical().max_height(240.).show(ui,|ui|{
+                                        for star in g.stars().values().filter(|s|s.id!=target.star) {
+                                            let name = if g.charted(target.defender,star.id) {star.name.clone()} else {format!("Unexplored system #{}",star.id.0)};
+                                            if ui.button(name).clicked(){*cmd=Some(PlayerCommand::BribeDragon{target,destination:star.id});ui.close_menu();}
+                                        }
+                                   });
+                                });
+                            });
+                        }
                         for f in g.defending_fleets(target) {
                             ui.label(format!("Defending fleet {}", f.id.0));
                             roster(ui, g, c, a, f);
@@ -83,7 +100,7 @@ pub fn show(
                             });
                         }
                         ui.horizontal(|ui| {
-                            let hostile = g.at_war(target.attacker, target.defender);
+                            let hostile = g.at_war(target.attacker, target.defender) || g.monsters().forces.contains_key(&target.attacker) || g.monsters().forces.contains_key(&target.defender);
                             if ui
                                 .button(if hostile {
                                     "Engage"
@@ -233,12 +250,12 @@ pub fn show(
                     };
                     ui.strong(format!(
                         "{} holds orbit · {} rounds",
-                        g.empires()[&victor].name,
+                        g.combatant_name(victor),
                         r.rounds
                     ));
                     for side in [r.target.attacker, r.target.defender] {
                         ui.separator();
-                        ui.strong(&g.empires()[&side].name);
+                        ui.strong(g.combatant_name(side));
                         for s in r.ships.iter().filter(|s| s.owner == side) {
                             let status = match s.fate {
                                 ShipFate::Holding => {
@@ -259,7 +276,7 @@ pub fn show(
                                 ),
                             };
                             let prize = s.captured_from.map_or(String::new(), |old| {
-                                format!(" · captured from {}", g.empires()[&old].name)
+                                format!(" · captured from {}", g.combatant_name(old))
                             });
                             ui.label(format!("{} (#{})   {}{}", s.name, s.id.0, status, prize));
                         }
@@ -295,13 +312,26 @@ pub fn show(
     });
 }
 fn roster(ui: &mut Ui, g: &GameState, c: &ContentRegistry, a: &Art, f: &Fleet) {
-    ui.horizontal_wrapped(|ui| {
-        for id in &f.ships {
-            let ship = &g.ships()[id];
-            ui.horizontal(|ui| {
-                ui.image((a.ship(&c.hulls()[&ship.hull_id]).id(), vec2(30., 24.)));
-                ui.label(format!("{} #{}", ship.name, id.0));
-            });
-        }
-    });
+    let per_row = (ui.available_width() / 190.).floor().clamp(1., 3.) as usize;
+    let monster = g
+        .monsters()
+        .forces
+        .get(&f.owner)
+        .and_then(|force| a.monster_hulls.get(&force.picture))
+        .and_then(|frames| frames.first());
+    Grid::new(("encounter fleet", f.id.0))
+        .spacing(vec2(5., 3.))
+        .show(ui, |ui| {
+            for row in f.ships.chunks(per_row) {
+                for id in row {
+                    let Some(ship) = g.combat_ship(*id) else {
+                        continue;
+                    };
+                    let texture = monster.unwrap_or_else(|| a.ship(&c.hulls()[&ship.hull_id]));
+                    ui.image((texture.id(), vec2(30., 24.)));
+                    ui.label(format!("{} #{}", ship.name, id.0));
+                }
+                ui.end_row();
+            }
+        });
 }

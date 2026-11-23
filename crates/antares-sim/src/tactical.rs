@@ -98,6 +98,8 @@ pub struct TacticalSystems {
     pub crew_bonus: i32,
     pub boarded: bool,
     pub captured: bool,
+    #[serde(default)]
+    pub monster: Option<String>,
     pub previous_owner: Option<EmpireId>,
     pub tractor: Option<BattleId>,
     pub stasis: Option<BattleId>,
@@ -216,7 +218,17 @@ pub struct BattleEffect {
     pub text: String,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CombatCue {
+    Weapon(String),
+    Shield,
+    Impact,
+    Boarding,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TacticalBattle {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) cues: Vec<CombatCue>,
     #[serde(default)]
     pub bio_losses: u32,
     #[serde(default)]
@@ -447,6 +459,11 @@ impl TacticalBattle {
                 waited: false,
                 reserved: false,
             };
+            let mut unit = unit;
+            if let Some(force) = g.monsters.forces.get(&s.owner) {
+                unit.crew = s.battle_wear.crew.unwrap_or(255);
+                unit.systems.monster = Some(force.kind.clone());
+            }
             ships.push(unit);
         }
         let armament = |kind, fallback| -> Result<[String; 2], CommandError> {
@@ -469,6 +486,7 @@ impl TacticalBattle {
             ships,
             projectiles: vec![],
             order: VecDeque::new(),
+            cues: vec![],
             effects: VecDeque::new(),
             extra: false,
             next_projectile: 0,
@@ -853,6 +871,7 @@ impl TacticalBattle {
         let s = &mut self.ships[source.0];
         let b = &mut s.banks[bank];
         let w = weapon(c, &b.fit.weapon)?;
+        self.cues.push(CombatCue::Weapon(w.id.clone()));
         let (count, mods, from) = (b.working, b.fit.modifications, s.position);
         b.ready = !b.repeated
             && (repeat_beam && w.kind == WeaponKind::Beam
@@ -934,9 +953,9 @@ impl TacticalBattle {
                 continue;
             }
             if self.ships[target.0].has("reflection_field") && roll(rng, 100) <= 50 {
-                self.strike(rng, source, to, damage, profile.mods, w.flags);
+                self.beam_strike(rng, source, to, damage, profile.mods, w.flags);
             } else {
-                self.strike(
+                self.beam_strike(
                     rng,
                     target,
                     from,
@@ -947,12 +966,37 @@ impl TacticalBattle {
             }
             hits += 1;
         }
+        if w.id == "npc_weapon_42" && self.ships[target.0].live() && self.ships[target.0].crew == 0
+        {
+            let owner = self.ships[source.0].owner;
+            let t = &mut self.ships[target.0];
+            if t.owner != owner && t.ship.ship_id().is_some() {
+                t.systems.previous_owner = Some(t.owner);
+                t.owner = owner;
+            }
+        }
         self.effect(
             from,
             to,
             format!("{} · {hits} hits on {}", w.id, self.ships[target.0].name),
         );
         Ok(())
+    }
+    fn beam_strike(
+        &mut self,
+        rng: &mut SimRng,
+        target: BattleId,
+        from: Cell,
+        damage: i32,
+        mods: u16,
+        flags: u16,
+    ) {
+        let before = self.ships[target.0].armor + self.ships[target.0].structure;
+        let index = self.cues.len();
+        self.strike(rng, target, from, damage, mods, flags);
+        if self.ships[target.0].armor + self.ships[target.0].structure < before {
+            self.cues.insert(index, CombatCue::Impact);
+        }
     }
     fn strike(
         &mut self,
@@ -985,6 +1029,9 @@ impl TacticalBattle {
                     - 3 * i32::from(s.has("hard_shields") && s.absorption > 0))
                 .max(0);
                 let absorbed = left.min(s.shields[face]);
+                if absorbed > 0 {
+                    self.cues.push(CombatCue::Shield);
+                }
                 s.shields[face] -= absorbed;
                 left -= absorbed;
             }
@@ -1023,6 +1070,7 @@ impl TacticalBattle {
         if !s.live() {
             return;
         }
+        let crystal = s.systems.monster.as_deref() == Some("space_crystal");
         s.status = TacticalStatus::Destroyed;
         s.structure = 0;
         let (cell, power, name) = (
@@ -1030,6 +1078,17 @@ impl TacticalBattle {
             s.structure_max * if s.has("quantum_detonator") { 2 } else { 1 },
             s.name.clone(),
         );
+        if crystal {
+            let crystal_owner = self.ships[id.0].owner;
+            for vessel in &mut self.ships {
+                if let Some(old) = vessel.systems.previous_owner
+                    && vessel.owner == crystal_owner
+                {
+                    vessel.owner = old;
+                    vessel.systems.previous_owner = None;
+                }
+            }
+        }
         self.effect(cell, cell, format!("{name} exploded"));
         for other in 0..self.ships.len() {
             if self.ships[other].live() && cell_range(cell, self.ships[other].position) <= 1 {
@@ -1722,7 +1781,7 @@ impl TacticalBattle {
                         .zip(self.size)
                         .all(|(&v, b)| (0..b).contains(&v))
                     && match &s.ship {
-                        CombatObject::Ship(id) => g.ships.get(id).is_some_and(|p| {
+                        CombatObject::Ship(id) => g.combat_ship(*id).is_some_and(|p| {
                             p.owner == s.owner || s.systems.previous_owner == Some(p.owner)
                         }),
                         CombatObject::Installation { colony, building } => g
@@ -2001,6 +2060,38 @@ mod tests {
         assert_eq!(b.ships[3].systems.web, web - 5);
         b.sustained_damage(&mut rng);
         assert!(!b.ships[3].live());
+    }
+    #[test]
+    fn amoeba_web_expires_and_reloads_with_the_same_damage() {
+        let (_, c, mut b) = scene();
+        let target = BattleId(3);
+        let mut rng = SimRng::new(109);
+        b.ships[3].armor = 10000;
+        b.ships[3].absorption = 0;
+        b.ships[3].shields = [0; 4];
+        b.device_attack(
+            &mut rng,
+            weapon(&c, "npc_weapon_45").unwrap(),
+            BattleId(0),
+            target,
+            1,
+        );
+        assert!(b.ships[3].systems.web > 0);
+        let mut resumed: TacticalBattle =
+            serde_json::from_str(&serde_json::to_string(&b).unwrap()).unwrap();
+        let mut saved_rng = rng;
+        for _ in 0..40 {
+            b.sustained_damage(&mut rng);
+            resumed.sustained_damage(&mut saved_rng);
+            assert_eq!(b, resumed);
+            if b.ships[3].systems.web == 0 {
+                break;
+            }
+        }
+        assert_eq!(b.ships[3].systems.web, 0);
+        let remaining = b.ships[3].armor;
+        b.sustained_damage(&mut rng);
+        assert_eq!(remaining, b.ships[3].armor);
     }
     #[test]
     fn interceptor_flight_replays_and_rocket_launchers_exhaust_their_ammunition() {

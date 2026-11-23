@@ -98,7 +98,10 @@ impl GameState {
         if f.owner == owner || observer.race(c).trait_levels[27] > 0 {
             return f.ships.clone();
         }
-        let other = &self.empires[&f.owner];
+        let cloaked_race = self
+            .empires
+            .get(&f.owner)
+            .is_some_and(|e| e.race(c).trait_levels[28] > 0);
         let base = if observer.known_techs.contains("sensors") {
             9
         } else if observer.known_techs.contains("neutron_scanner") {
@@ -145,7 +148,9 @@ impl GameState {
             .iter()
             .copied()
             .filter(|id| {
-                let ship = &self.ships[id];
+                let Some(ship) = self.combat_ship(*id) else {
+                    return false;
+                };
                 let hidden = ship.fitted.as_ref().is_some_and(|fit| {
                     fit.fit.specials.iter().any(|s| {
                         matches!(
@@ -162,7 +167,7 @@ impl GameState {
                         h.id.eq_ignore_ascii_case(&c.hulls[&ship.hull_id].hull_class)
                     })
                     .unwrap_or(0);
-                let concealment = if hidden || other.race(c).trait_levels[28] > 0 {
+                let concealment = if hidden || cloaked_race {
                     500
                 } else if !f.returning && matches!(f.location, FleetLocation::InTransit { .. }) {
                     -(hull as i32)

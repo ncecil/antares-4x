@@ -252,6 +252,7 @@ pub struct CivilizationRules {
 #[derive(Debug)]
 pub struct ContentRegistry {
     pub events: Vec<crate::EventRule>,
+    pub(crate) encounter_designs: BTreeMap<String, crate::EncounterDesign>,
     pub officers: crate::OfficerRules,
     pub equipment: crate::Equipment,
     pub(crate) civilization: CivilizationRules,
@@ -358,6 +359,7 @@ impl ContentRegistry {
     pub(crate) fn vanilla() -> Result<Self, ContentError> {
         Self::read_pack(Path::new("vanilla"), |file| {
             Ok(match file {
+                "encounters.toml" => include_str!("../../../data/vanilla/encounters.toml"),
                 "events.toml" => include_str!("../../../data/vanilla/events.toml"),
                 "officers.toml" => include_str!("../../../data/vanilla/officers.toml"),
                 "buildings.toml" => include_str!("../../../data/vanilla/buildings.toml"),
@@ -415,7 +417,15 @@ impl ContentRegistry {
                 "Event slots and identifiers must be unique and ordered from zero".into(),
             ));
         }
+        #[derive(Deserialize)]
+        struct EncountersPack {
+            designs: Vec<crate::EncounterDesign>,
+        }
+        let designs: EncountersPack =
+            parse(&dir.join("encounters.toml"), &read("encounters.toml")?)?;
         let mut registry = Self {
+            encounter_designs: index("encounters.toml", designs.designs, |d| &d.id)?,
+
             events: pack.events,
             officers: parse(&dir.join("officers.toml"), &read("officers.toml")?)?,
             equipment: parse(&dir.join("equipment.toml"), &read("equipment.toml")?)?,

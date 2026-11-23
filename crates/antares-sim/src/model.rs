@@ -108,6 +108,7 @@ pub enum Special {
     Gems,
     Natives,
     Artifacts,
+    Orion,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -420,6 +421,8 @@ pub struct Empire {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameState {
+    #[serde(default)]
+    pub(crate) monsters: crate::MonsterForces,
     #[serde(default)]
     pub(crate) galaxy_events: crate::GalacticEvents,
     #[serde(default)]

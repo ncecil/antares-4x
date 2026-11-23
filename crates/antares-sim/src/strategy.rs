@@ -586,7 +586,6 @@ mod tests {
         };
         let (inbound, invader) = make(enemy, 64);
         let (home, defender) = make(actor, 22);
-        assert_eq!(defender, ShipId(10));
         assert_eq!(g.combat_strength(&c, defender, enemy), 2);
         assert_eq!(g.combat_strength(&c, invader, actor), 5);
         let at = [500., 400.];

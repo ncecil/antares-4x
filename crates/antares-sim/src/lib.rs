@@ -7,6 +7,8 @@ macro_rules! table_accessors {
     };
 }
 
+mod monsters;
+pub use monsters::*;
 mod events;
 pub use events::*;
 mod officers;

@@ -85,10 +85,19 @@ impl GalacticEvents {
             ..Self::new(Default::default(), rng.next_u64())
         }
     }
-    fn draw(&mut self, n: usize) -> i32 {
+    pub(crate) fn retire_legacy_monster_warnings(&mut self) {
+        // Version 12 recorded the broadcast but had no fleet to continue its flight.
+        self.active.retain(|id, _| {
+            !matches!(
+                id.as_str(),
+                "space_amoeba" | "space_crystal" | "space_dragon" | "space_eel" | "space_hydra"
+            )
+        });
+    }
+    pub(crate) fn draw(&mut self, n: usize) -> i32 {
         1 + self.rng.index(n) as i32
     }
-    fn pick<T: Copy>(&mut self, items: &[T]) -> Option<T> {
+    pub(crate) fn pick<T: Copy>(&mut self, items: &[T]) -> Option<T> {
         if items.is_empty() {
             None
         } else {
@@ -166,7 +175,7 @@ impl GameState {
         }
         Ok(())
     }
-    fn dated_news(
+    pub(crate) fn dated_news(
         &mut self,
         owner: Option<EmpireId>,
         star: Option<StarId>,
@@ -536,7 +545,7 @@ impl GameState {
 }
 
 impl GameState {
-    fn event_damage(
+    pub(crate) fn event_damage(
         &mut self,
         c: &ContentRegistry,
         id: ColonyId,
@@ -941,6 +950,8 @@ impl GameState {
                 self.refresh_equipment(c, a)?;
             }
             19..=23 => {
+                let eta = self.galaxy_events.draw(5) as u32 + 1;
+                self.spawn_monster(c, &r.id, e.star.unwrap(), true, eta)?;
                 active = true;
             }
             24 => {
@@ -987,7 +998,16 @@ impl GameState {
                 17 => "Population growth accelerated".into(),
                 25 => "Colony production and growth suspended".into(),
                 26 => "Ships in hyperspace are at risk".into(),
-                _ => "Roaming creature approaching".into(),
+                _ => self
+                    .monsters
+                    .forces
+                    .values()
+                    .rev()
+                    .find(|f| f.kind == r.id && f.roaming && !f.ships.is_empty())
+                    .map_or_else(
+                        || "Roaming creature approaching".into(),
+                        |f| format!("Approaching in {} turns", f.eta),
+                    ),
             };
             self.galaxy_events.active.insert(e.id.clone(), e.clone());
         } else {

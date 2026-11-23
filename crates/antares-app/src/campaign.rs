@@ -81,7 +81,9 @@ impl Campaign {
         }
     }
     pub fn track(&self) -> Option<super::audio::Track> {
-        if self.game.pending_news().is_some() {
+        if matches!(self.game.encounter(), Some(Encounter::Tactical(_))) {
+            Some(super::audio::Track::Battle)
+        } else if self.game.pending_news().is_some() {
             Some(super::audio::Track::News)
         } else if self.research {
             Some(super::audio::Track::Science)
@@ -150,7 +152,13 @@ impl Campaign {
             }
         }
     }
-    pub fn show(&mut self, ctx: &Context, c: &ContentRegistry, a: &Art) -> Option<MenuAction> {
+    pub fn show(
+        &mut self,
+        ctx: &Context,
+        c: &ContentRegistry,
+        a: &Art,
+        audio: &mut super::audio::Audio,
+    ) -> Option<MenuAction> {
         if let Some(news) = self.game.pending_news().cloned() {
             let mut acknowledge = false;
             let mut inspect = None;
@@ -213,10 +221,17 @@ impl Campaign {
         }
         if let Some(Encounter::Tactical(b)) = self.game.encounter() {
             let (cmd, menu) = self.battlefield.show(ctx, &self.game, c, a, b);
-            if let Some(cmd) = cmd
-                && let Err(e) = self.game.apply_command(c, self.game.player_empire(), cmd)
-            {
-                return Some(MenuAction::Notice(e.to_string()));
+            if let Some(cmd) = cmd {
+                match self.game.apply_command(c, self.game.player_empire(), cmd) {
+                    Err(e) => return Some(MenuAction::Notice(e.to_string())),
+                    Ok(events) => {
+                        for event in events {
+                            if let TurnEvent::CombatFeedback(cues) = event {
+                                audio.combat(cues, c);
+                            }
+                        }
+                    }
+                }
             }
             return menu;
         }

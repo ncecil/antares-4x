@@ -173,6 +173,7 @@ pub struct AssetAtlas {
     pub greetings: Vec<String>,
     pub treaty_labels: Vec<String>,
     pub hull_images: Vec<RgbaImage>,
+    pub monster_hulls: BTreeMap<usize, Vec<RgbaImage>>,
     pub combat_hulls: Vec<Vec<RgbaImage>>,
     pub research_headers: Vec<RgbaImage>,
     pub technology_names: Vec<String>,
@@ -286,6 +287,28 @@ impl AssetAtlas {
                 );
             }
         }
+        let monsters = install.archive("MONSTER.LBX")?;
+        let mut monster_hulls = BTreeMap::new();
+        for (entry, paint) in [
+            (7, 14),
+            (8, 15),
+            (9, 16),
+            (10, 17),
+            (11, 18),
+            (12, 19),
+            (20, 15),
+            (21, 16),
+            (22, 17),
+            (23, 18),
+            (24, 19),
+        ] {
+            let palette = monsters.decode(paint, |e| lbx::sprite_palette(e, &combat_palette))?;
+            let frames = [0, 8, 16]
+                .into_iter()
+                .map(|i| monsters.decode(entry, |e| lbx::decode_keyframe(e, &palette, i)))
+                .collect::<Result<_, _>>()?;
+            monster_hulls.insert(entry, frames);
+        }
         let court = install.archive("DIPLOMAT.LBX")?;
         let ambassadors = (0..13)
             .map(|race| {
@@ -317,6 +340,7 @@ impl AssetAtlas {
                 .collect::<Result<_, _>>()?,
             treaty_labels,
             combat_hulls,
+            monster_hulls,
             hull_images: ships.sprites(
                 &ship_palette,
                 [200, 208, 216, 224, 232, 243, 245, 246, 247].into_iter(),

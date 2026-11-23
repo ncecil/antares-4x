@@ -169,12 +169,41 @@ impl GameState {
         }
         actions
     }
+    pub(crate) fn monster_bombardment(
+        &mut self,
+        c: &ContentRegistry,
+        t: BattleTarget,
+        id: ColonyId,
+    ) -> Result<OrbitalDecision, CommandError> {
+        let (hits, biological) = self.bombardment_yield(c, t, Some(id))?;
+        let mut outcome = OrbitalDecision {
+            target: t,
+            name: self.colonies[&id].name.clone(),
+            colony: Some(id),
+            hits,
+            biological,
+            bombing: false,
+            lost_people: vec![],
+            lost_buildings: vec![],
+            lost_marines: 0,
+            lost_armor: 0,
+            result: None,
+            landing: None,
+        };
+        while outcome.result.is_none() && (outcome.hits > 0 || outcome.biological > 0) {
+            self.apply_bomb_hit(c, &mut outcome)?;
+        }
+        Ok(outcome)
+    }
     pub(crate) fn open_orbit(
         &mut self,
         c: &ContentRegistry,
         r: &BattleReport,
     ) -> Result<Option<Box<OrbitalDecision>>, CommandError> {
         let t = r.target;
+        if self.monster_target(t).is_some() {
+            return Ok(None);
+        }
         let Some(p) = t.planet else { return Ok(None) };
         if !r.attacker_won || self.orbit_ships(t).is_empty() {
             return Ok(None);

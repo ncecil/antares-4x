@@ -17,6 +17,7 @@ pub struct Art {
     pub greetings: Vec<String>,
     pub treaty_labels: Vec<String>,
     pub hull_images: Vec<TextureHandle>,
+    pub monster_hulls: std::collections::BTreeMap<usize, Vec<TextureHandle>>,
     pub combat_hulls: Vec<Vec<TextureHandle>>,
     pub research_headers: Vec<TextureHandle>,
     pub panels: BTreeMap<PanelArt, TextureHandle>,
@@ -80,6 +81,20 @@ impl Art {
                 .collect(),
             greetings: a.greetings.clone(),
             treaty_labels: a.treaty_labels.clone(),
+            monster_hulls: a
+                .monster_hulls
+                .iter()
+                .map(|(&id, frames)| {
+                    (
+                        id,
+                        frames
+                            .iter()
+                            .enumerate()
+                            .map(|(i, im)| cropped(format!("monster {id} facing {i}"), im))
+                            .collect(),
+                    )
+                })
+                .collect(),
             combat_hulls: a
                 .combat_hulls
                 .iter()

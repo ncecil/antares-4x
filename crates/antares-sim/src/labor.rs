@@ -266,6 +266,7 @@ impl GameState {
                     3 + bonus[2]
                         + race.map_or(0, |r| i64::from(r.research_bonus))
                         + 2 * i64::from(p.special == Special::Artifacts)
+                        + 5 * i64::from(p.special == Special::Orion)
                         + 3 * i64::from(android)
                 }
             };

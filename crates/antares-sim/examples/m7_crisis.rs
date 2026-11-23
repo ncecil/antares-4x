@@ -3,7 +3,19 @@ use antares_sim::*;
 use std::{error::Error, path::Path};
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 fn turn(g: &mut GameState, c: &ContentRegistry) -> Result<()> {
-    g.apply_command(c, g.player_empire(), PlayerCommand::EndTurn)?;
+    let owner = g.player_empire();
+    g.apply_command(c, owner, PlayerCommand::EndTurn)?;
+    while let Some(encounter) = g.encounter() {
+        let command = match encounter {
+            Encounter::Targets(ts) => PlayerCommand::DecideBattle {
+                target: ts[0],
+                engage: true,
+            },
+            Encounter::Result(_) => PlayerCommand::AcknowledgeBattle,
+            _ => return Err("Unexpected encounter in a strategic crisis campaign".into()),
+        };
+        g.apply_command(c, owner, command)?;
+    }
     Ok(())
 }
 fn main() -> Result<()> {

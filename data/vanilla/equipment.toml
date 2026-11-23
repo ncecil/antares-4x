@@ -101,6 +101,7 @@ priority = 0
 shrink = 0
 
 [[weapons]]
+sound = 12
 flags = 4
 min_damage = 6
 max_damage = 6
@@ -115,6 +116,7 @@ priority = 6
 shrink = 0
 
 [[weapons]]
+sound = 15
 flags = 4
 min_damage = 18
 max_damage = 18
@@ -129,6 +131,7 @@ priority = 10
 shrink = 0
 
 [[weapons]]
+sound = 1
 flags = 0
 min_damage = 1
 max_damage = 4
@@ -143,6 +146,7 @@ priority = 4
 shrink = 0
 
 [[weapons]]
+sound = 23
 flags = 256
 min_damage = 10
 max_damage = 30
@@ -157,6 +161,7 @@ priority = 25
 shrink = 0
 
 [[weapons]]
+sound = 9
 flags = 2
 min_damage = 2
 max_damage = 6
@@ -171,6 +176,7 @@ priority = 6
 shrink = 0
 
 [[weapons]]
+sound = 14
 flags = 8
 min_damage = 2
 max_damage = 10
@@ -185,6 +191,7 @@ priority = 10
 shrink = 0
 
 [[weapons]]
+sound = 11
 flags = 32
 min_damage = 3
 max_damage = 15
@@ -199,6 +206,7 @@ priority = 15
 shrink = 0
 
 [[weapons]]
+sound = 22
 flags = 16
 min_damage = 3
 max_damage = 12
@@ -213,6 +221,7 @@ priority = 12
 shrink = 0
 
 [[weapons]]
+sound = 19
 flags = 0
 min_damage = 5
 max_damage = 20
@@ -227,6 +236,7 @@ priority = 20
 shrink = 0
 
 [[weapons]]
+sound = 2
 flags = 4
 min_damage = 40
 max_damage = 40
@@ -241,6 +251,7 @@ priority = 20
 shrink = 0
 
 [[weapons]]
+sound = 21
 flags = 80
 min_damage = 50
 max_damage = 100
@@ -255,6 +266,7 @@ priority = 40
 shrink = 0
 
 [[weapons]]
+sound = 13
 flags = 514
 min_damage = 6
 max_damage = 30
@@ -269,6 +281,7 @@ priority = 24
 shrink = 0
 
 [[weapons]]
+sound = 1
 flags = 4096
 min_damage = 4
 max_damage = 32
@@ -283,6 +296,7 @@ priority = 40
 shrink = 1
 
 [[weapons]]
+sound = 32
 flags = 0
 min_damage = 8
 max_damage = 8
@@ -300,6 +314,7 @@ priority = 8
 shrink = 0
 
 [[weapons]]
+sound = 32
 flags = 0
 min_damage = 14
 max_damage = 14
@@ -317,6 +332,7 @@ priority = 14
 shrink = 0
 
 [[weapons]]
+sound = 32
 flags = 0
 min_damage = 20
 max_damage = 20
@@ -334,6 +350,7 @@ priority = 20
 shrink = 0
 
 [[weapons]]
+sound = 32
 flags = 0
 min_damage = 30
 max_damage = 30
@@ -351,6 +368,7 @@ priority = 30
 shrink = 0
 
 [[weapons]]
+sound = 61
 flags = 0
 min_damage = 25
 max_damage = 25
@@ -368,6 +386,7 @@ priority = 25
 shrink = 1
 
 [[weapons]]
+sound = 60
 flags = 0
 min_damage = 40
 max_damage = 40
@@ -385,6 +404,7 @@ priority = 40
 shrink = 1
 
 [[weapons]]
+sound = 59
 flags = 2048
 min_damage = 120
 max_damage = 120
@@ -486,6 +506,7 @@ priority = 20
 shrink = 0
 
 [[weapons]]
+sound = 5
 flags = 1026
 min_damage = 100
 max_damage = 100
@@ -500,6 +521,7 @@ priority = 25
 shrink = 0
 
 [[weapons]]
+sound = 32
 flags = 0
 min_damage = 0
 max_damage = 0
@@ -516,6 +538,7 @@ priority = 0
 shrink = 2
 
 [[weapons]]
+sound = 32
 flags = 0
 min_damage = 0
 max_damage = 0
@@ -532,6 +555,7 @@ priority = 16
 shrink = 2
 
 [[weapons]]
+sound = 32
 flags = 0
 min_damage = 0
 max_damage = 0
@@ -548,6 +572,7 @@ priority = 7
 shrink = 2
 
 [[weapons]]
+sound = 32
 flags = 0
 min_damage = 6
 max_damage = 15
@@ -677,6 +702,7 @@ priority = 0
 shrink = 1
 
 [[weapons]]
+sound = 5
 flags = 1024
 min_damage = 300
 max_damage = 300
@@ -691,6 +717,7 @@ priority = 0
 shrink = 1
 
 [[weapons]]
+sound = 19
 flags = 0
 min_damage = 5
 max_damage = 10
@@ -705,6 +732,7 @@ priority = 0
 shrink = 0
 
 [[weapons]]
+sound = 21
 flags = 16
 min_damage = 40
 max_damage = 80
@@ -719,6 +747,7 @@ priority = 0
 shrink = 0
 
 [[weapons]]
+sound = 5
 flags = 1026
 min_damage = 60
 max_damage = 60

@@ -47,6 +47,7 @@ impl TacticalBattle {
             ));
         }
         let s = &mut self.ships[source.0];
+        self.cues.push(CombatCue::Boarding);
         s.systems.boarded = true;
         s.crew -= party;
         s.systems.cloaked = false;
@@ -110,6 +111,9 @@ impl TacticalBattle {
         target: BattleId,
         party: u16,
     ) {
+        if self.cues.last() != Some(&CombatCue::Boarding) {
+            self.cues.push(CombatCue::Boarding);
+        }
         let (s, t) = (&self.ships[source.0], &self.ships[target.0]);
         let (from, to, owner, telepathic) = (s.position, t.position, s.owner, s.systems.telepathic);
         let mut a = GroundForce {
@@ -296,8 +300,8 @@ impl TacticalBattle {
             "stasis_field" => d <= 1 && s.systems.stasis.is_none(),
             "tractor_beam" => d <= 4 && s.systems.tractor != Some(t.id),
             "black_hole_generator" => d <= 5 && t.systems.gravity_source.is_none(),
-            "gyro_destabilizer" | "plasma_web" => d <= 5,
-            "pulsar" | "spatial_compressor" => d <= 1,
+            "gyro_destabilizer" | "plasma_web" | "npc_weapon_45" => d <= 5,
+            "pulsar" | "spatial_compressor" | "npc_weapon_44" => d <= 1,
             _ => false,
         }
     }
@@ -327,7 +331,7 @@ impl TacticalBattle {
                 t.systems.gravity_source = Some(source);
                 t.systems.gravity_turns = 1;
             }
-            "plasma_web" => self.ships[target.0].systems.web += damage(rng),
+            "plasma_web" | "npc_weapon_45" => self.ships[target.0].systems.web += damage(rng),
             "gyro_destabilizer" => {
                 let t = &mut self.ships[target.0];
                 t.facing = (t.facing + 2 + rng.index(6) as u8) % 8;
@@ -339,7 +343,7 @@ impl TacticalBattle {
             "stellar_converter" => {
                 self.strike(rng, target, from, w.max_damage * i32::from(count), 256, 0)
             }
-            "pulsar" | "spatial_compressor" => {
+            "pulsar" | "spatial_compressor" | "npc_weapon_44" => {
                 for i in 0..self.ships.len() {
                     let s = &mut self.ships[i];
                     if s.id == source || !s.live() || cell_range(from, s.position) > 1 {

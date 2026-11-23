@@ -1,0 +1,153 @@
+# Pack 0 physical designs. A zero structure override uses the ordinary hull and armor.
+
+[[designs]]
+id = "guardian"
+picture = [7, 7]
+speed = [10, 10]
+price = 0
+name = "Orion Guardian"
+hulls = ["titan", "titan"]
+structure = [0, 0]
+armor = "xentronium_armor"
+shield = "class_v_shield"
+computer = "moleculartronic_computer"
+drive = "anti_matter_drive"
+specials = ["achilles_targeting_unit", "automated_repair_unit", "battle_scanner", "hard_shields", "inertial_stabilizer", "lightning_field", "multi_wave_ecm_jammer", "rangemaster_unit"]
+stationary = [
+  { weapon = "death_ray", count = 2, modifications = 2, ammunition = 0, arc = "All" },
+  { weapon = "particle_beam", count = 10, modifications = 4, ammunition = 0, arc = "All" },
+  { weapon = "plasma_torpedoes", count = 1, modifications = 17664, ammunition = 0, arc = "All" },
+  { weapon = "plasma_torpedoes", count = 1, modifications = 17664, ammunition = 0, arc = "All" },
+  { weapon = "spatial_compressor", count = 2, modifications = 0, ammunition = 0, arc = "All" },
+]
+roaming = [
+]
+
+[[designs]]
+id = "space_amoeba"
+picture = [20, 8]
+speed = [8, 7]
+price = 0
+name = "Space amoeba"
+hulls = ["cruiser", "battleship"]
+structure = [400, 750]
+armor = "none"
+shield = "none"
+computer = "optronic_computer"
+drive = "fusion_drives"
+specials = ["npc_repair"]
+stationary = [
+  { weapon = "npc_weapon_45", count = 1, modifications = 0, ammunition = 0, arc = "All" },
+]
+roaming = [
+  { weapon = "npc_weapon_45", count = 2, modifications = 0, ammunition = 0, arc = "All" },
+  { weapon = "anti_matter_bomb", count = 5, modifications = 0, ammunition = 10, arc = "All" },
+]
+
+[[designs]]
+id = "space_crystal"
+picture = [21, 9]
+speed = [12, 10]
+price = 0
+name = "Space crystal"
+hulls = ["cruiser", "titan"]
+structure = [500, 2500]
+armor = "none"
+shield = "none"
+computer = "moleculartronic_computer"
+drive = "anti_matter_drive"
+specials = []
+stationary = [
+  { weapon = "npc_weapon_42", count = 1, modifications = 0, ammunition = 0, arc = "All" },
+  { weapon = "death_spores", count = 5, modifications = 0, ammunition = 10, arc = "All" },
+]
+roaming = [
+  { weapon = "npc_weapon_42", count = 1, modifications = 2, ammunition = 0, arc = "All" },
+  { weapon = "bio_terminator", count = 5, modifications = 0, ammunition = 10, arc = "All" },
+]
+
+[[designs]]
+id = "space_dragon"
+picture = [22, 10]
+speed = [20, 18]
+price = 0
+name = "Space dragon"
+hulls = ["cruiser", "titan"]
+structure = [500, 2500]
+armor = "none"
+shield = "none"
+computer = "moleculartronic_computer"
+drive = "interphased_drive"
+specials = []
+stationary = [
+  { weapon = "npc_weapon_41", count = 8, modifications = 4, ammunition = 0, arc = "All" },
+  { weapon = "npc_weapon_40", count = 1, modifications = 0, ammunition = 0, arc = "All" },
+]
+roaming = [
+  { weapon = "npc_weapon_41", count = 20, modifications = 4, ammunition = 0, arc = "All" },
+  { weapon = "npc_weapon_40", count = 1, modifications = 16384, ammunition = 0, arc = "All" },
+]
+
+[[designs]]
+id = "space_eel"
+picture = [23, 11]
+speed = [24, 23]
+price = 0
+name = "Space eel"
+hulls = ["cruiser", "battleship"]
+structure = [300, 1000]
+armor = "none"
+shield = "none"
+computer = "cybertronic_computer"
+drive = "interphased_drive"
+specials = ["lightning_field"]
+stationary = [
+  { weapon = "npc_weapon_44", count = 1, modifications = 0, ammunition = 0, arc = "All" },
+]
+roaming = [
+  { weapon = "npc_weapon_44", count = 2, modifications = 0, ammunition = 0, arc = "All" },
+]
+
+[[designs]]
+id = "space_hydra"
+picture = [24, 12]
+speed = [8, 6]
+price = 0
+name = "Space hydra"
+hulls = ["cruiser", "titan"]
+structure = [500, 1500]
+armor = "none"
+shield = "none"
+computer = "optronic_computer"
+drive = "fusion_drives"
+specials = ["energy_absorber"]
+stationary = [
+  { weapon = "npc_weapon_43", count = 3, modifications = 0, ammunition = 0, arc = "All" },
+]
+roaming = [
+  { weapon = "npc_weapon_43", count = 5, modifications = 2, ammunition = 0, arc = "All" },
+]
+
+[[designs]]
+id = "avenger"
+picture = [7, 7]
+speed = [17, 17]
+price = 500
+name = "Avenger"
+hulls = ["battleship", "battleship"]
+structure = [0, 0]
+armor = "xentronium_armor"
+shield = "none"
+computer = "moleculartronic_computer"
+drive = "interphased_drive"
+specials = ["damper_field", "quantum_detonator", "sub_space_teleporter"]
+stationary = [
+  { weapon = "particle_beam", count = 4, modifications = 2, ammunition = 0, arc = "Forward" },
+  { weapon = "death_ray", count = 2, modifications = 2, ammunition = 0, arc = "Forward" },
+  { weapon = "particle_beam", count = 10, modifications = 0, ammunition = 0, arc = "Forward" },
+  { weapon = "spatial_compressor", count = 2, modifications = 0, ammunition = 0, arc = "All" },
+  { weapon = "particle_beam", count = 10, modifications = 4, ammunition = 0, arc = "Forward" },
+  { weapon = "neutronium_bomb", count = 15, modifications = 0, ammunition = 10, arc = "Forward" },
+]
+roaming = [
+]

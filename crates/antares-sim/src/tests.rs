@@ -600,10 +600,14 @@ fn research_unlocks_building_and_production_completes_queue_in_order() {
         run(&mut g, PlayerCommand::EndTurn);
     }
     assert_eq!(g.ships.len(), old_ships + 1);
-    assert_eq!(
-        g.fleets[&FleetId(2)].location,
-        FleetLocation::Orbiting(home)
-    );
+    let new_ship = g.ships.keys().next_back().unwrap();
+    let fleet = g
+        .fleets
+        .values()
+        .find(|f| f.ships.contains(new_ship))
+        .unwrap();
+    assert_eq!(fleet.location, FleetLocation::Orbiting(home));
+    assert_eq!(fleet.ships, vec![*new_ship]);
     assert_eq!(g.colonies[&id].production_stored, 4);
     let summary = g.empire_summary(pack(), player).unwrap();
     assert_eq!((summary.net_income, summary.research_per_turn), (8, 5));
@@ -814,7 +818,9 @@ fn installed_names_precede_overflow_and_leave_the_galaxy_and_rng_intact() {
         named
             .stars
             .values()
-            .all(|s| s.name.starts_with("Home ") || s.name.starts_with("System "))
+            .all(|s| Some(s.id) == named.monsters().orion
+                || s.name.starts_with("Home ")
+                || s.name.starts_with("System "))
     );
     c.set_system_names(
         homes,
@@ -1625,6 +1631,7 @@ fn tax_sale_command_charges_and_compulsory_ship_selection() {
     for _ in 0..5 {
         g.add_ship(FleetId(0), &pack().hulls["frigate"]).unwrap();
     }
+    let newest_frigate = *g.fleets[&FleetId(0)].ships.last().unwrap();
     let s = g.empire_summary(pack(), owner).unwrap();
     assert_eq!(
         (s.command_used, s.command_capacity, s.command_cost),
@@ -1668,13 +1675,14 @@ fn tax_sale_command_charges_and_compulsory_ship_selection() {
         TurnEvent::ColonyReport {
             report: ColonyReport::Disposal {
                 refund: 18,
-                ship: Some(ShipId(10)),
+                ship: Some(ship),
                 ..
             },
             ..
         }
+        if *ship == newest_frigate
     )));
-    assert!(!g.ships.contains_key(&ShipId(10)));
+    assert!(!g.ships.contains_key(&newest_frigate));
     assert!(g.ships.contains_key(&ShipId(1)));
     assert!(g.ships.contains_key(&ShipId(0)));
     assert!(g.empires[&owner].treasury >= 0);
@@ -2329,8 +2337,18 @@ fn advanced_campaign_earns_hyper_level_and_mutation() {
     let c = pack();
     let mut setup = config("small", 2, 1);
     setup.player_race_id = "psilon".into();
-    let mut g =
-        GameState::new_campaign(c, setup, Civilization::Advanced, ShipRules::Tactical).unwrap();
+    let mut g = GameState::new_campaign_with_options(
+        c,
+        setup,
+        Civilization::Advanced,
+        ShipRules::Tactical,
+        Difficulty::Average,
+        CampaignOptions {
+            random_events: false,
+            antaran_attacks: false,
+        },
+    )
+    .unwrap();
     let owner = g.player_empire;
     let mut previous_fit = None;
     for key in ["evolutionary_mutation", "hyper_biology"] {

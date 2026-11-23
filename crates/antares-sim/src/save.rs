@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, path::Path};
 use thiserror::Error;
 
-pub const SAVE_VERSION: u32 = 12;
+pub const SAVE_VERSION: u32 = 13;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveFile {
@@ -97,6 +97,10 @@ impl GameState {
         if header.save_version < 12 {
             save.state.galaxy_events = GalacticEvents::migrated(save.state.turn, save.state.rng);
         }
+        if header.save_version == 12 {
+            save.state.galaxy_events.retire_legacy_monster_warnings();
+        }
+        save.state.validate_monsters()?;
         save.state.validate_galactic_events()?;
         save.state.validate_links()?;
         if header.save_version < 4 {

@@ -12,6 +12,7 @@ use std::{
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Track {
     Galaxy(usize),
+    Battle,
     Design,
     Science,
     News,
@@ -20,6 +21,14 @@ impl Track {
     fn resource(self) -> (AudioBank, usize) {
         match self {
             Self::Galaxy(n) => (AudioBank::Stream, n),
+            Self::Battle => (
+                AudioBank::Stream,
+                4 + (std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs()
+                    % 3) as usize,
+            ),
             Self::Design => (AudioBank::Stream, 8),
             Self::Science => (AudioBank::StreamHd, 17),
             Self::News => (AudioBank::StreamHd, 18),
@@ -198,6 +207,30 @@ impl Audio {
             Err(e) => self.warn(e),
         }
     }
+    pub fn combat(&mut self, cues: Vec<antares_sim::CombatCue>, c: &antares_sim::ContentRegistry) {
+        use antares_sim::CombatCue;
+        let mut samples = vec![];
+        for cue in cues {
+            let id = match cue {
+                CombatCue::Boarding => 67,
+                CombatCue::Shield => 38,
+                CombatCue::Impact => 29,
+                CombatCue::Weapon(key) => {
+                    let Some(w) = c.equipment.weapons.iter().find(|w| w.id == key) else {
+                        continue;
+                    };
+                    let Some(id) = w.sound else { continue };
+                    id
+                }
+            };
+            if !samples.contains(&id) {
+                samples.push(id);
+            }
+        }
+        for id in samples {
+            self.cue(id);
+        }
+    }
     pub fn cue(&mut self, id: usize) {
         if self.output.is_none() || self.levels.gain(self.levels.sound) == 0. {
             return;
@@ -214,7 +247,6 @@ impl Audio {
             }
         }
         let o = self.output.as_mut().unwrap();
-        o.sound = Player::connect_new(o.device.mixer());
         o.sound.set_volume(self.levels.gain(self.levels.sound));
         o.sound.append(self.cues[&id].clone());
     }

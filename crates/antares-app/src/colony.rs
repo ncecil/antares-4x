@@ -123,7 +123,16 @@ pub fn surface(
     p.text(
         ui,
         p.area(4., 0., 632., 17.),
-        format!("Colony of {}     ·     {}", colony.name, race.name),
+        if g.monsters().orion == Some(colony.star_id) {
+            format!(
+                "Colony of {}  ·  {}  ·  Guardian victory {} pts",
+                colony.name,
+                race.name,
+                g.orion_score(colony.owner)
+            )
+        } else {
+            format!("Colony of {}     ·     {}", colony.name, race.name)
+        },
         14.,
         Color32::from_rgb(190, 183, 225),
     );

@@ -70,11 +70,20 @@ impl GameState {
     }
     pub fn battle_targets(&self, fleet: FleetId) -> Vec<BattleTarget> {
         let Some(f) = self.fleets.get(&fleet) else {
-            return vec![];
+            return self.incoming_monster_targets(fleet);
         };
         let FleetLocation::Orbiting(star) = f.location else {
             return vec![];
         };
+        if let Some(npc) = self.guarded_by(star) {
+            return vec![BattleTarget {
+                fleet,
+                star,
+                attacker: f.owner,
+                defender: npc.fleet.owner,
+                planet: None,
+            }];
+        }
         if !f.ships.iter().any(|id| self.ships[id].fitted.is_some()) {
             return vec![];
         }
@@ -140,7 +149,14 @@ impl GameState {
                 _ => None,
             })
             .collect();
-        if arrivals.is_empty() && self.encounters.wars.is_empty() {
+        self.monsters_advance(c)?;
+        let roaming: Vec<_> = self
+            .monsters
+            .forces
+            .values()
+            .flat_map(|f| self.incoming_monster_targets(f.fleet.id))
+            .collect();
+        if arrivals.is_empty() && self.encounters.wars.is_empty() && roaming.is_empty() {
             return self.finish_turn(c, events);
         }
         let mut queue: Vec<_> = self
@@ -149,9 +165,12 @@ impl GameState {
             .flat_map(|id| self.battle_targets(*id))
             .filter(|t| {
                 let hostile = self.at_war(t.attacker, t.defender);
-                hostile || (arrivals.contains(&t.fleet) && t.attacker == self.player_empire)
+                hostile
+                    || (arrivals.contains(&t.fleet)
+                        && (t.attacker == self.player_empire || self.monster_target(*t).is_some()))
             })
             .collect();
+        queue.extend(roaming);
         let incoming: Vec<_> = self
             .invasions
             .iter()
@@ -195,7 +214,9 @@ impl GameState {
             let Some(&first) = self.encounters.queue.first() else {
                 break;
             };
-            if self.empires[&first.attacker].eliminated || self.empires[&first.defender].eliminated
+            if [first.attacker, first.defender]
+                .iter()
+                .any(|a| self.empires.get(a).is_some_and(|e| e.eliminated))
             {
                 self.encounters.queue.remove(0);
                 continue;
@@ -215,23 +236,26 @@ impl GameState {
                 return Ok(vec![]);
             }
             self.encounters.queue.retain(|t| t.fleet != first.fleet);
-            let witnesses: Vec<_> = self
-                .empires
-                .keys()
-                .copied()
-                .filter(|e| {
-                    *e != first.attacker
-                        && *e != first.defender
-                        && self.observes_system(*e, first.star)
-                        && !self
-                            .detected_ships(c, *e, &self.fleets[&first.fleet])
-                            .is_empty()
-                        && (first.planet.is_some()
-                            || self
-                                .defending_fleets(first)
-                                .any(|f| !self.detected_ships(c, *e, f).is_empty()))
-                })
-                .collect();
+            let witnesses: Vec<_> =
+                self.empires
+                    .keys()
+                    .copied()
+                    .filter(|e| {
+                        *e != first.attacker
+                            && *e != first.defender
+                            && self.observes_system(*e, first.star)
+                            && self
+                                .combat_fleet(first.fleet)
+                                .is_some_and(|f| !self.detected_ships(c, *e, f).is_empty())
+                            && (first.planet.is_some()
+                                || self.monsters.forces.get(&first.defender).is_some_and(|f| {
+                                    !self.detected_ships(c, *e, &f.fleet).is_empty()
+                                })
+                                || self
+                                    .defending_fleets(first)
+                                    .any(|f| !self.detected_ships(c, *e, f).is_empty()))
+                    })
+                    .collect();
             if let Some(events) = &mut self.encounters.turn_events {
                 events.extend(
                     witnesses
@@ -244,7 +268,9 @@ impl GameState {
             }
             let report = self.fight(c, first)?;
             let orbit = self.open_orbit(c, &report)?;
-            let mut reports = vec![TurnEvent::Battle(Box::new(report))];
+            let mut reports = vec![];
+            self.monster_aftermath(c, &report, &mut reports)?;
+            reports.push(TurnEvent::Battle(Box::new(report)));
             if let Some(o) = orbit {
                 reports.push(TurnEvent::Occupation {
                     colony: o.colony,
@@ -302,7 +328,13 @@ impl GameState {
                         }
                     },
                 }
+                let cues = std::mem::take(&mut battle.cues);
                 self.install_battle(c, battle)?;
+                return Ok(if cues.is_empty() {
+                    vec![]
+                } else {
+                    vec![TurnEvent::CombatFeedback(cues)]
+                });
             }
             PlayerCommand::InspectTargets { fleet } if self.encounter().is_none() => {
                 if self.fleets.get(&fleet).is_none_or(|f| f.owner != empire) {
@@ -314,6 +346,33 @@ impl GameState {
                 }
                 self.encounters.queue = targets.clone();
                 self.encounters.pending = Some(Encounter::Targets(targets));
+            }
+            PlayerCommand::BribeDragon {
+                target,
+                destination,
+            } => {
+                if !matches!(self.encounter(),Some(Encounter::Targets(ts)) if ts.contains(&target))
+                    || target.defender != empire
+                    || target.planet.is_none()
+                    || !self
+                        .monsters
+                        .forces
+                        .get(&target.attacker)
+                        .is_some_and(|f| f.kind == "space_dragon" && f.roaming)
+                    || target.star == destination
+                    || !self.stars.contains_key(&destination)
+                {
+                    return Err(CommandError::Order(
+                        "Choose another system for the attacking dragon",
+                    ));
+                }
+                if self.empires[&empire].treasury < 500 {
+                    return Err(CommandError::Order("The dragon demands 500 BC"));
+                }
+                self.empires.get_mut(&empire).unwrap().treasury -= 500;
+                self.monster_route(target.attacker, destination);
+                self.encounters.queue.retain(|t| t.fleet != target.fleet);
+                return self.next_encounter(c);
             }
             PlayerCommand::DecideBattle { target, engage } => {
                 if !matches!(self.encounter(),Some(Encounter::Targets(ts)) if ts.contains(&target))
@@ -336,8 +395,9 @@ impl GameState {
                 if engage {
                     if self.empires[&empire].ship_rules == ShipRules::Tactical {
                         self.begin_war(target);
-                        let mut battle =
-                            TacticalBattle::deploy(self, c, target, self.encounters.initiative)?;
+                        let mut battle = self.with_combat_roster(target, |g| {
+                            TacticalBattle::deploy(g, c, target, g.encounters.initiative)
+                        })?;
                         battle.apply_net(self, c);
                         self.install_battle(c, Box::new(battle))?;
                     } else {
@@ -375,6 +435,12 @@ impl GameState {
                 let Some(Encounter::Result(report)) = self.encounters.pending.take() else {
                     return Err(CommandError::Order("No battle report to acknowledge"));
                 };
+                let mut extra = vec![];
+                self.monster_aftermath(c, &report, &mut extra)?;
+                self.archive_reports(c, &extra);
+                if let Some(events) = &mut self.encounters.turn_events {
+                    events.extend(extra);
+                }
                 let orbit = self.open_orbit(c, &report)?;
                 let event = TurnEvent::Battle(Box::new(report));
                 if let Some(events) = &mut self.encounters.turn_events {
@@ -404,7 +470,7 @@ impl GameState {
         t: BattleTarget,
     ) -> Result<BattleReport, CommandError> {
         self.begin_war(t);
-        let report = self.strategic_battle(c, t)?;
+        let report = self.with_combat_roster(t, |g| g.strategic_battle(c, t))?;
         self.battle_officers(c, &report, None);
         self.refresh_blockades();
         Ok(report)
@@ -415,7 +481,8 @@ impl GameState {
         battle: Box<TacticalBattle>,
     ) -> Result<(), CommandError> {
         self.encounters.pending = Some(if let Some(winner) = battle.winner() {
-            let report = self.tactical_return(&battle, winner)?;
+            let report =
+                self.with_combat_roster(battle.target, |g| g.tactical_return(&battle, winner))?;
             let xp = (battle
                 .ships
                 .iter()
@@ -433,7 +500,9 @@ impl GameState {
         Ok(())
     }
     fn begin_war(&mut self, t: BattleTarget) {
-        self.declare_war(t.attacker, t.defender);
+        if self.monster_target(t).is_none() {
+            self.declare_war(t.attacker, t.defender);
+        }
     }
     pub(crate) fn declare_war(&mut self, attacker: EmpireId, defender: EmpireId) {
         if self.at_war(attacker, defender) {
@@ -512,8 +581,9 @@ impl GameState {
     }
     pub(crate) fn validate_encounters(&self) -> Result<(), SaveError> {
         let valid = |t: &BattleTarget| {
-            self.empires.contains_key(&t.attacker)
-                && self.empires.contains_key(&t.defender)
+            [t.attacker, t.defender]
+                .iter()
+                .all(|a| self.empires.contains_key(a) || self.monsters.forces.contains_key(a))
                 && t.attacker != t.defender
                 && self.stars.contains_key(&t.star)
                 && t.planet
@@ -537,7 +607,8 @@ impl GameState {
                 Some(Encounter::Orbit(o)) => !valid(&o.target) || !o.valid(self),
                 Some(Encounter::Tactical(b)) => !valid(&b.target) || !b.valid(self),
                 Some(Encounter::Result(r)) => !valid(&r.target) || r.ships.iter().any(|s| {
-                    !self.empires.contains_key(&s.owner)
+                    !(self.empires.contains_key(&s.owner)
+                        || self.monsters.forces.contains_key(&s.owner))
                         || matches!(s.fate,ShipFate::Retreated(id) if !self.stars.contains_key(&id))
                 }),
             }

@@ -20,7 +20,8 @@ impl GameState {
     }
     pub fn settlement_eligible(&self, owner: EmpireId, planet: PlanetId, outpost: bool) -> bool {
         self.planets.get(&planet).is_some_and(|p| {
-            p.colony_id.is_none()
+            self.guarded_by(p.star_id).is_none()
+                && p.colony_id.is_none()
                 && (outpost || p.body == Body::Planet)
                 && self
                     .outposts
@@ -64,6 +65,11 @@ impl GameState {
         }
         if !self.charted(owner, p.star_id) {
             return Err(CommandError::Order("Survey this system first"));
+        }
+        if self.guarded_by(p.star_id).is_some() {
+            return Err(CommandError::Order(
+                "Defeat the guardian before settling here",
+            ));
         }
         let outpost = vessel.hull_id == "outpost_ship";
         if !outpost && !c.hulls[&vessel.hull_id].can_colonize {

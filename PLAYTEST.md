@@ -42,13 +42,44 @@ cargo run --release -p antares-sim --example m7_crisis -- saves/m7 8 1
 cargo run -p antares-app -- --save saves/m7/crisis-8.json
 ```
 
-At turn 281, Polaris needs 50 research points in ten turns. Inspect colony #3. Keep its scientist working and advance to turn 291. The colony spends 5 RP each turn on prevention, and its three residents survive. On the following turn the treasury holds 4,060 BC. Relaunch the same checkpoint, select scientist #14 and click the worker row. With zero local research, the warning expires on turn 291. The system becomes radiated, colony #3 disappears and the next turn has 4,050 BC. Both branches were played in the installed client.
+At turn 277, Polaris has 3,833 BC in the empire treasury and needs 50 RP over ten turns. Inspect colony #3. Keep its scientist working for 5 RP per turn, or assign that scientist to industry for zero RP. On turn 288 the funded branch retains Polaris and has 4,002 BC. The diverted branch loses the colony and has 3,992 BC. Before physical monster encounters were introduced, the installed-client branches at commit `936bc18` reached the same warning on turn 281 and finished on turn 292 with 4,060 and 4,050 BC respectively.
 
 ```bash
 cargo run -p antares-app -- --save saves/m7/anomaly-8.json
 ```
 
 Mirach I has no output during the turn-136 time anomaly. After advancing to turn 147, use **Inspect colony** on the recovery broadcast. The scientist produces 5 RP again. **F10** opens independent Music and Sound controls, mute, preview and output retry. Loading a pre-M7 save enables both switches and anchors its event clock to the saved turn. Previously generated maps keep their existing sites.
+
+## Milestone 7 Orion and roaming encounters
+
+Generate the independent campaign saves from the repository root.
+
+```bash
+export ANTARES_PROFILE_DIR="$(mktemp -d)"
+cargo run --release -p antares-sim --example m7_orion -- saves/m7 2
+cargo run --release -p antares-sim --example m7_orion -- saves/m7 5 roaming
+cargo run -p antares-app -- --save saves/m7/orion-scout.json
+```
+
+**Scout and return.** Seed 2 starts a Small, Advanced, Strategic Human campaign with both event switches off. Orion is star #15. At turn 3 choose **Engage**. Fleet 3 loses its single scout, frigate #7, in one round. Passing the target keeps the Guardian in orbit. The return save follows colony development, research and 17 battleship commissions at the capital. The empire knows 78 technologies and has 361 BC. Fleet 0 reaches Orion with 13 battleships.
+
+```bash
+cargo run -p antares-app -- --save saves/m7/orion-return.json
+cargo run -p antares-app -- --save saves/m7/orion-claim.json
+```
+
+Choose **Engage** on turn 688. The seven-round report lists Guardian #8 destroyed. Only battleships #5 and #24 survive. Continue to the news. Loknar commands Avenger #27. He brings Psionics. The victory also yields Death Ray, Particle Beam, Damper Field, Spatial Compressor and 100 score points. Turn 689 opens with 647 BC. An empire already at its captain limit still receives the ship, and previously known technologies are excluded from the draw.
+
+In the claim save, open Orion, select the green fourth orbit, choose **Send settlement ship**, send Colony Ship 29 (#28) and confirm **Deploy**. **Enter Orion 4** opens the thirteenth colony on a Huge, Ultra-Rich Gaia world. Its special grants five additional base RP per scientist. Advance to turn 702. Historical saves retain their original maps.
+
+**Defend Imai.** The separate seed 5 Tactical game enables random events. A roaming Space Amoeba attacks Imai on turn 252.
+
+```bash
+cargo run -p antares-app -- --save saves/m7/roaming.json
+cargo run -p antares-app -- --save saves/m7/roaming-battle.json
+```
+
+Engage the incoming ship or open the deployed battlefield directly. Use individual ship orders or **Fast Finish**. In the agent playthrough the defenders held orbit after six rounds. Colony #0 survived to turn 253. The original battle music played at Music 55%. At Music 0%, recording the finish on an isolated output captured the firing sounds. Its laser-cannon cue matched installed SOUND entry 1 with correlation 0.93. The amoeba constructor includes special bit 39. The recovered evidence establishes its presence and the web weapon, and leaves the bit's independent gameplay effect unresolved.
 
 ## Milestone 6 agent playtest
 

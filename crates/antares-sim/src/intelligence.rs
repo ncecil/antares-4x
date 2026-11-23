@@ -75,13 +75,11 @@ impl Report {
                 format!(
                     "Battle of {} · {} holds orbit after {} rounds",
                     g.stars().get(&r.target.star)?.name,
-                    g.empires()
-                        .get(&if r.attacker_won {
-                            r.target.attacker
-                        } else {
-                            r.target.defender
-                        })?
-                        .name,
+                    g.combatant_name(if r.attacker_won {
+                        r.target.attacker
+                    } else {
+                        r.target.defender
+                    }),
                     r.rounds
                 ),
                 Destination::System(r.target.star),

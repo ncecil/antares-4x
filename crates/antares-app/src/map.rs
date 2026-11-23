@@ -264,6 +264,35 @@ impl StarMap {
         }
         let mut hit_fleet = None;
         let mut slots = BTreeMap::<StarId, u32>::new();
+        for force in g.monsters().forces.values().filter(|f| !f.ships.is_empty()) {
+            if g.detected_ships(c, human.id, &force.fleet).is_empty() {
+                continue;
+            }
+            let at = project(force.fleet.position);
+            let to = project(g.stars()[&force.star].position);
+            let rect = Rect::from_center_size(at + vec2(-17., -17.), vec2(30., 26.));
+            if let Some(image) = a.monster_hulls.get(&force.picture).and_then(|v| v.first()) {
+                p.image(
+                    image.id(),
+                    rect,
+                    Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
+                    Color32::WHITE,
+                );
+            }
+            if force.eta > 0 {
+                p.line_segment([at, to], Stroke::new(1_f32, AMBER));
+                p.text(
+                    rect.left_bottom(),
+                    Align2::LEFT_TOP,
+                    format!("{}t", force.eta),
+                    FontId::monospace(12.),
+                    AMBER,
+                );
+            }
+            if cursor.is_some_and(|pos| rect.contains(pos)) {
+                r.clone().on_hover_text(&force.name);
+            }
+        }
         for f in g.fleets().values() {
             if g.detected_ships(c, human.id, f).is_empty() {
                 continue;

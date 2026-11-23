@@ -746,6 +746,7 @@ cost = 15000
 kind = "External"
 previous = "xenon_technology"
 members = []
+grants = ["black_hole_generator", "damper_field", "death_ray", "particle_beam", "quantum_detonator", "reflection_field", "spatial_compressor", "xentronium_armor"]
 
 [[fields]]
 id = "hyper_biology"

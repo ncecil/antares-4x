@@ -71,6 +71,8 @@ pub enum WeaponKind {
 #[derive(Debug, Deserialize)]
 pub struct Weapon {
     #[serde(default)]
+    pub sound: Option<usize>,
+    #[serde(default)]
     pub rounds_per_launcher: u16,
     #[serde(default)]
     pub projectile_speed: i32,

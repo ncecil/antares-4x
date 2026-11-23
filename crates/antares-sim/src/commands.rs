@@ -5,6 +5,10 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerCommand {
+    BribeDragon {
+        target: BattleTarget,
+        destination: StarId,
+    },
     AcknowledgeNews,
     Officer {
         id: LeaderId,
@@ -161,6 +165,7 @@ pub enum PlayerCommand {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TurnEvent {
+    CombatFeedback(Vec<CombatCue>),
     News {
         observer: EmpireId,
         report: Report,
@@ -419,6 +424,7 @@ impl GameState {
             cmd,
             PlayerCommand::Tactical(_)
                 | PlayerCommand::ShipInitiative(_)
+                | PlayerCommand::BribeDragon { .. }
                 | PlayerCommand::DecideBattle { .. }
                 | PlayerCommand::Orbit(_)
                 | PlayerCommand::AcknowledgeBattle
@@ -455,6 +461,7 @@ impl GameState {
             PlayerCommand::AcknowledgeNews => unreachable!(),
             PlayerCommand::Tactical(_)
             | PlayerCommand::ShipInitiative(_)
+            | PlayerCommand::BribeDragon { .. }
             | PlayerCommand::DecideBattle { .. }
             | PlayerCommand::Orbit(_)
             | PlayerCommand::AcknowledgeBattle
@@ -751,6 +758,11 @@ impl GameState {
                     || self.outposts.get(&planet_id).is_some_and(|e| *e != empire)
                 {
                     return Err(CommandError::AlreadyColonized);
+                }
+                if self.guarded_by(star_id).is_some() {
+                    return Err(CommandError::Order(
+                        "Defeat the guardian before settling here",
+                    ));
                 }
                 let mut colony_ship = None;
                 for id in &fleet.ships {
@@ -1178,8 +1190,10 @@ impl GameState {
             });
         }
         let owner = fleet.owner;
-        self.discover_site(content, owner, destination, events)?;
-        self.search_artifacts(content, owner, destination, events);
+        if self.guarded_by(destination).is_none() {
+            self.discover_site(content, owner, destination, events)?;
+            self.search_artifacts(content, owner, destination, events);
+        }
         events.push(TurnEvent::FleetArrived {
             fleet_id: id,
             star_id: destination,

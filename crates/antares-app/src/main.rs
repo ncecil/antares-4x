@@ -150,7 +150,7 @@ impl eframe::App for Client {
         }
         if let Some(campaign) = &mut self.campaign {
             let before = campaign.game.turn();
-            let action = campaign.show(ctx, &self.content, &self.art);
+            let action = campaign.show(ctx, &self.content, &self.art, &mut self.audio);
             if campaign.game.turn() != before {
                 self.audio.cue(40);
             }
