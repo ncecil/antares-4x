@@ -12,7 +12,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M4 — Tactical Space Combat & Invasion** | Independently reviewed at `777692e` | Engage or decline, fly and capture fitted ships, break orbital defenses, invade and govern a colony. |
 | **M5 — AI Opponents & Empire Management** | Independently reviewed at `ba626ef` | Race a rival settler, intercept an invasion and inspect the campaign in Info. |
 | **M6 — Diplomacy, Espionage & Leaders** | Independently reviewed at `3d8c6cc` | Answer an emissary, finance a freighter through trade, steal a technology, choose whom to implicate and post officers to a colony or ship. |
-| **M7 — Events, Antarans, Council & Audio** | Agent-playtested, ready for independent review | Survive a crisis, defeat the Guardian, defend against a raid, take a fleet through the portal, vote or fight the Council and finish in the local Hall of Fame. |
+| **M7 — Events, Antarans, Council & Audio** | Independently reviewed at `2639b3d` | Survive a crisis, defeat the Guardian, defend against a raid, take a fleet through the portal, vote or fight the Council and finish in the local Hall of Fame. |
 | **M8 — 1.0 Polish, Modding SDK & Playthrough** | Planned | Mod loader + example expansion mod, New Game / Custom Race wizard, 1.0 playthrough sign-off. |
 
 ## Launch

@@ -58,7 +58,10 @@ The [whole-game design](game-design.md) describes the original campaign and its 
 **What you can play:** Random galactic events (plague, comet, supernova, pirates, space monsters, wormholes), Orion Guardian battle & rewards, Antaran raids and Antares portal victory, Galactic Council elections, conquest/defeat/score/Hall of Fame screens, and original LBX sound effects + music playback.
 
 ## M8 — 1.0 Polish, Modding SDK & Playthrough
-**Spec:** `docs/specs/m8-modding-and-polish.md` *(upcoming)*  
+**Spec.** [Make a game of your own and finish it](specs/m8-modding-and-polish.md)
+
+**Engineering.** [COR-1578](https://linear.app/corvyd/issue/COR-1578) → [COR-1579](https://linear.app/corvyd/issue/COR-1579) → [COR-1580](https://linear.app/corvyd/issue/COR-1580). **Human acceptance.** [COR-1581](https://linear.app/corvyd/issue/COR-1581).
+
 **What you can play:** Full New Game & Custom Race wizard, mod pack loader (`mods/`) with schema validation CLI and a playable example expansion mod (new race, tech branch, and oversized galaxy preset), widescreen UX polish/hotkeys/tooltips, and a complete start-to-finish human campaign playthrough from Turn 1 to Victory.
 
 ---
