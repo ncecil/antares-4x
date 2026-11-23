@@ -330,7 +330,7 @@ impl GameState {
                 }
             }
         }
-        self.check_elimination(t.defender);
+        self.credit_elimination(t.defender, t.attacker);
         self.refresh_blockades();
         Ok(false)
     }

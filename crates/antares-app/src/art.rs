@@ -10,6 +10,7 @@ pub const MUTED: Color32 = Color32::from_rgb(150, 170, 193);
 pub const UV: Rect = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
 
 pub struct Art {
+    pub data_dir: std::path::PathBuf,
     pub officer_portraits: Vec<TextureHandle>,
     pub officer_names: Vec<(String, String)>,
     pub officer_labels: Vec<String>,
@@ -17,6 +18,7 @@ pub struct Art {
     pub greetings: Vec<String>,
     pub treaty_labels: Vec<String>,
     pub hull_images: Vec<TextureHandle>,
+    pub council_delegates: Vec<TextureHandle>,
     pub antaran_room: Vec<TextureHandle>,
     pub antares_planet: TextureHandle,
     pub monster_hulls: std::collections::BTreeMap<usize, Vec<TextureHandle>>,
@@ -67,6 +69,7 @@ impl Art {
             ctx.load_texture(name, image, TextureOptions::NEAREST)
         };
         Self {
+            data_dir: a.data_dir().to_owned(),
             officer_names: a.officer_names.clone(),
             officer_labels: a.officer_labels.clone(),
             officer_portraits: a
@@ -83,6 +86,12 @@ impl Art {
                 .collect(),
             greetings: a.greetings.clone(),
             treaty_labels: a.treaty_labels.clone(),
+            council_delegates: a
+                .council_delegates
+                .iter()
+                .enumerate()
+                .map(|(i, f)| upload(format!("Council delegate {i}"), f))
+                .collect(),
             antaran_room: a
                 .antaran_room
                 .iter()

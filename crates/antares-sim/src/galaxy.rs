@@ -250,6 +250,19 @@ impl GameState {
         let first = StarId(rng.index(stars.len()) as u32);
         let homes = home_stars(&stars, first, config.empire_count);
         let mut state = Self {
+            campaign_id: format!(
+                "headless-v1-{:016x}-{}-{}-{}-{civilization:?}-{ship_rules:?}-{difficulty:?}-{}-{}",
+                config.seed,
+                size.id,
+                config.empire_count,
+                player.id,
+                u8::from(options.random_events),
+                u8::from(options.antaran_attacks)
+            ),
+            council: Council::for_size(
+                size.score_rank
+                    .unwrap_or_else(|| content.score_rank(size.star_count)),
+            ),
             antarans: Default::default(),
             monsters: Default::default(),
             galaxy_events: GalacticEvents::new(options, config.seed),

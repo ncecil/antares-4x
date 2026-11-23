@@ -5,6 +5,8 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerCommand {
+    CastBallot(Option<EmpireId>),
+    CouncilRuling(CouncilDecision),
     BribeDragon {
         target: BattleTarget,
         destination: StarId,
@@ -418,8 +420,24 @@ impl GameState {
             self.galaxy_events.news.pop_front();
             return Ok(vec![]);
         }
+        if matches!(
+            cmd,
+            PlayerCommand::CastBallot(_) | PlayerCommand::CouncilRuling(_)
+        ) {
+            if empire != self.player_empire || self.encounter().is_some() {
+                return Err(CommandError::Order("The Council is unavailable"));
+            }
+            let mut next = self.clone();
+            let events = next.council_command(content, cmd)?;
+            *self = next;
+            return Ok(events);
+        }
+        if self.council.meeting.is_some() {
+            return Err(CommandError::Order("Finish the Galactic Council first"));
+        }
         if self.encounter().is_none()
             && (self.conventional_winner().is_some()
+                || self.council.accepted.is_some()
                 || self.antarans.victor.is_some()
                 || actor.eliminated)
         {
@@ -470,6 +488,8 @@ impl GameState {
             PlayerCommand::Tactical(_)
             | PlayerCommand::ShipInitiative(_)
             | PlayerCommand::BribeDragon { .. }
+            | PlayerCommand::CastBallot(_)
+            | PlayerCommand::CouncilRuling(_)
             | PlayerCommand::DecideBattle { .. }
             | PlayerCommand::Orbit(_)
             | PlayerCommand::AcknowledgeBattle
@@ -1004,6 +1024,7 @@ impl GameState {
         self.approach_warnings(content, events);
         self.archive_reports(content, events);
         self.event_log.clone_from(events);
+        self.convene_council(content);
         Ok(())
     }
 

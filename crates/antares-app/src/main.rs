@@ -11,7 +11,9 @@ mod construction;
 mod designer;
 mod diplomacy;
 mod encounter;
+mod endgame;
 mod fleet_ops;
+mod hall;
 mod info;
 mod inspector;
 mod map;
@@ -92,6 +94,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 struct Client {
+    hall: Option<hall::Hall>,
     audio: audio::Audio,
     content: ContentRegistry,
     art: Art,
@@ -118,6 +121,7 @@ impl Client {
         });
         let setup = Setup::new(&content);
         let mut client = Self {
+            hall: None,
             audio: audio::Audio::new(atlas.data_dir()),
             content,
             setup,
@@ -148,7 +152,20 @@ impl eframe::App for Client {
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F10)) {
             self.audio.settings_open = !self.audio.settings_open;
         }
-        if let Some(campaign) = &mut self.campaign {
+        if let Some(hall) = &self.hall {
+            let mut close = false;
+            CentralPanel::default().show(ctx, |ui| {
+                ui.centered_and_justified(|ui| {
+                    ui.vertical_centered(|ui| {
+                        hall.show(ui);
+                        close = ui.button("Main menu").clicked();
+                    });
+                });
+            });
+            if close {
+                self.hall = None;
+            }
+        } else if let Some(campaign) = &mut self.campaign {
             let before = campaign.game.turn();
             let action = campaign.show(ctx, &self.content, &self.art, &mut self.audio);
             if campaign.game.turn() != before {
@@ -179,6 +196,12 @@ impl eframe::App for Client {
                     }
                     Err(message) => self.notify(message),
                 },
+                Some(SetupAction::Hall) => {
+                    match hall::Hall::open(&audio::profile_dir(), &self.content, None) {
+                        Ok(h) => self.hall = Some(h),
+                        Err(e) => self.notify(format!("Open Hall of Fame: {e}")),
+                    }
+                }
                 Some(SetupAction::Load) => self.load(Path::new(QUICK_SAVE)),
                 None => {}
             }
@@ -206,6 +229,7 @@ impl eframe::App for Client {
     }
 }
 enum SetupAction {
+    Hall,
     Audio,
     Start,
     Load,
@@ -251,6 +275,9 @@ impl Setup {
                 "Enter a whole-number seed between 0 and 18446744073709551615.".to_owned()
             })?,
         };
+        let mut identity = [0; 16];
+        getrandom::fill(&mut identity)
+            .map_err(|e| format!("Could not identify the new campaign: {e}"))?;
         GameState::new_campaign_with_options(
             content,
             GalaxyConfig {
@@ -264,6 +291,7 @@ impl Setup {
             self.difficulty,
             self.options,
         )
+        .map(|g| g.with_campaign_id(u128::from_le_bytes(identity)))
         .map_err(|e| e.to_string())
     }
     fn show(&mut self, ctx: &Context, content: &ContentRegistry, art: &Art) -> Option<SetupAction> {
@@ -399,6 +427,9 @@ impl Setup {
                     if ui.button("Load Save").on_hover_text(QUICK_SAVE).clicked() {
                         action = Some(SetupAction::Load);
                     }
+                    if ui.button("Hall of Fame").clicked() {
+                        action = Some(SetupAction::Hall);
+                    }
                 });
             });
         action
@@ -418,4 +449,36 @@ fn primary(label: &str) -> Button<'_> {
             .color(Color32::from_rgb(8, 25, 32)),
     )
     .fill(ACCENT)
+}
+
+#[cfg(test)]
+mod campaign_identity_tests {
+    use super::*;
+    #[test]
+    fn same_interactive_setup_creates_distinct_lineages_with_identical_gameplay() {
+        let c =
+            ContentRegistry::load(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"))
+                .unwrap();
+        let mut setup = Setup::new(&c);
+        setup.seed = "42".into();
+        let mut first = setup.generate(&c).unwrap();
+        let mut second = setup.generate(&c).unwrap();
+        assert_ne!(first.campaign_id(), second.campaign_id());
+        let id = first.campaign_id().to_owned();
+        for game in [&mut first, &mut second] {
+            game.apply_command(
+                &c,
+                game.player_empire(),
+                antares_sim::PlayerCommand::EndTurn,
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            GameState::load_from_json(&first.save_to_json().unwrap())
+                .unwrap()
+                .campaign_id(),
+            id
+        );
+        assert_eq!(first.with_campaign_id(9), second.with_campaign_id(9));
+    }
 }

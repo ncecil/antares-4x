@@ -30,6 +30,8 @@ pub struct GalaxyPreset {
     pub width: f32,
     pub height: f32,
     pub star_count: u32,
+    #[serde(default)]
+    pub score_rank: Option<u32>,
     pub min_star_spacing: f32,
     pub default_empires: usize,
     pub max_empires: usize,
@@ -311,6 +313,20 @@ fn index<T>(
 }
 
 impl ContentRegistry {
+    pub(crate) fn score_rank(&self, stars: u32) -> u32 {
+        let mut ranked: Vec<_> = self
+            .sizes
+            .values()
+            .filter_map(|s| s.score_rank.map(|rank| (s.star_count, rank)))
+            .collect();
+        ranked.sort_unstable();
+        ranked
+            .iter()
+            .find(|(n, _)| *n >= stars)
+            .or(ranked.last())
+            .map_or(1, |(_, rank)| *rank)
+    }
+
     table_accessors!(fields:String=>crate::ResearchField, projects:String=>Project,sizes: String => GalaxyPreset, races: String => Race,
         buildings: String => Building, techs: String => Tech, hulls: String => Hull);
 
@@ -549,7 +565,8 @@ impl ContentRegistry {
             return Err(Invalid("worlds.toml: invalid generation table".into()));
         }
         for size in self.sizes.values() {
-            if !size.width.is_finite()
+            if size.score_rank == Some(0)
+                || !size.width.is_finite()
                 || !size.height.is_finite()
                 || size.width <= 2.0 * super::galaxy::MARGIN
                 || size.height <= 2.0 * super::galaxy::MARGIN

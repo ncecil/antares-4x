@@ -1767,7 +1767,7 @@ impl GameState {
                     break;
                 }
             }
-            self.check_elimination(t.defender);
+            self.credit_elimination(t.defender, t.attacker);
         }
         Ok(BattleReport {
             target: t,

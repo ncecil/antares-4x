@@ -7,6 +7,8 @@ macro_rules! table_accessors {
     };
 }
 
+mod council;
+pub use council::*;
 mod antarans;
 pub use antarans::*;
 mod monsters;

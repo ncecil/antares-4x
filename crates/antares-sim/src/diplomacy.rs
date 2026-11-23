@@ -48,7 +48,7 @@ pub struct Relationship {
     pub last_incident: Option<EmpireId>,
     pub war_since: Option<u32>,
     age: u16,
-    responses: u8,
+    pub(crate) responses: u8,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Terms {
@@ -438,6 +438,7 @@ impl GameState {
                     _ => duration,
                 });
             }
+            self.retire_invasions();
             self.refresh_blockades();
         }
         let r = self.foreign_office(a, b);

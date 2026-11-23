@@ -18,6 +18,7 @@ enum Screen {
     Build(Box<Construction>),
 }
 pub struct Campaign {
+    ending: super::endgame::Presentation,
     incursion_start: Option<(u32, f64)>,
     pub game: GameState,
     battlefield: super::battlefield::Battlefield,
@@ -58,6 +59,7 @@ impl Campaign {
             );
         }
         Self {
+            ending: Default::default(),
             incursion_start: None,
             battlefield: Default::default(),
             game,
@@ -89,6 +91,10 @@ impl Campaign {
             Some(super::audio::Track::Incursion)
         } else if self.game.pending_news().is_some() {
             Some(super::audio::Track::News)
+        } else if self.game.council().meeting.is_some() {
+            Some(super::audio::Track::Council)
+        } else if self.ending.playing(&self.game) {
+            Some(super::audio::Track::Movie)
         } else if self.research {
             Some(super::audio::Track::Science)
         } else if matches!(&self.screen, Screen::Build(d) if d.designer.is_some()) {
@@ -262,28 +268,28 @@ impl Campaign {
             }
             return menu;
         }
-        if self.game.encounter().is_none()
-            && (self.game.conventional_winner().is_some()
-                || self.game.empires()[&self.game.player_empire()].eliminated)
-        {
-            let mut menu = None;
-            CentralPanel::default().show(ctx, |ui| {
-                ui.centered_and_justified(|ui| {
-                    ui.vertical_centered(|ui| {
-                        ui.heading(if let Some(w) = self.game.conventional_winner() {
-                            format!("{} wins by conquest", self.game.empires()[&w].name)
-                        } else {
-                            "Your empire has lost its last colony".into()
-                        });
-                        if ui.button("New game").clicked() {
-                            menu = Some(MenuAction::Setup);
+        if self.game.ending().is_some() {
+            return self.ending.show(ctx, &self.game, c, a, audio);
+        }
+        if self.game.council().meeting.is_some() {
+            let (command, menu) = super::endgame::council(ctx, &self.game, c, a);
+            if let Some(cmd) = command {
+                match self.game.apply_command(c, self.game.player_empire(), cmd) {
+                    Ok(events) => {
+                        audio.cue(41);
+                        self.feed.extend(events.iter().filter_map(|ev| {
+                            Report::from_event(&self.game, c, self.game.player_empire(), ev)
+                        }));
+                        if let Some(enemy) = self.game.council().final_war {
+                            return Some(MenuAction::Notice(format!(
+                                "Final war with {}. The Council has consolidated the other governments.",
+                                self.game.empires()[&enemy].name
+                            )));
                         }
-                        if ui.button("Load campaign").clicked() {
-                            menu = Some(MenuAction::Load);
-                        }
-                    });
-                });
-            });
+                    }
+                    Err(e) => return Some(MenuAction::Notice(e.to_string())),
+                }
+            }
             return menu;
         }
         if let Some(panel) = &mut self.officers {

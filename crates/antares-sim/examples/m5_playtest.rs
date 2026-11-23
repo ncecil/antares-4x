@@ -133,6 +133,11 @@ fn strategic_turn(g: &mut GameState, c: &ContentRegistry) -> Result<Vec<TurnEven
         };
         events.extend(order(g, c, cmd)?);
     }
+    // Stay in the historical military/diplomatic campaign when a Council intervenes.
+    if g.council().meeting.is_some() {
+        order(g, c, PlayerCommand::CastBallot(None))?;
+        order(g, c, PlayerCommand::CouncilRuling(CouncilDecision::Return))?;
+    }
     Ok(events)
 }
 fn incursion(c: &ContentRegistry, out: &Path) -> Result<()> {

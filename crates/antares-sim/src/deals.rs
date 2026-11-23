@@ -683,6 +683,21 @@ impl GameState {
         );
         Ok(())
     }
+    pub(crate) fn council_surrender(&mut self, from: EmpireId, to: EmpireId) {
+        if !self
+            .diplomacy
+            .concessions
+            .iter()
+            .any(|c| c.star.is_none() && (c.from == from || c.from == to && c.to == from))
+        {
+            self.diplomacy.concessions.push(Concession {
+                from,
+                to,
+                star: None,
+            });
+        }
+    }
+
     pub(crate) fn execute_concessions(
         &mut self,
         c: &ContentRegistry,
@@ -760,6 +775,7 @@ impl GameState {
                     .ok_or(CommandError::LimitReached)?;
                 self.empires.get_mut(&from).unwrap().treasury = 0;
                 self.surrender_agents(from, to)?;
+                self.council.surrenders.insert(from, to);
                 self.check_elimination(from);
                 for ally in self
                     .empires

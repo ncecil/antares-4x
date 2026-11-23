@@ -15,6 +15,8 @@ pub enum Track {
     Battle,
     Design,
     Science,
+    Council,
+    Movie,
     News,
     Incursion,
 }
@@ -33,6 +35,8 @@ impl Track {
             Self::Design => (AudioBank::Stream, 8),
             Self::Science => (AudioBank::StreamHd, 17),
             Self::Incursion => (AudioBank::StreamHd, 20),
+            Self::Council => (AudioBank::StreamHd, 19),
+            Self::Movie => unreachable!("movie audio comes from its own soundtrack"),
             Self::News => (AudioBank::StreamHd, 18),
         }
     }
@@ -183,6 +187,10 @@ impl Audio {
             return;
         }
         self.playing = Some(track);
+        if track == Track::Movie {
+            self.output.as_ref().unwrap().music.stop();
+            return;
+        }
         let (bank, id) = track.resource();
         match self.load(bank, id) {
             Ok(source) => {
@@ -207,6 +215,24 @@ impl Audio {
                 }
             }
             Err(e) => self.warn(e),
+        }
+    }
+    pub fn movie_audio(&mut self, pcm: Vec<u8>) {
+        self.update(Some(Track::Movie));
+        if let Some(o) = &mut self.output {
+            o.music = Player::connect_new(o.device.mixer());
+            o.music.set_volume(self.levels.gain(self.levels.music));
+            let samples: Vec<f32> = pcm
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.)
+                .collect();
+            o.music.append(SamplesBuffer::new(
+                2.try_into().unwrap(),
+                22050.try_into().unwrap(),
+                samples,
+            ));
         }
     }
     pub fn combat(&mut self, cues: Vec<antares_sim::CombatCue>, c: &antares_sim::ContentRegistry) {

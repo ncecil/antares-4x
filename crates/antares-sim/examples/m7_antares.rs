@@ -142,6 +142,12 @@ fn main() -> Result<()> {
             antaran_attacks: true,
         },
     )?;
+    if let Some(id) = args
+        .iter()
+        .find_map(|arg| arg.strip_prefix("--campaign-id="))
+    {
+        g = g.with_campaign_id(id.parse()?);
+    }
     let a = g.player_empire();
     let home = g
         .colonies()

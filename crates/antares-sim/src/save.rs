@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, path::Path};
 use thiserror::Error;
 
-pub const SAVE_VERSION: u32 = 14;
+pub const SAVE_VERSION: u32 = 15;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveFile {
@@ -24,6 +24,14 @@ pub enum SaveError {
 }
 
 impl GameState {
+    pub fn campaign_id(&self) -> &str {
+        &self.campaign_id
+    }
+    /// Set the lineage once at New Game, independently of simulation random draws.
+    pub fn with_campaign_id(mut self, id: u128) -> Self {
+        self.campaign_id = format!("campaign-v1-{id:032x}");
+        self
+    }
     pub fn save_to_json(&self) -> Result<String, SaveError> {
         Ok(serde_json::to_string_pretty(&SaveFile {
             save_version: SAVE_VERSION,
@@ -103,6 +111,23 @@ impl GameState {
         save.state.validate_monsters()?;
         save.state.validate_antarans()?;
         save.state.validate_galactic_events()?;
+        if header.save_version <= 14 {
+            use sha2::{Digest, Sha256};
+            let mut hash = Sha256::new();
+            hash.update(b"antares/legacy-map/v1\0");
+            // Through v14 all stars in this table are generated map systems. The
+            // portal battlefield and roaming forces are stored separately.
+            for star in save.state.stars.values() {
+                hash.update(star.id.0.to_le_bytes());
+                for coordinate in star.position {
+                    hash.update(coordinate.to_bits().to_le_bytes());
+                }
+            }
+            save.state.campaign_id = format!("legacy-map-v1-{:x}", hash.finalize());
+        }
+        if save.state.campaign_id.is_empty() {
+            return Err(SaveError::InvalidState("Missing campaign identity".into()));
+        }
         save.state.validate_links()?;
         if header.save_version < 4 {
             static VANILLA: std::sync::OnceLock<Result<ContentRegistry, String>> =
@@ -156,6 +181,7 @@ impl GameState {
         }
         save.state.validate_diplomacy()?;
         save.state.validate_networks()?;
+        save.state.validate_council()?;
         save.state.validate_officers(content)?;
         Ok(save.state)
     }

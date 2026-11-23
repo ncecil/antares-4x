@@ -9,6 +9,7 @@ pub struct RgbaImage {
 }
 
 pub mod audio;
+pub mod cinema;
 mod lbx;
 pub use lbx::{DecodeError, LbxArchive, Palette, decode_sprite, read_palette};
 
@@ -162,6 +163,8 @@ pub enum PanelArt {
     Designer,
     TurnSummary,
     Broadcast,
+    Council,
+    Score,
 }
 
 pub struct AssetAtlas {
@@ -173,6 +176,7 @@ pub struct AssetAtlas {
     pub greetings: Vec<String>,
     pub treaty_labels: Vec<String>,
     pub hull_images: Vec<RgbaImage>,
+    pub council_delegates: Vec<RgbaImage>,
     pub antaran_room: Vec<RgbaImage>,
     pub antares_planet: RgbaImage,
     pub monster_hulls: BTreeMap<usize, Vec<RgbaImage>>,
@@ -292,6 +296,14 @@ impl AssetAtlas {
         let planets = install.archive("CMBTPLNT.LBX")?;
         let planet_palette = planets.decode(62, |e| lbx::sprite_palette(e, &combat_palette))?;
         let antares_planet = planets.decode(60, |e| decode_sprite(e, &planet_palette))?;
+        let council = install.archive("COUNCIL.LBX")?;
+        let council_palette = council.decode(0, |e| lbx::sprite_palette(e, &base))?;
+        let council_delegates = council.sprites(&council_palette, 80..184)?;
+        panels.insert(
+            Council,
+            council.decode(1, |e| decode_sprite(e, &council_palette))?,
+        );
+        panels.insert(Score, picture("SCORE.LBX", 0, &base)?);
         let room = install.archive("ANTAROOM.LBX")?;
         let room_palette = room.decode(0, |e| lbx::sprite_palette(e, &combat_palette))?;
         let antaran_room = room.decode(1, |e| lbx::animation_frames(e, &room_palette))?;
@@ -354,6 +366,7 @@ impl AssetAtlas {
                 .collect::<Result<_, _>>()?,
             treaty_labels,
             combat_hulls,
+            council_delegates,
             antaran_room,
             antares_planet,
             monster_hulls,

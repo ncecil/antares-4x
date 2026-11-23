@@ -12,7 +12,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M4 — Tactical Space Combat & Invasion** | Independently reviewed at `777692e` | Engage or decline, fly and capture fitted ships, break orbital defenses, invade and govern a colony. |
 | **M5 — AI Opponents & Empire Management** | Independently reviewed at `ba626ef` | Race a rival settler, intercept an invasion and inspect the campaign in Info. |
 | **M6 — Diplomacy, Espionage & Leaders** | Independently reviewed at `3d8c6cc` | Answer an emissary, finance a freighter through trade, steal a technology, choose whom to implicate and post officers to a colony or ship. |
-| **M7 — Events, Antarans, Council & Audio** | Planned | Galactic events, Orion Guardian, Antarans, Galactic Council, victory screens, LBX audio. |
+| **M7 — Events, Antarans, Council & Audio** | Agent-playtested, ready for independent review | Survive a crisis, defeat the Guardian, defend against a raid, take a fleet through the portal, vote or fight the Council and finish in the local Hall of Fame. |
 | **M8 — 1.0 Polish, Modding SDK & Playthrough** | Planned | Mod loader + example expansion mod, New Game / Custom Race wizard, 1.0 playthrough sign-off. |
 
 ## Launch
@@ -115,12 +115,56 @@ From departure, press **Home** to fit the map. Click the fleet-count badge at Di
 
 The Tactical scout branches at the earlier turn 39 portal. Engage frigate #31 against Titan #39 and fortress #40. Move or use **Fast Finish**. The planet occupies space and the fortress fights beside it. The ship is lost in round one. Full original DOS play from a constructed portal to victory remains unobserved. These are Antares campaigns verified against recovered ship, reserve, bombardment and home-defense rules.
 
-## Milestone 6 agent playtest
+## Milestone 7 Council, endings and Hall of Fame
 
-Generate the two decision checkpoints from the repository root. The generator plays a Small, Average, Strategic campaign as Humans against the Alkari and Bulrathi with seed **209**. It branches by saving and issuing ordinary player orders. Relaunch the same checkpoint to reverse a choice.
+Use the repository root and one disposable profile for the entire sequence. Ending films use the installed Smacker movies and the system `ffmpeg` executable on PATH. **Escape**, **Space**, **Enter** and **Skip film** advance one film. Music resumes at the score screen. **Continue to Hall of Fame** publishes the score; **Main menu** returns to setup. The title screen also opens the Hall.
 
 ```bash
-cargo run --release -p antares-sim --example m6_playtest -- saves/m6
+export ANTARES_PROFILE_DIR="$(mktemp -d)"
+cargo run --release -p antares-sim --example m7_endgame -- saves/m7 2 3
+cargo run --release -p antares-sim --example m7_endgame -- saves/m7 7 3 human
+cargo run -p antares-app -- --save saves/m7/council-decision.json
+```
+
+**Foreign ruling, seed 2.** The Humans have 1,432 BC on turn 51. The Bulrathi abstain with three votes, the Alkari cast four for themselves, and you control the last three. Seven of ten elect a ruler.
+
+- **Abstain** and **Return to galaxy** to continue without a winner.
+- Relaunch the ballot, choose **Vote for Alkari**, then **Accept ruling**. The defeat film leads to **354 points**. The 26 surviving residents, 26 completed fields and 250 time points give 26 + 78 + 250.
+- Relaunch `saves/m7/council-ruling.json` and choose **Refuse and fight**. Four Bulrathi colonies, five ships and 157 BC pass to the Alkari. Their totals rise to nine colonies, ten ships and 828 BC. Press **Turn**. On turn 52 the news reports eight settled Alkari systems. The Alkari hold 875 BC and the Humans still control four colonies, three ships and 1,464 BC.
+
+**Win the election, seed 7.** On turn 71 the Bulrathi have cast four votes for the Humans and the Alkari four for themselves. Choose **Vote for Human** and accept. Eight of twelve votes elect the Humans. Play or skip both victory films. The 35 residents, 78 research points, 230 time points and 100 Council points give **443**.
+
+```bash
+cargo run -p antares-app -- --save saves/m7/human-ballot.json
+cargo run -p antares-app -- --save saves/m7/surrender-decision.json
+```
+
+**Conventional defeat.** From the second command open **Races → Alkari → Audience → Gifts, exchanges and demands → Surrender**. Review the transfer, **Deliver terms**, return to the galaxy and advance. On turn 2, the loss film leads to **78 points** from the 26 completed fields. Population and time both score zero. This branch falls below the initial Hall cutoff.
+
+**Antaran score and persistent ties.** From the portal departure described above, defeat the defenders, acknowledge the broadcast and play or skip the two victory films. The score is **1,173**. The 740 colonists and 68 fields contribute 944, time contributes −21 and Antares contributes 250. To reproduce the equal-score check, generate two complete campaigns with distinct fixed IDs, then open each victory and continue to the Hall.
+
+```bash
+cargo run --release -p antares-sim --example m7_antares -- saves/m7/first 2 huge silicoid --campaign-id=1001
+cargo run --release -p antares-sim --example m7_antares -- saves/m7/second 2 huge silicoid --campaign-id=1002
+cargo run -p antares-app -- --save saves/m7/first/portal-victory.json
+cargo run -p antares-app -- --save saves/m7/second/portal-victory.json
+cp saves/m7/first/portal-victory.json saves/m7/first/renamed-victory.json
+cargo run -p antares-app -- --save saves/m7/first/renamed-victory.json
+```
+
+Both campaigns rank. A repeat from the renamed file preserves the table. The Hall holds ten rows, admits a tie at the cutoff, and places a newer equal score first. Each interactive New Game receives its own ID from the first save. All branches of that game share one submission. Saves through v14 derive their ID from original star positions in star-ID order. Independent old runs on identical geometry share one submission in a profile. Their resaves carry the derived ID. Pre-v15 saves have no cumulative capture or credited-elimination history for the score.
+
+The agent reopened the M4 boarding and orbital saves through turns 205 and 202, the M5 frontier and incursion through turns 6 and 86, and the M6 emissary and incident through turns 77 and 235. Replaying from a migrated resave agreed with continuing each original checkpoint. The v14 portal departure and victory produced the same campaign ID and the same 1,173 points.
+
+## Milestone 6 agent playtest
+
+Open the existing checkpoints with the current client. To regenerate the exact M6 decisions from the repository root, use the M6 milestone commit. Its Small, Average, Strategic campaign uses seed **209** and ordinary Human orders against the Alkari and Bulrathi. Replaying those orders from New Game under M7 changes the diplomatic and espionage outcomes, and the campaign ends before the historical Autolab incident. The following commands recreate both M6 decisions for the current client.
+
+```bash
+m6_source=$(mktemp -d)
+git archive 3d8c6cc | tar -x -C "$m6_source"
+cargo run --release --manifest-path "$m6_source/Cargo.toml" -p antares-sim \
+  --example m6_playtest -- "$PWD/saves/m6"
 ```
 
 ### Answer the Alkari emissary · about four minutes

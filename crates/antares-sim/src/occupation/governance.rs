@@ -71,6 +71,7 @@ impl GameState {
         new: EmpireId,
     ) -> Result<(), CommandError> {
         let old = self.colonies[&id].owner;
+        *self.council.captives.entry(new).or_default() += self.colonies[&id].residents.len() as u64;
         self.redirect_settlers(id, old);
         let race = self.empires[&new].race(c);
         let (telepathic, unification) = (
@@ -304,7 +305,7 @@ impl GameState {
             self.transfer_colony(c, id, rebel)?;
             self.colonies.get_mut(&id).unwrap().occupation.marines =
                 a.units[3].min(4).min(self.garrison_cap(c, id));
-            self.check_elimination(old);
+            self.credit_elimination(old, rebel);
         }
         events.push(TurnEvent::Occupation {
             colony: Some(id),

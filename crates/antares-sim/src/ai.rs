@@ -5,6 +5,11 @@ use std::collections::BTreeSet;
 
 impl GameState {
     pub(crate) fn plan_governments(&mut self, c: &ContentRegistry) -> Result<(), CommandError> {
+        if self.ending().is_some() {
+            return Ok(());
+        }
+        // A migrated staging order can predate a ceasefire or a transfer.
+        self.retire_invasions();
         let owners: Vec<_> = self
             .empires
             .values()

@@ -424,6 +424,10 @@ pub struct Empire {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameState {
     #[serde(default)]
+    pub(crate) campaign_id: String,
+    #[serde(default)]
+    pub(crate) council: crate::Council,
+    #[serde(default)]
     pub(crate) antarans: crate::AntaranState,
     #[serde(default)]
     pub(crate) monsters: crate::MonsterForces,
