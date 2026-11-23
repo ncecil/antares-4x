@@ -51,7 +51,10 @@ The [whole-game design](game-design.md) describes the original campaign and its 
 **What you can play:** First contact, Audience screen, diplomatic relations & treaties (Trade, Research, NAP, Alliance, Peace, War), trading techs/systems/tribute, spying (Hide/Espionage/Sabotage/Framing), and hiring/assigning/leveling Ship and Colony Leaders.
 
 ## M7 — Events, Antarans, Council & Audio
-**Spec:** `docs/specs/m7-events-endgame-audio.md` *(upcoming)*  
+**Spec.** [Decide the fate of the galaxy](specs/m7-events-endgame-audio.md)
+
+**Execution order.** [COR-1574](https://linear.app/corvyd/issue/COR-1574) → [COR-1575](https://linear.app/corvyd/issue/COR-1575) → [COR-1576](https://linear.app/corvyd/issue/COR-1576) → [COR-1577](https://linear.app/corvyd/issue/COR-1577).
+
 **What you can play:** Random galactic events (plague, comet, supernova, pirates, space monsters, wormholes), Orion Guardian battle & rewards, Antaran raids and Antares portal victory, Galactic Council elections, conquest/defeat/score/Hall of Fame screens, and original LBX sound effects + music playback.
 
 ## M8 — 1.0 Polish, Modding SDK & Playthrough

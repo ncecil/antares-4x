@@ -10,8 +10,8 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M2 — Full Colony Economy & Population** | Ready for human playtest | Feed a frontier, transport a resident, fund construction, develop a planet and manage an empire from the Colonies screen. |
 | **M3 — Tech Tree, Ship Designer & Refit** | Ready for human playtest | Earn research, fit and refit individual ships, deploy an outpost, and manage fleet upkeep. |
 | **M4 — Tactical Space Combat & Invasion** | Independently reviewed at `777692e` | Engage or decline, fly and capture fitted ships, break orbital defenses, invade and govern a colony. |
-| **M5 — AI Opponents & Empire Management** | Agent playtested, ready for independent review | Race a rival settler, intercept an invasion and inspect the campaign in Info. |
-| **M6 — Diplomacy, Espionage & Leaders** | Agent playtested, ready for independent review | Answer an emissary, finance a freighter through trade, steal a technology, choose whom to implicate and post officers to a colony or ship. |
+| **M5 — AI Opponents & Empire Management** | Independently reviewed at `ba626ef` | Race a rival settler, intercept an invasion and inspect the campaign in Info. |
+| **M6 — Diplomacy, Espionage & Leaders** | Independently reviewed at `3d8c6cc` | Answer an emissary, finance a freighter through trade, steal a technology, choose whom to implicate and post officers to a colony or ship. |
 | **M7 — Events, Antarans, Council & Audio** | Planned | Galactic events, Orion Guardian, Antarans, Galactic Council, victory screens, LBX audio. |
 | **M8 — 1.0 Polish, Modding SDK & Playthrough** | Planned | Mod loader + example expansion mod, New Game / Custom Race wizard, 1.0 playthrough sign-off. |
 
