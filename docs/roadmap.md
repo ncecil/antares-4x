@@ -30,7 +30,10 @@ The [whole-game design](game-design.md) describes the original campaign and its 
 **What you can play.** Start Pre-Warp and earn the first ship that can leave home, or start Advanced and modernize a fleet spread across several worlds. Research across eight disciplines through hyper-advanced tiers, choose between competing applications, design and build ships in Tactical mode, or use standard designs in Strategic mode. Send a survey expedition, discover technology at an artifact site and deploy an outpost that puts new systems within reach. Use two shipyards to compare a refit with a replacement and see the cost in turns, money and command points.
 
 ## M4 — Tactical Space Combat & Invasion
-**Spec:** `docs/specs/m4-tactical-combat.md` *(upcoming)*  
+**Spec.** [Fight for a colony and keep it](specs/m4-tactical-combat.md)
+
+**Execution order.** [COR-1557](https://linear.app/corvyd/issue/COR-1557) → [COR-1558](https://linear.app/corvyd/issue/COR-1558) → [COR-1559](https://linear.app/corvyd/issue/COR-1559) → [COR-1560](https://linear.app/corvyd/issue/COR-1560).
+
 **What you can play:** Widescreen turn-based tactical combat grid with initiative, ship facing/movement, beams, missiles, torpedoes, fighters, ship specials, directional shields/armor/internal damage, star bases & missile bases, orbital bombardment, ground troop invasion & assimilation, tactical combat AI, and instant Auto-resolve.
 
 ## M5 — AI Opponents & Empire Management
