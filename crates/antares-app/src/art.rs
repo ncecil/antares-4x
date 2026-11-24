@@ -9,6 +9,17 @@ pub const AMBER: Color32 = Color32::from_rgb(244, 191, 112);
 pub const MUTED: Color32 = Color32::from_rgb(150, 170, 193);
 pub const UV: Rect = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
 
+pub const LIVERIES: [[u8; 3]; 8] = [
+    [210, 45, 40],
+    [225, 200, 50],
+    [48, 179, 73],
+    [215, 215, 214],
+    [65, 137, 211],
+    [114, 79, 53],
+    [141, 81, 178],
+    [215, 133, 72],
+];
+
 pub struct Art {
     pub data_dir: std::path::PathBuf,
     pub mod_portraits: BTreeMap<String, TextureHandle>,
@@ -69,6 +80,10 @@ pub struct Art {
     pub system_close: [TextureHandle; 2],
     pub gas_giant: TextureHandle,
     pub console_keys: Vec<[TextureHandle; 2]>,
+    pub race_buttons: Vec<[TextureHandle; 2]>,
+    pub custom_keys: Vec<[TextureHandle; 2]>,
+    pub banner_faces: Vec<TextureHandle>,
+    pub trait_labels: Vec<String>,
     pub credits: Vec<(String, String)>,
     pub title_faces: Vec<TextureHandle>,
     pub setup_icons: Vec<TextureHandle>,
@@ -416,6 +431,15 @@ impl Art {
             gas_giant: cropped("System gas giant".into(), &a.gas_giant),
             cursor: pixel_art("Strategic pointer".into(), &a.cursor),
             volume_bar: pixel_art("Volume level".into(), &a.volume_bar),
+            race_buttons: button_textures("Race template", &a.race_buttons),
+            custom_keys: button_textures("Race editor", &a.custom_keys),
+            banner_faces: a
+                .banner_faces
+                .iter()
+                .enumerate()
+                .map(|(i, img)| pixel_art(format!("Banner {i}"), img))
+                .collect(),
+            trait_labels: a.trait_labels.clone(),
             credits: a.credits.clone(),
             title_faces: a
                 .title_faces
@@ -593,23 +617,13 @@ impl Art {
     }
     pub fn livery(rgb: [u8; 3]) -> usize {
         // Pick the closest installed livery to the campaign RGB, including modded colors.
-        let liveries = [
-            [210, 45, 40],
-            [225, 200, 50],
-            [48, 179, 73],
-            [215, 215, 214],
-            [65, 137, 211],
-            [215, 133, 72],
-            [141, 81, 178],
-            [114, 79, 53],
-        ];
-        let (index, _) = liveries
+        let (index, _) = LIVERIES
             .iter()
             .enumerate()
             .min_by_key(|(_, color)| {
                 rgb.iter()
                     .zip(color.iter())
-                    .map(|(&a, &b)| (i32::from(a) - b).pow(2))
+                    .map(|(&a, &b)| (i32::from(a) - i32::from(b)).pow(2))
                     .sum::<i32>()
             })
             .expect("eight fleet liveries");

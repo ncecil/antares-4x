@@ -1,5 +1,6 @@
 use super::*;
 mod front;
+mod people;
 use antares_sim::{Founding, GalaxyAge, RaceDraft};
 pub(super) enum SetupAction {
     Intro,
@@ -22,6 +23,8 @@ enum Page {
     Confirm,
 }
 pub(super) struct Setup {
+    custom_armed: bool,
+    template_page: usize,
     founding: Founding,
     page: Page,
     error: String,
@@ -45,6 +48,8 @@ impl Setup {
             .get("human")
             .unwrap_or_else(|| content.races().first_key_value().unwrap().1);
         Self {
+            custom_armed: false,
+            template_page: 0,
             founding: Founding::default(),
             page: Page::Title,
             error: String::new(),
@@ -116,6 +121,7 @@ impl Setup {
             Page::Galaxy | Page::Title => Page::Title,
             Page::Race => Page::Galaxy,
             Page::Custom => {
+                self.custom_armed = false;
                 self.founding.custom = None;
                 Page::Race
             }
@@ -136,233 +142,7 @@ impl Setup {
         if matches!(self.page, Page::Title | Page::Galaxy) {
             return self.front(ctx, c, art, can_resume, load_error);
         }
-        CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
-            art.backdrop(ui.painter(), ui.max_rect(), Vec2::ZERO)
-        });
-        let mut action = None;
-        Window::new("New game setup")
-            .id("setup".into())
-            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .title_bar(false)
-            .collapsible(false)
-            .resizable(false)
-            .frame(Frame::window(&ctx.style()).inner_margin(18))
-            .show(ctx, |ui| {
-                ui.set_width(620.0_f32.min(ctx.screen_rect().width() - 64.));
-                let page = self.page;
-                ui.horizontal(|ui| {
-                    ui.image((art.suns[3].id(), vec2(38., 38.)));
-                    ui.heading(match page {
-                        Page::Title | Page::Galaxy => unreachable!(),
-                        Page::Race => "Choose a people",
-                        Page::Custom => "Design a race",
-                        Page::Naming => "Name your empire",
-                        Page::Banner => "Choose a banner",
-                        Page::Confirm => "Found your empire",
-                    });
-                    if page == Page::Custom
-                        && let Some(d) = &self.founding.custom
-                    {
-                        ui.separator();
-                        ui.colored_label(AMBER, format!("{} picks remaining", d.remaining(c)));
-                    }
-                });
-                ui.separator();
-                ScrollArea::vertical()
-                    .id_salt(format!("setup-{page:?}"))
-                    .max_height((ctx.screen_rect().height() - 215.).max(150.))
-                    .show(ui, |ui| match page {
-                        Page::Title | Page::Galaxy => unreachable!(),
-                        Page::Race => {
-                            ui.horizontal_top(|ui| {
-                                if let Some(tex) = art.portrait(&c.races()[&self.race]) {
-                                    ui.image((tex.id(), vec2(172., 190.)));
-                                }
-                                ui.vertical(|ui| {
-                                    ComboBox::from_id_salt("race-template")
-                                        .selected_text(&c.races()[&self.race].name)
-                                        .show_ui(ui, |ui| {
-                                            for r in c.races().values() {
-                                                if ui.selectable_value(&mut self.race, r.id.clone(), &r.name).changed() {
-                                                    self.founding = Founding {
-                                                        age: self.founding.age,
-                                                        initiative: self.founding.initiative,
-                                                        ..Default::default()
-                                                    };
-                                                }
-                                            }
-                                        });
-                                    let race = &c.races()[&self.race];
-                                    let stock = RaceDraft::from_template(race);
-                                    ui.label((0..53).filter(|&slot| stock.selected(slot)).map(pick_label).collect::<Vec<_>>().join(" · "));
-                                    if ui.button("Customize").clicked() {
-                                        self.founding.custom = Some(stock);
-                                        self.page = Page::Custom;
-                                    }
-                                    if ui.add_enabled(Self::remembered_path().is_file(), Button::new("Recall last race")).clicked()
-                                        && let Err(e) = self.recall(c)
-                                    {
-                                        self.error = e;
-                                    }
-                                });
-                            });
-                        }
-                        Page::Custom => {
-                            let draft = self.founding.custom.as_mut().unwrap();
-                            ui.horizontal(|ui| {
-                                ui.label("Species name");
-                                ui.text_edit_singleline(&mut draft.name);
-                                if ui.button("Clear traits").clicked() {
-                                    draft.clear();
-                                    self.error.clear();
-                                }
-                            });
-                            for (group, label) in GROUPS.iter().enumerate() {
-                                ui.horizontal(|ui| {
-                                    ui.add_sized([128., 20.], Label::new(*label));
-                                    for n in 0..3 {
-                                        pick_button(ui, c, draft, group * 3 + n, &mut self.error);
-                                    }
-                                });
-                            }
-                            ui.separator();
-                            ui.horizontal_wrapped(|ui| {
-                                for slot in 27..31 {
-                                    pick_button(ui, c, draft, slot, &mut self.error);
-                                }
-                            });
-                            ui.separator();
-                            ui.horizontal_wrapped(|ui| {
-                                for slot in 31..53 {
-                                    pick_button(ui, c, draft, slot, &mut self.error);
-                                }
-                            });
-                        }
-                        Page::Naming => {
-                            Grid::new("names").min_col_width(160.).show(ui, |ui| {
-                                ui.label("Ruler");
-                                ui.add(TextEdit::singleline(&mut self.founding.ruler).hint_text(&c.races()[&self.race].name));
-                                ui.end_row();
-                                ui.label("Home system");
-                                ui.add(TextEdit::singleline(&mut self.founding.home).hint_text("Use generated name"));
-                                ui.end_row();
-                            });
-                        }
-                        Page::Banner => {
-                            ui.horizontal_wrapped(|ui| {
-                                for r in c.races().values() {
-                                    let [red, green, blue] = r.color_rgb;
-                                    if ui
-                                        .add(Button::new("").min_size(vec2(38., 28.)).fill(Color32::from_rgb(red, green, blue)).stroke(
-                                            if self.founding.banner.unwrap_or(c.races()[&self.race].color_rgb) == r.color_rgb {
-                                                Stroke::new(3.0_f32, Color32::WHITE)
-                                            } else {
-                                                Stroke::NONE
-                                            },
-                                        ))
-                                        .on_hover_text(&r.name)
-                                        .clicked()
-                                    {
-                                        self.founding.banner = Some(r.color_rgb);
-                                    }
-                                }
-                            });
-                        }
-                        Page::Confirm => {
-                            let template = &c.races()[&self.race];
-                            let draft = self.founding.custom.clone().unwrap_or_else(|| RaceDraft::from_template(template));
-                            let [r, g, b] = self.founding.banner.unwrap_or(template.color_rgb);
-                            ui.colored_label(Color32::from_rgb(r, g, b), &draft.name);
-                            ui.label(format!(
-                                "Ruler {}   ·   Home {}",
-                                if self.founding.ruler.trim().is_empty() {
-                                    &draft.name
-                                } else {
-                                    self.founding.ruler.trim()
-                                },
-                                if self.founding.home.trim().is_empty() {
-                                    "(generated)"
-                                } else {
-                                    self.founding.home.trim()
-                                }
-                            ));
-                            ui.label((0..53).filter(|&s| draft.selected(s)).map(pick_label).collect::<Vec<_>>().join(" · "));
-                            ui.label(format!(
-                                "{} stars · {:?} galaxy · {} empires · {:?} · {:?} civilization · {:?} combat",
-                                c.sizes()[&self.size].star_count,
-                                self.founding.age,
-                                self.empires,
-                                self.difficulty,
-                                self.civilization,
-                                self.ship_rules
-                            ));
-                            ui.label(format!(
-                                "Events {} · Antarans {} · Ship initiative {} · Seed {}",
-                                self.options.random_events,
-                                self.options.antaran_attacks,
-                                self.ship_rules == ShipRules::Tactical && self.founding.initiative,
-                                if self.seed.trim().is_empty() { "random" } else { &self.seed }
-                            ));
-                        }
-                    });
-                if !self.error.is_empty() {
-                    ui.colored_label(AMBER, &self.error);
-                }
-                ui.separator();
-                ui.horizontal_wrapped(|ui| {
-                    if page != Page::Galaxy && ui.button("Back").clicked() {
-                        self.back();
-                    }
-                    match page {
-                        Page::Title | Page::Galaxy => unreachable!(),
-                        Page::Race => {
-                            if ui.add(primary("Choose stock race")).clicked() {
-                                self.founding.custom = None;
-                                self.page = Page::Naming;
-                            }
-                        }
-                        Page::Custom => {
-                            let draft = self.founding.custom.as_ref().unwrap();
-                            let valid = draft.validate(c);
-                            if ui
-                                .add_enabled(valid.is_ok(), primary("Accept race"))
-                                .on_disabled_hover_text(valid.err().map_or(String::new(), |e| e.to_string()))
-                                .clicked()
-                            {
-                                self.page = Page::Naming;
-                                self.error.clear();
-                            }
-                        }
-                        Page::Naming => {
-                            if ui.add(primary("Choose banner")).clicked() {
-                                self.page = Page::Banner;
-                            }
-                        }
-                        Page::Banner => {
-                            if ui.add(primary("Review setup")).clicked() {
-                                self.page = Page::Confirm;
-                            }
-                        }
-                        Page::Confirm => {
-                            if ui.add(primary("Start campaign")).clicked() {
-                                action = Some(SetupAction::Start);
-                            }
-                        }
-                    }
-                    if page != Page::Galaxy && ui.button("Cancel setup").clicked() {
-                        self.page = Page::Title;
-                        self.founding.custom = None;
-                        self.error.clear();
-                        if can_resume {
-                            action = Some(SetupAction::Resume);
-                        }
-                    }
-                });
-                if page != Page::Galaxy && !ctx.wants_keyboard_input() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-                    self.back();
-                }
-            });
-        action
+        self.people(ctx, c, art, can_resume)
     }
 }
 const GROUPS: [&str; 9] = [
@@ -423,29 +203,5 @@ fn pick_label(slot: usize) -> String {
         format!("{} {}", GROUPS[slot / 3], VALUES[slot / 3][slot % 3])
     } else {
         ABILITIES[slot - 27].0.to_owned()
-    }
-}
-fn pick_button(
-    ui: &mut Ui,
-    c: &ContentRegistry,
-    d: &mut RaceDraft,
-    slot: usize,
-    error: &mut String,
-) {
-    let (label, effect) = if slot < 27 {
-        (VALUES[slot / 3][slot % 3], pick_label(slot))
-    } else {
-        (ABILITIES[slot - 27].0, ABILITIES[slot - 27].1.to_owned())
-    };
-    let cost = c.pick_cost(slot).unwrap();
-    if ui
-        .add(Button::new(format!("{label} ({cost:+})")).selected(d.selected(slot)))
-        .on_hover_text(format!("{effect}. Pick cost {cost:+}."))
-        .clicked()
-    {
-        *error = d
-            .edit(c, slot)
-            .err()
-            .map_or(String::new(), |e| e.to_string());
     }
 }

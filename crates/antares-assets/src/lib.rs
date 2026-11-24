@@ -155,6 +155,9 @@ pub enum PanelArt {
     Title,
     SetupBase,
     GalaxySetup,
+    CustomRace,
+    Banner,
+    PortraitFrame,
     FleetHeader,
     FleetCells,
     FleetSelection,
@@ -194,6 +197,10 @@ pub struct AssetAtlas {
     pub system_close: [RgbaImage; 2],
     pub gas_giant: RgbaImage,
     pub console_keys: Vec<[RgbaImage; 2]>,
+    pub race_buttons: Vec<[RgbaImage; 2]>,
+    pub custom_keys: Vec<[RgbaImage; 2]>,
+    pub banner_faces: Vec<RgbaImage>,
+    pub trait_labels: Vec<String>,
     pub credits: Vec<(String, String)>,
     pub title_faces: Vec<RgbaImage>,
     pub setup_icons: Vec<RgbaImage>,
@@ -335,6 +342,24 @@ impl AssetAtlas {
             SetupBase,
             race_options.decode(0, |e| decode_sprite(e, &setup_colors))?,
         );
+        let selection = install.archive("RACESEL.LBX")?;
+        panels.insert(
+            PortraitFrame,
+            selection.decode(0, |e| decode_sprite(e, &setup_colors))?,
+        );
+        let banner_colors = selection.decode(32, |e| lbx::sprite_palette(e, &setup_colors))?;
+        panels.insert(
+            Banner,
+            selection.decode(32, |e| decode_sprite(e, &banner_colors))?,
+        );
+        let banner_faces = selection.sprites(&banner_colors, 34..138)?;
+        let race_buttons = keys(&selection, 1..=14, &setup_colors)?;
+        let custom_colors = race_options.decode(4, |e| lbx::sprite_palette(e, &setup_colors))?;
+        panels.insert(
+            CustomRace,
+            race_options.decode(4, |e| decode_sprite(e, &custom_colors))?,
+        );
+        let custom_keys = keys(&race_options, 1..=3, &custom_colors)?;
         let setup = install.archive("NEWGAME.LBX")?;
         let mut setup_colors = setup_colors;
         for i in 1..=3 {
@@ -528,6 +553,20 @@ impl AssetAtlas {
             })
             .collect::<Result<_, _>>()?;
         Ok(Self {
+            banner_faces,
+            race_buttons,
+            custom_keys,
+            trait_labels: install.archive("RACESTUF.LBX")?.decode(0, |data| {
+                let labels: Vec<_> = data
+                    .split(|&b| b == 0)
+                    .take(64)
+                    .map(|s| String::from_utf8_lossy(s).into_owned())
+                    .collect();
+                if labels.len() != 64 {
+                    return Err(DecodeError("incomplete race option labels"));
+                }
+                Ok(labels)
+            })?,
             credits: install.archive("CREDITS.LBX")?.decode(0, lbx::credits)?,
             title_faces,
             setup_icons,
