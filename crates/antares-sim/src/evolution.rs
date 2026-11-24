@@ -193,6 +193,15 @@ impl Empire {
     }
 }
 impl Race {
+    pub fn rating(&self, c: &ContentRegistry, slot: usize) -> i32 {
+        self.trait_levels
+            .get(slot)
+            .and_then(|level| usize::try_from(*level).ok()?.checked_sub(1))
+            .and_then(|i| c.civilization.trait_bonuses.get(slot)?.get(i))
+            .copied()
+            .map(i32::from)
+            .unwrap_or(0)
+    }
     pub(crate) fn with_traits(&self, c: &ContentRegistry, t: [i8; 31]) -> Self {
         let mut race = self.clone();
         let bonus = |i: usize| {

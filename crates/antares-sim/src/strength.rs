@@ -11,12 +11,7 @@ fn best_tier<'a>(keys: impl DoubleEndedIterator<Item = &'a String>, empire: &Emp
         .unwrap_or(0)
 }
 pub(crate) fn racial_bonus(c: &ContentRegistry, e: &Empire, trait_id: usize) -> i32 {
-    let level = e.race(c).trait_levels[trait_id];
-    if level == 0 {
-        0
-    } else {
-        i32::from(c.civilization.trait_bonuses[trait_id][level as usize - 1])
-    }
+    e.race(c).rating(c, trait_id)
 }
 impl GameState {
     /// turn_contacts.c makes visibility mutual when either empire can reach a

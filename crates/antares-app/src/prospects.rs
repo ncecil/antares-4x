@@ -14,6 +14,7 @@ pub struct Prospects {
     kind: Option<bool>,
     pending: Option<(PlayerCommand, Vec<String>)>,
     message: Option<String>,
+    incoming: Option<(PlanetId, bool)>,
 }
 impl Prospects {
     fn rows(&self, g: &GameState, c: &ContentRegistry, range: f32) -> Vec<(Survey, u32)> {
@@ -55,7 +56,8 @@ impl Prospects {
             }
             let bad_gravity = p.gravity != race.gravity
                 && !(p.gravity == Gravity::Normal && race.gravity == Gravity::High);
-            if self.filters[0] && enemy.contains(&p.star_id)
+            let guarded = g.charted(actor, p.star_id) && g.guarded_by(p.star_id).is_some();
+            if self.filters[0] && (enemy.contains(&p.star_id) || guarded)
                 || self.filters[1] && bad_gravity
                 || self.filters[2] && p.climate.food_per_farmer() == 0
                 || self.filters[3] && (p.richness as usize) < 2
@@ -76,6 +78,26 @@ impl Prospects {
         });
         rows
     }
+    fn recall(&mut self, g: &GameState, c: &ContentRegistry, ship: ShipId, target: PlanetId) {
+        let p = &g.planets()[&target];
+        match g.settlement_recall(c, g.player_empire(), ship, target) {
+            Ok((_, course)) => {
+                let at = match course {
+                    FleetLocation::Orbiting(s) => s,
+                    FleetLocation::InTransit { destination, .. } => destination,
+                };
+                self.pending = Some((
+                    PlayerCommand::CancelSettlementOrder { ship, target },
+                    vec![
+                        format!("Undo {}'s order?", g.ships()[&ship].name),
+                        format!("{} {}", g.stars()[&p.star_id].name, p.orbit + 1),
+                        format!("Return to {}", g.stars()[&at].name),
+                    ],
+                ));
+            }
+            Err(e) => self.message = Some(e.to_string()),
+        }
+    }
     pub fn show(
         &mut self,
         ctx: &Context,
@@ -85,9 +107,9 @@ impl Prospects {
         cmd: &mut Option<PlayerCommand>,
     ) -> bool {
         let actor = g.player_empire();
-        let held = self.pending.is_some() || self.message.is_some();
+        let held = self.pending.is_some() || self.message.is_some() || self.incoming.is_some();
         let mut close = false;
-        let modal = Modal::new("planet prospects".into())
+        let modal = page_modal("planet prospects")
             .frame(Frame::NONE)
             .show(ctx, |ui| {
                 let p = page(ui, a, PanelArt::PlanetSummary);
@@ -180,6 +202,9 @@ impl Prospects {
                         available,
                     )
                     .clicked()
+                        || available
+                            && !held
+                            && ui.input(|i| i.key_pressed(if kind { Key::O } else { Key::C }))
                     {
                         self.kind = if self.kind == Some(kind) {
                             None
@@ -208,6 +233,7 @@ impl Prospects {
                     self.first > 0,
                 )
                 .clicked()
+                    || !held && ui.input(|i| i.key_pressed(Key::Minus))
                 {
                     self.first = self.first.saturating_sub(1);
                 }
@@ -221,6 +247,7 @@ impl Prospects {
                     self.first < max,
                 )
                 .clicked()
+                    || !held && ui.input(|i| i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals))
                 {
                     self.first = (self.first + 1).min(max);
                 }
@@ -263,7 +290,7 @@ impl Prospects {
                         Body::AsteroidBelt => &a.colony_planets[51],
                     };
                     fitted(ui, texture, p.area(26., y + 1., 65., 28.));
-                    row_text(18., 31., 85., name.clone());
+                    row_text(18., 31., 66., name.clone());
                     row_text(106., 8., 66., format!("{:?}", body.climate));
                     row_text(
                         106.,
@@ -325,41 +352,36 @@ impl Prospects {
                                 && g.ships().get(id).is_some_and(|v| v.owner == actor)
                         })
                         .collect();
-                    for (index, &(&ship, _)) in orders.iter().enumerate() {
-                        let w = 130. / orders.len() as f32;
-                        let rect = p.area(18. + index as f32 * w, y + 33., w, 17.);
-                        ui.painter()
-                            .rect_filled(rect, 1., Color32::from_rgb(42, 48, 71));
+                    for outpost in [false, true] {
+                        let assigned = orders
+                            .iter()
+                            .map(|(id, _)| **id)
+                            .filter(|id| (g.ships()[id].hull_id == "outpost_ship") == outpost)
+                            .collect::<Vec<_>>();
+                        let Some(&ship) = assigned.first() else {
+                            continue;
+                        };
+                        let rect = p.area(if outpost { 102. } else { 83. }, y + 30., 17., 19.);
+                        let tex = &a.order_markers[Art::livery(g.empires()[&actor].color_rgb)];
+                        fitted(ui, tex, rect);
                         let eta = g
                             .fleet_of(ship)
                             .and_then(|f| g.fleet_eta_turns(c, f.id, body.star_id))
                             .unwrap_or(0);
-                        let marker = format!("Undo · {} · {eta}t", g.ships()[&ship].name);
-                        label(ui, a, rect, &marker, rect.height() * 0.85, AMBER);
-                        if plate(ui, rect, ("undo", ship), &marker)
-                            .on_hover_text(&marker)
+                        let hint = if assigned.len() == 1 {
+                            format!("Undo · {} · {eta}t", g.ships()[&ship].name)
+                        } else {
+                            format!("Review {} incoming ships", assigned.len())
+                        };
+                        if plate(ui, rect, ("mission marker", body.id, outpost), &hint)
+                            .on_hover_text(hint)
                             .clicked()
                         {
                             marker_click = true;
-                            match g.settlement_recall(c, actor, ship, body.id) {
-                                Ok((_, loc)) => {
-                                    let at = match loc {
-                                        FleetLocation::Orbiting(star) => star,
-                                        FleetLocation::InTransit { destination, .. } => destination,
-                                    };
-                                    self.pending = Some((
-                                        PlayerCommand::CancelSettlementOrder {
-                                            ship,
-                                            target: body.id,
-                                        },
-                                        vec![
-                                            format!("Undo {}'s order?", g.ships()[&ship].name),
-                                            name.clone(),
-                                            format!("Return to {}", g.stars()[&at].name),
-                                        ],
-                                    ));
-                                }
-                                Err(e) => self.message = Some(e.to_string()),
+                            if assigned.len() == 1 {
+                                self.recall(g, c, ship, body.id);
+                            } else {
+                                self.incoming = Some((body.id, outpost));
                             }
                         }
                     }
@@ -426,6 +448,26 @@ impl Prospects {
                     }
                 }
                 let selected = self.target.and_then(|id| g.planet_survey(actor, id));
+                let inset = p.area(445., 20., 174., 108.);
+                for fleet in g
+                    .fleets()
+                    .values()
+                    .filter(|f| !g.detected_ships(c, actor, f).is_empty())
+                {
+                    let at = star_pos(g, inset, fleet.position);
+                    if let Some(target) = g.known_route(c, actor, fleet) {
+                        let to = star_pos(g, inset, g.stars()[&target].position);
+                        ui.painter()
+                            .line_segment([at, to], Stroke::new(1_f32, Color32::from_gray(84)));
+                    }
+                    let rgb = g.empires()[&fleet.owner].color_rgb;
+                    ui.painter().image(
+                        a.fleet_icon(rgb),
+                        Rect::from_center_size(at, vec2(8., 7.)),
+                        UV,
+                        Color32::WHITE,
+                    );
+                }
                 if let Some(star) = stars(
                     ui,
                     g,
@@ -484,13 +526,37 @@ impl Prospects {
                 self.pending = None;
                 self.questions.clear();
             }
+        } else if let Some((planet, outpost)) = self.incoming {
+            let modal = frame_dialog(
+                ctx,
+                a,
+                "incoming settlement orders",
+                vec2(450., 310.),
+                |ui, p| {
+                    let rect = p.area(38., 37., 237., 124.);
+                    let mut panel = ui.new_child(UiBuilder::new().max_rect(rect));
+                    panel.set_clip_rect(rect);
+                    ScrollArea::vertical().show(&mut panel, |ui| {
+                        for (id, target) in g.missions() {
+                            let ship = &g.ships()[id];
+                            if *target == planet
+                                && ship.owner == actor
+                                && (ship.hull_id == "outpost_ship") == outpost
+                                && ui.link(format!("Review {} #{}", ship.name, id.0)).clicked()
+                            {
+                                self.recall(g, c, *id, planet);
+                                self.incoming = None;
+                            }
+                        }
+                    });
+                    metal_action(ui, a, p.area(117., 184., 78., 26.), "Return", true).clicked()
+                },
+            );
+            if modal.inner || modal.should_close() {
+                self.incoming = None;
+            }
         } else if let Some(message) = &self.message {
-            let m = Modal::new("planet survey notice".into()).show(ctx, |ui| {
-                ui.set_max_width(420.);
-                ui.label(message);
-                ui.button("Return").clicked()
-            });
-            if m.inner || m.should_close() {
+            if notice(ctx, a, "planet survey notice", "Planet survey", message) {
                 self.message = None;
             }
         } else if !held && (close || modal.should_close()) {

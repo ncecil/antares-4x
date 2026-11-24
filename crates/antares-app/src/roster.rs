@@ -143,7 +143,7 @@ impl Roster {
         let child = self.pending.is_some() || self.message.is_some() || self.inspect.is_some();
         let mut close = false;
         let mut cancel_mode = false;
-        let modal = Modal::new("empire fleet operations".into())
+        let modal = page_modal("empire fleet operations")
             .frame(Frame::NONE)
             .show(ctx, |ui| {
                 let p = page(ui, a, PanelArt::FleetOperations);
@@ -151,7 +151,7 @@ impl Roster {
                     ui.disable();
                 }
                 let controls = |ui: &mut Ui, idx: usize, x, y, title, selected, enabled| {
-                    field(
+                    let hit = field(
                         ui,
                         p,
                         [x, y],
@@ -159,8 +159,19 @@ impl Roster {
                         title,
                         selected,
                         enabled,
-                    )
-                    .clicked()
+                    );
+                    if !enabled
+                        && let Some(dim) = match idx {
+                            6 => Some(0),
+                            7 => Some(1),
+                            8 => Some(2),
+                            11 => Some(3),
+                            _ => None,
+                        }
+                    {
+                        picture(ui, &a.roster_marks[dim], hit.rect);
+                    }
+                    hit.clicked()
                 };
                 let groups: Vec<_> = g
                     .fleets()
@@ -353,14 +364,41 @@ impl Roster {
                     }
                     fitted(ui, tex, cell.shrink(cell.height() * 0.12));
                     if own && (ship.structure_damage > 0 || ship.armor_damage > 0) {
-                        label(
-                            ui,
-                            a,
-                            p.area(x, y + 43., 57., 13.),
-                            "Damaged",
-                            cell.height() * 0.16,
-                            AMBER,
-                        );
+                        if let Some(fit) = &ship.fitted {
+                            for (j, (damage, max, color)) in [
+                                (ship.armor_damage, fit.quote.plating, AMBER),
+                                (
+                                    ship.structure_damage,
+                                    fit.quote.structure,
+                                    Color32::LIGHT_RED,
+                                ),
+                            ]
+                            .into_iter()
+                            .enumerate()
+                            {
+                                let remaining =
+                                    1. - (damage as f32 / max.max(1) as f32).clamp(0., 1.);
+                                ui.painter().rect_filled(
+                                    p.area(x + 2., y + 51. + 3. * j as f32, 53., 2.),
+                                    0.,
+                                    Color32::DARK_GRAY,
+                                );
+                                ui.painter().rect_filled(
+                                    p.area(x + 2., y + 51. + 3. * j as f32, 53. * remaining, 2.),
+                                    0.,
+                                    color,
+                                );
+                            }
+                        } else {
+                            label(
+                                ui,
+                                a,
+                                p.area(x, y + 44., 57., 11.),
+                                "Damaged",
+                                cell.height() * 0.16,
+                                AMBER,
+                            );
+                        }
                     }
                     let accessible = if own {
                         ship.name.as_str()
@@ -527,7 +565,15 @@ impl Roster {
                                 .collect::<Vec<_>>()
                                 .join(", ");
                             let lines = vec![
-                                format!("Scrap {} ships?", offer.ships.len()),
+                                format!(
+                                    "Scrap {} {}?",
+                                    offer.ships.len(),
+                                    if offer.ships.len() == 1 {
+                                        "ship"
+                                    } else {
+                                        "ships"
+                                    }
+                                ),
                                 names,
                                 format!(
                                     "Refund {} BC · release {} command",
@@ -557,29 +603,36 @@ impl Roster {
                 }
             });
         if let Some((id, name)) = &mut self.inspect {
-            let m = Modal::new("roster detail".into()).show(ctx, |ui| {
-                let ship = &g.ships()[id];
-                ScrollArea::vertical()
-                    .max_height(ctx.screen_rect().height() * 0.62)
-                    .show(ui, |ui| prospects::detail(ui, c, ship));
-                ui.horizontal(|ui| {
-                    ui.label("Ship name");
-                    ui.text_edit_singleline(name);
+            let ship = &g.ships()[id];
+            let m = frame_dialog(ctx, a, "roster detail", vec2(540., 375.), |ui, p| {
+                let rect = p.area(38., 31., 237., 110.);
+                let mut content = ui.new_child(UiBuilder::new().max_rect(rect));
+                content.set_clip_rect(rect);
+                ScrollArea::vertical().show(&mut content, |ui| prospects::detail(ui, c, ship));
+                let edit = p.area(39., 148., 235., 20.);
+                ui.scope_builder(UiBuilder::new().max_rect(edit), |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label("Ship name");
+                        ui.text_edit_singleline(name);
+                    })
                 });
-                ui.horizontal(|ui| {
-                    let save = ui
-                        .add_enabled(!name.trim().is_empty(), Button::new("Accept"))
-                        .clicked();
-                    let cancel = ui.button("Cancel").clicked();
-                    if save && name.trim() != ship.name {
-                        *cmd = Some(PlayerCommand::RenameShip {
-                            ship: *id,
-                            name: name.clone(),
-                        });
-                    }
-                    save || cancel
-                })
-                .inner
+                let save = metal_action(
+                    ui,
+                    a,
+                    p.area(65., 184., 71., 26.),
+                    "Accept",
+                    !name.trim().is_empty(),
+                )
+                .clicked();
+                let cancel =
+                    metal_action(ui, a, p.area(177., 184., 71., 26.), "Cancel", true).clicked();
+                if save && name.trim() != ship.name {
+                    *cmd = Some(PlayerCommand::RenameShip {
+                        ship: *id,
+                        name: name.clone(),
+                    });
+                }
+                save || cancel
             });
             if m.inner || m.should_close() {
                 self.inspect = None;
@@ -588,16 +641,14 @@ impl Roster {
             let (answer, dismiss) = crate::accounts::quote(ctx, a, lines, true);
             if answer == Some(true) {
                 *cmd = Some(order.clone());
+            } else if answer == Some(false) && matches!(order, PlayerCommand::ScrapShips { .. }) {
+                self.message = Some("Scrap canceled. The selected ships remain in service.".into());
             }
             if answer.is_some() || dismiss {
                 self.pending = None;
             }
         } else if let Some(message) = &self.message {
-            let m = Modal::new("fleet notice".into()).show(ctx, |ui| {
-                ui.label(message);
-                ui.button("Return").clicked()
-            });
-            if m.inner || m.should_close() {
+            if notice(ctx, a, "fleet notice", "Fleet Operations", message) {
                 self.message = None;
             }
         } else if !child && !cancel_mode && (close || modal.should_close()) {

@@ -3,6 +3,33 @@ use crate::art::*;
 use antares_sim::*;
 use eframe::egui::*;
 
+/// The original information screens dispatch Enter at the pointer. Space and Tab
+/// retain egui's focus-based activation for keyboard-only use.
+pub trait PointerEnter {
+    fn activated(&self) -> bool;
+}
+impl PointerEnter for Response {
+    fn activated(&self) -> bool {
+        if self
+            .ctx
+            .input(|i| i.key_pressed(Key::Enter) && i.pointer.hover_pos().is_some())
+        {
+            self.enabled() && self.hovered()
+        } else {
+            self.clicked()
+        }
+    }
+}
+
+pub fn page_modal(id: &str) -> Modal {
+    let id = Id::new(id);
+    // The full page must stay below its foreground questions even after re-entry.
+    let area = Modal::default_area(id)
+        .anchor(Align2::LEFT_TOP, Vec2::ZERO)
+        .order(Order::Middle);
+    Modal::new(id).area(area)
+}
+
 pub fn page(ui: &mut Ui, a: &Art, background: PanelArt) -> Panel {
     let (rect, _) = ui.allocate_exact_size(ui.ctx().screen_rect().size(), Sense::hover());
     ui.painter().rect_filled(rect, 0., Color32::BLACK);
@@ -117,4 +144,141 @@ pub fn stars(
         }
     }
     picked
+}
+
+/// Extend the blank metal shoulders of an installed key around a variable-width label.
+pub fn metal_action(ui: &mut Ui, a: &Art, rect: Rect, name: &str, enabled: bool) -> Response {
+    let mut child = ui.new_child(UiBuilder::new().id_salt(name).max_rect(rect));
+    if !enabled {
+        child.disable();
+    }
+    let hit = plate(&mut child, rect, name, name);
+    let tex = &a.answer_keys[0][usize::from(hit.is_pointer_button_down_on())];
+    let tint = if enabled {
+        Color32::WHITE
+    } else {
+        Color32::GRAY
+    };
+    let paint = ui.painter();
+    let side = (rect.height() * 0.28).min(rect.width() * 0.2);
+    let l = rect.left();
+    let r = rect.right();
+    for (x1, x2, u, v) in [
+        (l, l + side, 0., 0.13),
+        (l + side, r - side, 0.13, 0.16),
+        (r - side, r, 0.87, 1.),
+    ] {
+        paint.image(
+            tex.id(),
+            Rect::from_min_max(pos2(x1, rect.top()), pos2(x2, rect.bottom())),
+            Rect::from_min_max(pos2(u, 0.), pos2(v, 1.)),
+            tint,
+        );
+    }
+    paint.rect_filled(
+        rect.shrink2(vec2(side * 0.8, rect.height() * 0.19)),
+        1.,
+        Color32::from_black_alpha(if enabled { 140 } else { 85 }),
+    );
+    a.fonts[2].paint(
+        paint,
+        rect.shrink2(vec2(side * 0.65, 2.)),
+        name,
+        rect.height() * 0.61,
+        if enabled {
+            Color32::WHITE
+        } else {
+            Color32::GRAY
+        },
+    );
+    if hit.has_focus() {
+        paint.rect_stroke(rect, 1., Stroke::new(1_f32, AMBER), StrokeKind::Inside);
+    }
+    hit
+}
+
+pub fn frame_dialog<T>(
+    ctx: &Context,
+    a: &Art,
+    id: &str,
+    base: Vec2,
+    body: impl FnOnce(&mut Ui, Panel) -> T,
+) -> ModalResponse<T> {
+    Modal::new(Id::new(id)).frame(Frame::NONE).show(ctx, |ui| {
+        let screen = ctx.screen_rect().size();
+        let scale = (screen.y / 650.)
+            .clamp(1., 1.6)
+            .min((screen.x - 16.) / base.x)
+            .min((screen.y - 16.) / base.y);
+        let (rect, _) = ui.allocate_exact_size(base * scale, Sense::hover());
+        picture(ui, &a.panels[&PanelArt::Confirmation], rect);
+        body(ui, Panel::new(rect, vec2(313., 227.)))
+    })
+}
+
+pub fn notice(ctx: &Context, a: &Art, id: &str, title: &str, body: &str) -> bool {
+    let modal = frame_dialog(ctx, a, id, vec2(445., 275.), |ui, p| {
+        label(
+            ui,
+            a,
+            p.area(35., 30., 243., 32.),
+            title,
+            p.rect.height() * 0.07,
+            AMBER,
+        );
+        let rect = p.area(38., 66., 237., 96.);
+        let mut child = ui.new_child(UiBuilder::new().max_rect(rect));
+        child.set_clip_rect(rect);
+        ScrollArea::vertical().show(&mut child, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.add(Label::new(RichText::new(body).color(Color32::LIGHT_GRAY)).wrap())
+            });
+        });
+        metal_action(ui, a, p.area(117., 184., 78., 26.), "Return", true).clicked()
+            || ui.input(|i| i.key_pressed(Key::Enter))
+    });
+    modal.inner || modal.should_close()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reopened_management_pages_keep_their_confirmation_in_front() {
+        let ctx = Context::default();
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(820., 560.));
+        let question = Id::new("order confirmation");
+        let frame = |page, confirm| {
+            let input = RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                if page {
+                    page_modal("planet prospects")
+                        .frame(Frame::NONE)
+                        .show(ctx, |ui| {
+                            ui.allocate_exact_size(screen.size(), Sense::hover());
+                        });
+                }
+                if confirm {
+                    Modal::new(question).show(ctx, |ui| {
+                        ui.label("Undo settlement order?");
+                    });
+                }
+            });
+        };
+        for _ in 0..2 {
+            frame(true, false);
+            frame(true, true);
+            frame(true, true);
+            assert_eq!(
+                ctx.layer_id_at(screen.center()),
+                Some(LayerId::new(Order::Foreground, question))
+            );
+            frame(true, false);
+            frame(false, false);
+        }
+    }
 }

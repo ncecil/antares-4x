@@ -81,6 +81,45 @@ pub(crate) fn help_topics(mut table: &[u8]) -> Result<Vec<String>> {
         .collect()
 }
 
+fn terminated_text(field: &[u8]) -> Result<String> {
+    let end = field
+        .iter()
+        .position(|b| *b == 0)
+        .ok_or(DecodeError("unterminated help label"))?;
+    Ok(String::from_utf8_lossy(&field[..end]).into_owned())
+}
+
+pub(crate) fn reference_index(mut data: &[u8], limit: usize) -> Result<Vec<(String, usize)>> {
+    let count = word(&mut data)?;
+    if word(&mut data)? != 84 {
+        return Err(DecodeError("invalid reference index width"));
+    }
+    take(&mut data, count * 84)?
+        .as_chunks::<84>()
+        .0
+        .iter()
+        .map(|row| {
+            let id = u32::from_le_bytes(row[80..84].try_into().unwrap()) as usize;
+            if id >= limit {
+                return Err(DecodeError("invalid reference topic"));
+            }
+            Ok((terminated_text(&row[..80])?, id))
+        })
+        .collect()
+}
+
+pub(crate) fn help_titles(mut data: &[u8]) -> Result<Vec<String>> {
+    let count = word(&mut data)?;
+    let width = word(&mut data)?;
+    if width <= 103 {
+        return Err(DecodeError("invalid help record width"));
+    }
+    take(&mut data, count * width)?
+        .chunks_exact(width)
+        .map(|r| terminated_text(&r[..80]))
+        .collect()
+}
+
 pub(crate) fn technology_names(data: &[u8]) -> Result<Vec<String>> {
     let names = data
         .split(|&b| b == 0)
@@ -347,6 +386,19 @@ pub(crate) fn indexed_labels(mut entry: &[u8]) -> Result<Vec<String>> {
 #[cfg(test)]
 mod officer_assets {
     use super::*;
+    #[test]
+    fn reference_index_checks_the_physical_topic_and_complete_row() {
+        let mut table = vec![1, 0, 84, 0];
+        table.extend_from_slice(b"Test\0");
+        table.resize(84, 0);
+        table.extend_from_slice(&2u32.to_le_bytes());
+        assert_eq!(
+            reference_index(&table, 3).unwrap(),
+            vec![("Test".into(), 2)]
+        );
+        assert!(reference_index(&table, 2).is_err());
+        assert!(reference_index(&table[..87], 3).is_err());
+    }
     #[test]
     fn help_topics_follow_fixed_records_and_require_a_terminator() {
         let mut table = vec![1, 0, 109, 0];

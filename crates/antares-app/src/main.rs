@@ -19,6 +19,7 @@ mod fleet;
 mod fleet_ops;
 mod hall;
 mod info;
+mod info_library;
 mod inspector;
 mod launch;
 mod lettering;
@@ -337,7 +338,19 @@ impl eframe::App for Client {
         {
             self.notice = None;
         }
-        if let Some((message, start)) = &self.notice {
+        if self.campaign.as_ref().is_some_and(Campaign::managing)
+            && let Some((message, _)) = &self.notice
+        {
+            if management::notice(
+                ctx,
+                &self.art,
+                "management message",
+                "Empire notice",
+                message,
+            ) {
+                self.notice = None;
+            }
+        } else if let Some((message, start)) = &self.notice {
             let lifetime = Duration::from_secs(6);
             if let Some(remaining) = lifetime.checked_sub(start.elapsed()) {
                 let (space, popup) = self

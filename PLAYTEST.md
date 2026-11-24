@@ -16,6 +16,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M8 — 1.0 Polish, Modding SDK & Playthrough** | Playable alpha. Placeholder UI blocks 1.0 review. | Found a custom empire, activate ordered data packs, play Heliograph and take a fresh campaign to a scored ending. |
 | **M9 — Galaxy, System and Fleet presentation** | Ready for independent review and human playtest | Inspect Sol, visit its colonies, select ships and send the group shown in the fleet panel. |
 | **M10 — Colony surface, construction and accounts** | Ready for independent review and human playtest | Reassign a group of residents, inspect and sell structures, edit the build queue and reconcile a purchase or tax change. |
+| **M11 — Empire management and information** | Ready for independent review and human playtest | Move a resident, direct a settlement ship, manage the fleet roster, find an application and respond to an approach report. |
 
 ## Launch
 
@@ -33,6 +34,29 @@ cargo run -p antares-app -- --save saves/quicksave.json
 ```
 
 **Save**, **Load**, and the title screen’s **Load Save** use `saves/quicksave.json` relative to the launch directory. Save your campaign before choosing **New Game**.
+
+## Milestone 11 empire management
+
+Allow about ten minutes. Try the following at **820×560** and **1600×900**. From the repository root, launch the checkpoint for the interaction you want to test. Relaunch to reset a decision.
+
+```bash
+cargo run -p antares-app -- --save saves/m2/developed.json
+cargo run -p antares-app -- --save saves/m2/frontier.json
+cargo run -p antares-app -- --save saves/m5/incursion.json
+cargo run -p antares-app -- --save .local/playtests/m11/large.json
+cargo run -p antares-app -- --save .local/playtests/m11/history.json
+```
+
+Generate missing M2 or M5 checkpoints with `cargo run --release -p antares-sim --example m2_playtest -- saves/m2` or `cargo run --release -p antares-sim --example m5_playtest -- saves/m5`. The two larger saves are local diagnostics. For a fresh twelve-empire history, start a Huge, Advanced, Strategic game with the Elerians, seed 1 and twelve empires. Advance five turns, passing any offered encounter.
+
+1. **Colonies, developed.** Press **C**. Click Naga 2's name to visit its surface, then return and click its project to enter the yard. Try Naga 1's coin and check its already-funded production. In the large save, sort by name, scroll to Survey 19, visit its surface and yard and check which row is selected on return.
+2. **Resident transport, frontier.** Press **C**. Shift-click one Pollux 1 farmer, then click Caph 4's industry field. Read the destination job, three-turn journey, five reserved freighters and change in food deliveries. Choose **No**, repeat and choose **Yes**. Try a second passenger. Read the shortage and the freight refusal, then clear the hand. Dropping on the destination name keeps the resident's old job.
+3. **Planets, large.** Press **P**. Try Climate, Minerals and Size, the five restrictions, page arrows and the map inset. With Alnilam 3 visible, choose **Send Colony Ship** and its row. Check Colony Ship 3 and the six-turn estimate. Confirm, return to the galaxy and reopen Planets. Click the order icon beside Alnilam 3 to review the assigned ship. Decline Undo once, then accept. The marker clears and the ship returns to Kuda.
+4. **Fleet Operations, incursion.** Press **F**. Right-click Battleship 7 for details and its name, then return. Select the ship and press Scrap. Decline, acknowledge and check that the selection survived. Repeat and accept the quote for 225 BC and four released command points. Check the surviving ships, cycle to another group and visit Leaders. For a scrollable 25-ship grid, open `.local/playtests/m11/crowded.json`. For guarded shipyard relocation, open `.local/playtests/m11/guarded.json`, pass the encounter, close its turn summary, and press **F**. Choose Relocate, Zubenelgenubi and Orion. Decline once, try Dubhe, then accept Orion. Choosing the source again clears the route.
+5. **Info, incursion.** Press **I**. In Tech Review choose Weapons and point to Fusion Beam to read its description. In Reference open Ship Systems/Crew, turn the page, point to a topic, right-click for help and use Back to reach a How To article. For a longer Tech Review list use `.local/playtests/m11/tech-pages.json`, a diagnostic with the Weapons entries granted. Open Turn Summary and the approach to Fang. Esc returns to the report. Reopen it and choose Fleet 2. On the galaxy press **F** and verify that its three ships are one turn from Fang.
+6. **Info, twelve empires.** Open History Graph. Turn off Population, Buildings and Technology, leaving Fleet selected. Read the legend, then turn Fleet off. Return to the galaxy and reopen Info to restore the default metrics. In Race Statistics, use the page arrows twice to see empires nine through twelve.
+
+[Local original and installed-client comparisons](.local/playtests/m11/index.html) · [Control findings and remaining travel question](docs/presentation-audit.md#m11-colony-list-comparison)
 
 ## Milestone 10 colony controls
 

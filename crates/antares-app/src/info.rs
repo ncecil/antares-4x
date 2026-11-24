@@ -1,3 +1,4 @@
+use crate::{art::*, info_library::Library, management::*};
 use antares_sim::*;
 use eframe::egui::*;
 use std::collections::VecDeque;
@@ -8,6 +9,8 @@ enum Tab {
     Statistics,
     History,
     Summary,
+    Reference,
+    Technology,
 }
 #[derive(Default)]
 pub struct Info {
@@ -15,6 +18,9 @@ pub struct Info {
     tab: Tab,
     mask: u8,
     table: bool,
+    library: Library,
+    help: Option<usize>,
+    stats_page: usize,
 }
 const METRICS: [&str; 4] = ["Population", "Buildings", "Fleet", "Technology"];
 fn date(turn: u32) -> String {
@@ -24,6 +30,9 @@ fn date(turn: u32) -> String {
 impl Info {
     pub fn enter(&mut self) {
         self.open = true;
+        self.stats_page = 0;
+        self.library.landing();
+        self.library.reset_tech_pages();
         if self.mask == 0 {
             self.mask = 15;
         }
@@ -33,94 +42,200 @@ impl Info {
         ctx: &Context,
         g: &GameState,
         c: &ContentRegistry,
+        a: &Art,
         reports: &VecDeque<Report>,
     ) -> Option<Destination> {
         let mut jump = None;
         let mut close = false;
-        let modal = Modal::new("empire information".into()).show(ctx, |ui| {
-            let available = ctx.screen_rect().size();
-            ui.set_width((available.x * 0.84).min(850.));
-            let height = (available.y * 0.70).min(590.);
-            ui.set_min_height(height);
-            ui.horizontal(|ui| {
-                ui.heading("Empire information");
-                ui.label(date(g.turn()));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    close = ui.button("Return").clicked();
-                });
-            });
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.tab, Tab::Statistics, "Race Statistics");
-                if ui
-                    .selectable_value(&mut self.tab, Tab::History, "History")
-                    .changed()
-                    && self.mask == 0
-                {
-                    self.mask = 15;
+        let child = self.help.is_some();
+        let actor = g.player_empire();
+        let modal = page_modal("empire information")
+            .frame(Frame::NONE)
+            .show(ctx, |ui| {
+                let p = page(ui, a, PanelArt::Information);
+                if child {
+                    ui.disable();
                 }
-                ui.selectable_value(&mut self.tab, Tab::Summary, "Turn Summary");
-            });
-            ui.separator();
-            let actor = g.player_empire();
-            ScrollArea::vertical()
-                .id_salt(("info pages", self.tab as u8))
-                .max_height(height - 56.)
-                .auto_shrink([false, false])
-                .show(ui, |ui| match self.tab {
-                    Tab::Statistics => statistics(ui, g, c, actor),
-                    Tab::History => self.history(ui, g, c),
-                    Tab::Summary => {
-                        for crisis in g.galactic_events().active.values().filter(|e| {
-                            e.owner == Some(actor)
-                                || e.star.is_some_and(|s| {
-                                    g.colonies()
-                                        .values()
-                                        .any(|col| col.owner == actor && col.star_id == s)
-                                })
-                                || e.star.is_none() && e.owner.is_none()
-                        }) {
-                            if let Some(rule) = c.events.iter().find(|r| r.id == crisis.id)
-                                && let Ok(terms) = g.crisis_forecast(c, crisis)
-                            {
-                                ui.strong(format!(
-                                    "{} · {}",
-                                    rule.name,
-                                    crisis.star.map_or("Galaxy", |s| &g.stars()[&s].name)
-                                ));
-                                ui.label(terms);
-                            }
+                let screen = p.area(212., 23., 408., 432.);
+                ui.painter()
+                    .rect_filled(screen, 5., Color32::from_rgb(4, 26, 15));
+                for i in (25..455).step_by(3) {
+                    let line = p.area(215., i as f32, 403., 0.6);
+                    ui.painter()
+                        .rect_filled(line, 0., Color32::from_rgb(5, 38, 18));
+                }
+                let tabs = [
+                    (Tab::History, 50., "History Graph"),
+                    (Tab::Technology, 77., "Tech Review"),
+                    (Tab::Statistics, 102., "Race Statistics"),
+                    (Tab::Summary, 128., "Turn Summary"),
+                    (Tab::Reference, 154., "Reference"),
+                ];
+                for (i, (tab, y, title)) in tabs.iter().enumerate() {
+                    if field(
+                        ui,
+                        p,
+                        [21., *y],
+                        &a.info_keys[&(3 + i)],
+                        title,
+                        self.tab == *tab,
+                        true,
+                    )
+                    .activated()
+                    {
+                        if self.tab != Tab::History && *tab == Tab::History && self.mask == 0 {
+                            self.mask = 15;
                         }
-                        if reports.is_empty() {
-                            ui.weak("No reports yet.");
+                        if self.tab != Tab::Technology && *tab == Tab::Technology {
+                            self.library.reset_tech_pages();
                         }
-                        for report in reports.iter().rev() {
-                            let text = format!("{}    {}", date(report.turn), report.message);
-                            if g.actionable(c, actor, report.target) {
-                                if ui.add(Button::new(text).wrap()).clicked() {
-                                    jump = Some(report.target);
-                                }
-                            } else {
-                                ui.label(text);
-                            }
+                        self.tab = *tab;
+                        if *tab == Tab::Reference {
+                            self.library.landing();
                         }
                     }
-                });
-        });
-        if close || jump.is_some() || modal.should_close() {
+                }
+                close = field(
+                    ui,
+                    p,
+                    [535., 434.],
+                    &a.info_keys[&2],
+                    "Return to galaxy",
+                    false,
+                    true,
+                )
+                .activated();
+                label(
+                    ui,
+                    a,
+                    p.area(116., 20., 67., 26.),
+                    date(g.turn()),
+                    p.rect.height() * 0.035,
+                    Color32::LIGHT_GREEN,
+                );
+                ledger(ui, p, a, g, c);
+                let title = tabs.iter().find(|t| t.0 == self.tab).unwrap().2;
+                label(
+                    ui,
+                    a,
+                    p.area(220., 25., 390., 32.),
+                    title,
+                    p.rect.height() * 0.05,
+                    Color32::LIGHT_GREEN,
+                );
+                let pane = p.area(222., 61., 383., 352.);
+                let mut content = ui.new_child(
+                    UiBuilder::new()
+                        .id_salt(("info content", self.tab as u8))
+                        .max_rect(pane),
+                );
+                content.set_clip_rect(pane);
+                content.style_mut().override_font_id = Some(FontId::proportional(
+                    (p.rect.height() * 0.024).clamp(13., 22.),
+                ));
+                match self.tab {
+                    Tab::Technology => self.library.tech(ui, p, a, g, c),
+                    Tab::Reference => self.library.reference(ui, p, a),
+                    Tab::Statistics => statistics(ui, p, a, g, c, &mut self.stats_page),
+                    Tab::History => {
+                        for (i, x) in [233., 323., 404., 457.].into_iter().enumerate() {
+                            if field(
+                                ui,
+                                p,
+                                [x, 427.],
+                                &a.info_keys[&(8 + i)],
+                                METRICS[i],
+                                self.mask & (1 << i) != 0,
+                                true,
+                            )
+                            .activated()
+                            {
+                                self.mask ^= 1 << i;
+                            }
+                        }
+                        ScrollArea::vertical()
+                            .id_salt("history contents")
+                            .show(&mut content, |ui| self.history(ui, g, c));
+                    }
+                    Tab::Summary => {
+                        ScrollArea::vertical()
+                            .id_salt("incident list")
+                            .show(&mut content, |ui| {
+                                for crisis in g.galactic_events().active.values().filter(|e| {
+                                    e.owner == Some(actor)
+                                        || e.star.is_some_and(|s| {
+                                            g.colonies()
+                                                .values()
+                                                .any(|col| col.owner == actor && col.star_id == s)
+                                        })
+                                        || e.star.is_none() && e.owner.is_none()
+                                }) {
+                                    if let Some(rule) = c.events.iter().find(|r| r.id == crisis.id)
+                                        && let Ok(terms) = g.crisis_forecast(c, crisis)
+                                    {
+                                        ui.strong(format!(
+                                            "{} · {}",
+                                            rule.name,
+                                            crisis.star.map_or("Galaxy", |s| &g.stars()[&s].name)
+                                        ));
+                                        ui.label(terms);
+                                    }
+                                }
+                                if reports.is_empty() {
+                                    ui.weak("No reports yet.");
+                                }
+                                for report in reports.iter().rev() {
+                                    let text =
+                                        format!("{}    {}", date(report.turn), report.message);
+                                    if g.actionable(c, actor, report.target) {
+                                        if ui.add(Link::new(text)).clicked() {
+                                            jump = Some(report.target);
+                                        }
+                                    } else {
+                                        ui.label(text);
+                                    }
+                                }
+                            });
+                    }
+                }
+                if !child
+                    && ui.input(|i| i.pointer.secondary_clicked())
+                    && let Some(at) = ui.input(|i| i.pointer.hover_pos())
+                {
+                    self.help = if p.area(20., 50., 167., 131.).contains(at) {
+                        Some(242)
+                    } else if p.area(15., 188., 177., 273.).contains(at) {
+                        Some(243)
+                    } else if screen.contains(at) {
+                        Some(match self.tab {
+                            Tab::History => 250,
+                            Tab::Technology => 249,
+                            Tab::Statistics => 248,
+                            Tab::Summary => 247,
+                            Tab::Reference => self.library.help(),
+                        })
+                    } else {
+                        None
+                    };
+                }
+            });
+        if let Some(topic) = self.help {
+            if notice(
+                ctx,
+                a,
+                "info help",
+                &a.help_titles[topic],
+                &a.help_topics[topic],
+            ) {
+                self.help = None;
+            }
+        } else if !child && (close || jump.is_some() || modal.should_close()) {
             self.open = false;
         }
         jump
     }
     fn history(&mut self, ui: &mut Ui, g: &GameState, c: &ContentRegistry) {
-        ui.horizontal_wrapped(|ui| {
-            for (i, label) in METRICS.iter().enumerate() {
-                let mut on = self.mask & (1 << i) != 0;
-                if ui.checkbox(&mut on, *label).changed() {
-                    self.mask ^= 1 << i;
-                }
-            }
-            ui.checkbox(&mut self.table, "Data table");
-        });
+        ui.checkbox(&mut self.table, "Data table");
         let actor = g.player_empire();
         let roster = g.history_roster(c, actor);
         let samples = &g.empires()[&actor].intel.history;
@@ -144,14 +259,14 @@ impl Info {
             Sense::hover(),
         );
         let p = ui.painter();
-        p.rect_filled(rect, 4., Color32::from_rgb(14, 24, 39));
+        p.rect_filled(rect, 4., Color32::from_rgb(5, 30, 18));
         let plot = rect.shrink2(vec2(18., 13.));
         for n in 0..=4 {
             let y = lerp(plot.bottom()..=plot.top(), n as f32 / 4.);
             p.hline(
                 plot.x_range(),
                 y,
-                Stroke::new(1_f32, Color32::from_gray(53)),
+                Stroke::new(1_f32, Color32::from_rgb(28, 67, 41)),
             );
         }
         let mut curves = Vec::new();
@@ -182,20 +297,22 @@ impl Info {
             peak = peak.max(values.iter().copied().max().unwrap_or(0));
             curves.push((id, values));
         }
-        ui.painter().text(
-            plot.left_top(),
-            Align2::LEFT_TOP,
-            peak.to_string(),
-            FontId::monospace(11.),
-            Color32::LIGHT_GRAY,
-        );
-        ui.painter().text(
-            plot.left_bottom(),
-            Align2::LEFT_BOTTOM,
-            "0",
-            FontId::monospace(11.),
-            Color32::GRAY,
-        );
+        if self.mask != 0 {
+            ui.painter().text(
+                plot.left_top(),
+                Align2::LEFT_TOP,
+                peak.to_string(),
+                FontId::monospace(11.),
+                Color32::LIGHT_GRAY,
+            );
+            ui.painter().text(
+                plot.left_bottom(),
+                Align2::LEFT_BOTTOM,
+                "0",
+                FontId::monospace(11.),
+                Color32::GRAY,
+            );
+        }
         for (id, values) in curves {
             let e = &g.empires()[&id];
             let rgb = e.color_rgb;
@@ -283,35 +400,214 @@ fn history_row(ui: &mut Ui, labels: [&str; 6]) {
         }
     });
 }
-fn statistics(ui: &mut Ui, g: &GameState, c: &ContentRegistry, actor: EmpireId) {
-    let roster = g.statistics_roster(c, actor);
-    for id in &roster {
-        let empire = &g.empires()[id];
-        let race = empire.race(c);
-        let [r, green, b] = empire.color_rgb;
-        let status = if *id == actor {
-            "Your empire"
-        } else if empire.eliminated {
-            "Eliminated"
-        } else if g.empires()[&actor].visible_empires.contains(id) {
-            "Contact"
-        } else {
-            "Known empire"
-        };
-        ui.horizontal_wrapped(|ui| {
-            ui.colored_label(
-                Color32::from_rgb(r, green, b),
-                RichText::new(&empire.name).strong().size(17.),
+fn ledger(ui: &Ui, p: Panel, a: &Art, g: &GameState, c: &ContentRegistry) {
+    let owner = g.player_empire();
+    let (Ok(s), Ok(f)) = (g.empire_summary(c, owner), g.forecast(c, owner)) else {
+        return;
+    };
+    let upkeep = f.colonies.values().map(|w| w.maintenance).sum::<i32>();
+    let expenses = [
+        upkeep,
+        s.freight_upkeep,
+        s.command_cost,
+        s.spy_upkeep,
+        (-s.tribute_net).max(0),
+        s.officer_upkeep,
+    ];
+    let total = expenses.iter().sum::<i32>();
+    let income = s.net_income + total;
+    label(
+        ui,
+        a,
+        p.area(23., 190., 162., 22.),
+        format!("Net income {:+} BC", s.net_income),
+        p.rect.height() * 0.028,
+        Color32::LIGHT_GREEN,
+    );
+    let values = [
+        income,
+        expenses[0],
+        expenses[1],
+        expenses[2],
+        expenses[3],
+        expenses[4],
+        expenses[5],
+    ];
+    let names = [
+        "Income",
+        "Buildings",
+        "Freighters",
+        "Ships",
+        "Spies",
+        "Tribute",
+        "Leaders",
+    ];
+    let colors = [
+        Color32::GOLD,
+        Color32::LIGHT_GRAY,
+        Color32::LIGHT_RED,
+        Color32::LIGHT_BLUE,
+        Color32::YELLOW,
+        Color32::from_rgb(190, 134, 249),
+        Color32::LIGHT_GREEN,
+    ];
+    let maximum = i64::from(values.iter().copied().max().unwrap_or(0).max(1));
+    let categories = expenses.iter().filter(|v| **v > 0).count();
+    let mut x = 108. - 9. * categories.saturating_sub(1) as f32;
+    for (i, &v) in values.iter().enumerate() {
+        let percent = ((i64::from(v) * 1000 / maximum + 5) / 10).clamp(0, 100);
+        if i == 0 || percent > 0 {
+            let start = if i == 0 {
+                30.
+            } else {
+                let start = x;
+                x += 18.;
+                start
+            };
+            let h = percent as f32 + 6.;
+            ui.painter().image(
+                a.info_chart[0].id(),
+                p.area(start, 319. - h, 24., h),
+                Rect::from_min_max(pos2(0., 0.), pos2(1., (h / 108.).min(1.))),
+                colors[i],
             );
-            ui.strong(format!("{:?}", race.government));
-            ui.weak(status);
-        });
-        ui.label(format!("{:?} diet   ·   {:?} gravity   ·   Growth {:+}%   ·   Research {:+}   ·   Industry {:+}",
-            race.diet, race.gravity, race.growth_bonus_pct, race.research_bonus, race.production_bonus));
-        ui.separator();
+            ui.painter().image(
+                a.info_chart[3].id(),
+                p.area(start, 313., 24., 6.),
+                UV,
+                colors[i],
+            );
+        }
+        let r = p.area(25., 344. + 16. * i as f32, 157., 17.);
+        ui.painter().image(a.info_chart[2].id(), r, UV, colors[i]);
+        let line = if i == 0 {
+            format!("{v} BC income")
+        } else {
+            format!("{percent}%  {}  {v} BC", names[i])
+        };
+        label(ui, a, r, line, r.height() * 0.75, Color32::WHITE);
     }
-    for _ in roster.len()..g.empires().len() {
-        ui.weak("No contact");
+    for (x, name) in [(21., "Income"), (74., "Maintenance")] {
+        label(
+            ui,
+            a,
+            p.area(x, 322., if x < 25. { 48. } else { 100. }, 14.),
+            name,
+            p.rect.height() * 0.023,
+            Color32::LIGHT_GREEN,
+        );
+    }
+}
+fn statistics(
+    ui: &mut Ui,
+    p: Panel,
+    a: &Art,
+    g: &GameState,
+    c: &ContentRegistry,
+    page: &mut usize,
+) {
+    let owner = g.player_empire();
+    let roster = g.statistics_roster(c, owner);
+    let pages = roster.len().div_ceil(4).max(1);
+    *page = (*page).min(pages.saturating_sub(1));
+    if pages > 1
+        && field(
+            ui,
+            p,
+            [385., 427.],
+            &a.info_keys[&20],
+            "Next four governments",
+            false,
+            true,
+        )
+        .activated()
+    {
+        *page = (*page + 1) % pages;
+    }
+    for i in 0..4 {
+        let index = *page * 4 + i;
+        let rect = p.area(
+            222. + 197. * (i % 2) as f32,
+            60. + 180. * (i / 2) as f32,
+            185.,
+            165.,
+        );
+        let mut content = ui.new_child(
+            UiBuilder::new()
+                .id_salt(("government", index))
+                .max_rect(rect),
+        );
+        content.set_clip_rect(rect);
+        content.style_mut().override_font_id = Some(FontId::proportional(
+            (p.rect.height() * 0.025).clamp(13., 22.),
+        ));
+        if let Some(id) = roster.get(index) {
+            let e = &g.empires()[id];
+            let race = e.race(c);
+            let [r, green, b] = e.color_rgb;
+            let status = if *id == owner {
+                "Your empire"
+            } else if e.eliminated {
+                "Eliminated"
+            } else if g.empires()[&owner].visible_empires.contains(id) {
+                "Contact"
+            } else {
+                "Known empire"
+            };
+            ScrollArea::vertical().show(&mut content, |ui| {
+                ui.colored_label(
+                    Color32::from_rgb(r, green, b),
+                    RichText::new(&e.name).strong(),
+                );
+                ui.label(format!("{:?} · {status}", race.government));
+                ui.label(format!("{:?} diet · {:?} gravity", race.diet, race.gravity));
+                ui.label(format!(
+                    "Growth {:+}% · Research {:+} · Industry {:+}",
+                    race.growth_bonus_pct, race.research_bonus, race.production_bonus
+                ));
+                for (i, name) in ["Ship defense", "Ship attack", "Ground combat", "Spying"]
+                    .iter()
+                    .enumerate()
+                {
+                    let bonus = race.rating(c, 6 + i);
+                    if bonus != 0 {
+                        ui.label(format!("{name} {bonus:+}"));
+                    }
+                }
+                for (i, name) in [
+                    (19, "Repulsive"),
+                    (20, "Charismatic"),
+                    (25, "Telepathic"),
+                    (26, "Lucky"),
+                    (27, "Omniscient"),
+                    (28, "Stealthy ships"),
+                    (29, "Trans-Dimensional"),
+                ] {
+                    if race.trait_levels[i] > 0 {
+                        ui.label(name);
+                    }
+                }
+                for (on, name) in [
+                    (race.aquatic, "Aquatic"),
+                    (race.tolerant, "Tolerant"),
+                    (race.subterranean, "Subterranean"),
+                    (race.creative, "Creative"),
+                    (race.uncreative, "Uncreative"),
+                    (race.warlord, "Warlord"),
+                    (race.fantastic_traders, "Fantastic Traders"),
+                    (race.rich_home, "Rich Home World"),
+                    (race.large_home, "Large Home World"),
+                    (race.trait_levels[15] < 0, "Poor Home World"),
+                    (race.artifact_home, "Artifacts Home World"),
+                ] {
+                    if on {
+                        ui.label(name);
+                    }
+                }
+            });
+        } else {
+            content.weak("No contact");
+        }
     }
 }
 fn marker(id: u32) -> &'static str {
@@ -331,7 +627,9 @@ pub fn defense(
     ctx: &Context,
     g: &GameState,
     c: &ContentRegistry,
+    a: &Art,
     star: StarId,
+    from_info: bool,
     cmd: &mut Option<PlayerCommand>,
 ) -> bool {
     let owner = g.player_empire();
@@ -342,47 +640,74 @@ pub fn defense(
     {
         return true;
     }
-    let mut done = false;
-    Window::new(format!("Defend {}", g.stars()[&star].name))
-        .id("response fleets".into())
-        .anchor(
-            Align2::RIGHT_BOTTOM,
-            vec2(-ctx.screen_rect().width() * 0.18, -100.),
-        )
-        .default_width(350.)
-        .show(ctx, |ui| {
-            ui.label("Available reinforcements");
-            ScrollArea::vertical().max_height(180.).show(ui, |ui| {
-                for f in g.fleets().values().filter(|f| {
-                    f.owner == owner
-                        && matches!(f.location,FleetLocation::Orbiting(s) if s!=star)
-                        && !f.ships.iter().any(|s| g.missions().contains_key(s))
-                        && g.is_star_in_fuel_range(c, owner, f.id, star)
-                }) {
-                    if let FleetLocation::Orbiting(from) = f.location {
-                        let eta = g.fleet_eta_turns(c, f.id, star).unwrap_or(0);
-                        if ui
-                            .button(format!(
-                                "Send fleet {} from {} · {} ships · ETA {}t",
-                                f.id.0,
-                                g.stars()[&from].name,
-                                f.ships.len(),
-                                eta
-                            ))
-                            .clicked()
-                        {
-                            *cmd = Some(PlayerCommand::MoveFleet {
-                                fleet_id: f.id,
-                                destination: star,
-                            });
-                            done = true;
-                        }
-                    }
+    let modal = frame_dialog(ctx, a, "defense response", vec2(550., 350.), |ui, p| {
+        label(
+            ui,
+            a,
+            p.area(36., 29., 241., 26.),
+            format!("Defend {}", g.stars()[&star].name),
+            p.rect.height() * 0.065,
+            AMBER,
+        );
+        label(
+            ui,
+            a,
+            p.area(36., 54., 241., 20.),
+            "Available reinforcements",
+            p.rect.height() * 0.049,
+            Color32::WHITE,
+        );
+        let r = p.area(38., 79., 237., 86.);
+        let mut child = ui.new_child(UiBuilder::new().max_rect(r));
+        child.set_clip_rect(r);
+        let mut available = 0;
+        ScrollArea::vertical().show(&mut child, |ui| {
+            for f in g.fleets().values().filter(|f| f.owner == owner) {
+                let FleetLocation::Orbiting(from) = f.location else {
+                    continue;
+                };
+                if from == star
+                    || f.ships.iter().any(|s| g.missions().contains_key(s))
+                    || !g.is_star_in_fuel_range(c, owner, f.id, star)
+                {
+                    continue;
                 }
-            });
-            if ui.button("Return to map").clicked() {
-                done = true;
+                let eta = g.fleet_eta_turns(c, f.id, star).unwrap_or(0);
+                let name = format!(
+                    "Fleet {} from {} · {} ships · ETA {}t",
+                    f.id.0,
+                    g.stars()[&from].name,
+                    f.ships.len(),
+                    eta
+                );
+                let (rect, _) = ui.allocate_exact_size(
+                    vec2(ui.available_width(), p.rect.height() * 0.09),
+                    Sense::hover(),
+                );
+                if metal_action(ui, a, rect, &name, true).clicked() {
+                    *cmd = Some(PlayerCommand::MoveFleet {
+                        fleet_id: f.id,
+                        destination: star,
+                    });
+                }
+                available += 1;
+            }
+            if available == 0 {
+                ui.label("No fleets can reinforce this system.");
             }
         });
-    done
+        metal_action(
+            ui,
+            a,
+            p.area(94., 184., 125., 26.),
+            if from_info {
+                "Return to summary"
+            } else {
+                "Return to map"
+            },
+            true,
+        )
+        .clicked()
+    });
+    modal.inner || modal.should_close()
 }

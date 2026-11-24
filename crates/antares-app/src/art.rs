@@ -30,6 +30,12 @@ pub struct Art {
     pub panels: BTreeMap<PanelArt, TextureHandle>,
     pub landscapes: Vec<TextureHandle>,
     pub nebulae: Vec<TextureHandle>,
+    pub help_titles: Vec<String>,
+    pub reference_index: Vec<Vec<(String, usize)>>,
+    pub info_chart: Vec<TextureHandle>,
+    pub info_keys: BTreeMap<usize, [TextureHandle; 2]>,
+    pub review_pictures: Vec<TextureHandle>,
+    pub review_headings: Vec<String>,
     pub help_topics: Vec<String>,
     pub garrison_icons: Vec<TextureHandle>,
     pub colony_icons: Vec<TextureHandle>,
@@ -37,6 +43,7 @@ pub struct Art {
     pub roster_keys: Vec<[TextureHandle; 2]>,
     pub roster_marks: Vec<TextureHandle>,
     pub prospect_bodies: Vec<TextureHandle>,
+    pub order_markers: Vec<TextureHandle>,
     pub summary_keys: Vec<[TextureHandle; 2]>,
     pub yard_keys: Vec<[TextureHandle; 2]>,
     pub surface_keys: Vec<[TextureHandle; 2]>,
@@ -150,6 +157,34 @@ impl Art {
                 .collect()
         };
         Self {
+            help_titles: a.help_titles.clone(),
+            reference_index: a.reference_index.clone(),
+            info_chart: a
+                .info_chart
+                .iter()
+                .enumerate()
+                .map(|(i, img)| upload(format!("Info chart {i}"), img))
+                .collect(),
+            info_keys: a
+                .info_keys
+                .iter()
+                .map(|(&i, faces)| {
+                    (
+                        i,
+                        [
+                            upload(format!("Info {i}"), &faces[0]),
+                            upload(format!("Info held {i}"), &faces[1]),
+                        ],
+                    )
+                })
+                .collect(),
+            review_headings: a.review_headings.clone(),
+            review_pictures: a
+                .review_pictures
+                .iter()
+                .enumerate()
+                .map(|(i, img)| upload(format!("Technology review {i}"), img))
+                .collect(),
             help_topics: a.help_topics.clone(),
             garrison_icons: a
                 .garrison_icons
@@ -170,6 +205,12 @@ impl Art {
                 .iter()
                 .enumerate()
                 .map(|(i, t)| pixel_art(format!("Fleet operations {i}"), t))
+                .collect(),
+            order_markers: a
+                .order_markers
+                .iter()
+                .enumerate()
+                .map(|(i, img)| upload(format!("Order marker {i}"), img))
                 .collect(),
             prospect_bodies: a
                 .prospect_bodies

@@ -159,6 +159,9 @@ pub struct Tech {
     #[serde(default)]
     pub source: ApplicationSource,
     pub application: Option<u16>,
+    /// Technology Review group, installed heading, and order within the group.
+    pub review: Option<[u16; 3]>,
+    pub description: Option<String>,
     #[serde(default)]
     pub category: u8,
     pub id: String,
@@ -702,7 +705,10 @@ impl ContentRegistry {
             }
         }
         for tech in self.techs.values() {
-            if tech.category >= 50
+            if tech
+                .review
+                .is_some_and(|[group, heading, _]| group >= 4 || heading > 25)
+                || tech.category >= 50
                 || tech.cost <= 0
                 || !tech.effects.fuel_range_bonus.is_finite()
                 || !tech.effects.fleet_speed_bonus.is_finite()

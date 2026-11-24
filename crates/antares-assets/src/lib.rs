@@ -168,6 +168,7 @@ pub enum PanelArt {
     ColonySummary,
     PlanetSummary,
     FleetOperations,
+    Information,
     Confirmation,
     Governor,
     Tax,
@@ -213,6 +214,12 @@ pub struct AssetAtlas {
     pub home_names: Vec<String>,
     pub system_names: Vec<String>,
     pub panels: BTreeMap<PanelArt, RgbaImage>,
+    pub help_titles: Vec<String>,
+    pub reference_index: Vec<Vec<(String, usize)>>,
+    pub info_chart: Vec<RgbaImage>,
+    pub info_keys: BTreeMap<usize, [RgbaImage; 2]>,
+    pub review_pictures: Vec<RgbaImage>,
+    pub review_headings: Vec<String>,
     pub help_topics: Vec<String>,
     pub garrison_icons: Vec<RgbaImage>,
     pub colony_icons: Vec<RgbaImage>,
@@ -220,6 +227,7 @@ pub struct AssetAtlas {
     pub roster_keys: Vec<[RgbaImage; 2]>,
     pub roster_marks: Vec<RgbaImage>,
     pub prospect_bodies: Vec<RgbaImage>,
+    pub order_markers: Vec<RgbaImage>,
     pub summary_keys: Vec<[RgbaImage; 2]>,
     pub yard_keys: Vec<[RgbaImage; 2]>,
     pub surface_keys: Vec<[RgbaImage; 2]>,
@@ -316,6 +324,32 @@ impl AssetAtlas {
             PlanetSummary,
             prospects.decode(0, |e| decode_sprite(e, &planet_colors))?,
         );
+        let info = install.archive("INFO.LBX")?;
+        let info_base = info.decode(1, |e| lbx::sprite_palette(e, &base))?;
+        let info_colors = info.decode(0, |e| lbx::sprite_palette(e, &info_base))?;
+        panels.insert(
+            Information,
+            info.decode(0, |e| decode_sprite(e, &info_colors))?,
+        );
+        let mut info_keys = BTreeMap::new();
+        for range in [2..=11, 14..=21] {
+            info_keys.extend(range.clone().zip(keys(&info, range, &info_colors)?));
+        }
+        let help = install.archive("HELP.LBX")?;
+        let help_topics = help.decode(0, |entry| {
+            let topics = lbx::help_topics(entry)?;
+            if topics.len() <= 250 {
+                return Err(DecodeError("missing Info help topics"));
+            }
+            Ok(topics)
+        })?;
+        let mut chart_ink = info_colors;
+        for (i, color) in chart_ink.iter_mut().enumerate().take(9).skip(1) {
+            let shade = (68 + 22 * i) as u8;
+            *color = [shade, shade, shade, 255];
+        }
+        let headings = install.archive("BILLTEX2.LBX")?;
+        let applications = install.archive("APP_PICS.LBX")?;
         let roster = install.archive("FLEET.LBX")?;
         let roster_colors = fonts.decode(9, read_palette)?;
         panels.insert(
@@ -479,9 +513,13 @@ impl AssetAtlas {
                 .archive("OFFICER.LBX")?
                 .sprites(&colony_palette, 210..277)?,
             officer_portraits: install.archive("OFFICER.LBX")?.sprites(&base, 21..88)?,
-            officer_labels: install
-                .archive("ESTRINGS.LBX")?
-                .decode(0, lbx::indexed_labels)?,
+            officer_labels: install.archive("ESTRINGS.LBX")?.decode(0, |entry| {
+                let bank = lbx::indexed_labels(entry)?;
+                if bank.len() < 674 {
+                    return Err(DecodeError("missing reference category labels"));
+                }
+                Ok(bank)
+            })?,
             ambassadors,
             greetings: (126..=129)
                 .map(|i| statements.decode(i, lbx::audience_greeting))
@@ -514,7 +552,25 @@ impl AssetAtlas {
                         })
                 })
                 .collect::<Result<_, _>>()?,
-            help_topics: install.archive("HELP.LBX")?.decode(0, lbx::help_topics)?,
+            help_titles: help.decode(0, lbx::help_titles)?,
+            reference_index: (1..=15)
+                .map(|i| help.decode(i, |e| lbx::reference_index(e, help_topics.len())))
+                .collect::<Result<_, _>>()?,
+            review_headings: (0..26)
+                .map(|i| {
+                    headings.decode(i * 6, |e| {
+                        lbx::read_names(e)?
+                            .into_iter()
+                            .next()
+                            .ok_or(DecodeError("empty review heading"))
+                    })
+                })
+                .collect::<Result<_, _>>()?,
+            review_pictures: applications
+                .sprites(&info_colors, 0..applications.archive.entry_count())?,
+            help_topics,
+            info_chart: info.sprites(&chart_ink, 22..26)?,
+            info_keys,
             garrison_icons: install.archive("RACEICON.LBX")?.sprites(
                 &colony_palette,
                 (0..13).flat_map(|race| (7..=10).map(move |i| race * 13 + i)),
@@ -523,6 +579,7 @@ impl AssetAtlas {
                 .archive("COLONY2.LBX")?
                 .sprites(&colony_palette, 0..27)?,
             planet_keys: keys(&prospects, 1..=14, &planet_colors)?,
+            order_markers: prospects.sprites(&planet_colors, 76..84)?,
             prospect_bodies: prospects.sprites(&planet_colors, 26..76)?,
             roster_keys: keys(&roster, 2..=12, &roster_colors)?,
             roster_marks: roster.sprites(&roster_colors, 13..19)?,

@@ -286,43 +286,57 @@ fn ledger(ui: &mut Ui, g: &GameState, c: &ContentRegistry, scale: f32) {
 
 /// Shared installed confirmation. The caller owns the colony and the quoted command.
 pub fn quote(ctx: &Context, art: &Art, lines: &[String], allowed: bool) -> (Option<bool>, bool) {
-    let modal = Modal::new("colony quote".into())
-        .frame(Frame::NONE)
-        .show(ctx, |ui| {
-            let scale = (ctx.screen_rect().height() / 560.).clamp(1., 1.65);
-            let (rect, _) = ui.allocate_exact_size(vec2(313., 227.) * scale, Sense::hover());
-            let p = Panel::new(rect, vec2(313., 227.));
-            picture(ui, &art.panels[&PanelArt::Confirmation], rect);
-            let height = 118. / lines.len().max(1) as f32;
+    let long = lines.iter().any(|s| s.chars().count() > 48) || lines.len() > 5;
+    let size = if long {
+        vec2(510., 310.)
+    } else {
+        vec2(340., 246.)
+    };
+    let modal = crate::management::frame_dialog(ctx, art, "order confirmation", size, |ui, p| {
+        let area = p.area(38., 32., 237., 126.);
+        if long {
+            let mut body = ui.new_child(UiBuilder::new().max_rect(area));
+            body.set_clip_rect(area);
+            ScrollArea::vertical().show(&mut body, |ui| {
+                ui.vertical_centered(|ui| {
+                    for line in lines {
+                        ui.add(Label::new(RichText::new(line).color(AMBER)).wrap());
+                    }
+                });
+            });
+        } else {
+            let h = area.height() / lines.len().max(1) as f32;
             for (i, line) in lines.iter().enumerate() {
-                let area = p.area(36., 33. + i as f32 * height, 241., height);
-                art.fonts[2].paint(ui.painter(), area, line, 17. * scale, AMBER);
+                let rect =
+                    Rect::from_min_size(area.min + vec2(0., i as f32 * h), vec2(area.width(), h));
+                art.fonts[2].paint(ui.painter(), rect, line, p.rect.height() * 0.071, AMBER);
             }
-            let mut answer = None;
-            for (i, (x, label)) in [(74., "Yes"), (184., "No")].into_iter().enumerate() {
-                let rect = p.area(x, 185., 54., 24.);
-                let response = ui
-                    .scope_builder(UiBuilder::new().max_rect(rect), |ui| {
-                        if i == 0 && !allowed {
-                            ui.disable();
-                        }
-                        super::console::face(ui, rect, rect, &art.answer_keys[i], label)
-                    })
-                    .inner;
-                if response.clicked() && (i == 1 || allowed) {
-                    answer = Some(i == 0);
-                }
+        }
+        let mut answer = None;
+        for (i, (x, label)) in [(74., "Yes"), (184., "No")].into_iter().enumerate() {
+            let rect = p.area(x, 185., 54., 24.);
+            let response = ui
+                .scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+                    if i == 0 && !allowed {
+                        ui.disable();
+                    }
+                    super::console::face(ui, rect, rect, &art.answer_keys[i], label)
+                })
+                .inner;
+            if response.clicked() && (i == 1 || allowed) {
+                answer = Some(i == 0);
             }
-            if ui.input(|i| i.key_pressed(Key::N)) {
-                return Some(false);
-            }
-            if allowed
-                && ui.input(|i| i.key_pressed(Key::Y) || i.key_pressed(Key::Enter))
-                && answer.is_none()
-            {
-                return Some(true);
-            }
-            answer
-        });
+        }
+        if ui.input(|i| i.key_pressed(Key::N)) {
+            return Some(false);
+        }
+        if allowed
+            && ui.input(|i| i.key_pressed(Key::Y) || i.key_pressed(Key::Enter))
+            && answer.is_none()
+        {
+            return Some(true);
+        }
+        answer
+    });
     (modal.inner, modal.should_close())
 }

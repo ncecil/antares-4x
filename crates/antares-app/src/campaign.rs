@@ -42,6 +42,7 @@ pub struct Campaign {
     diplomacy: Option<super::diplomacy::Races>,
     info: super::info::Info,
     defense: Option<StarId>,
+    defense_from_info: bool,
     planet_prefs: (usize, [bool; 5]),
     fleet_filters: [bool; 2],
     feed: VecDeque<Report>,
@@ -52,6 +53,7 @@ impl Campaign {
             || self.ops.is_some()
             || self.prospects.is_some()
             || self.info.open
+            || self.defense.is_some()
     }
     pub fn notice_space(&self, screen: Rect) -> Option<(Rect, Option<Rect>)> {
         match self.screen {
@@ -105,6 +107,7 @@ impl Campaign {
             planet_prefs: (0, [false, false, false, false, true]),
             fleet_filters: [true, true],
             defense: None,
+            defense_from_info: false,
             feed,
         }
     }
@@ -888,13 +891,25 @@ impl Campaign {
             }
         }
         if self.info.open
-            && let Some(target) = self.info.show(ctx, &self.game, c, &self.feed)
+            && let Some(target) = self.info.show(ctx, &self.game, c, a, &self.feed)
         {
+            self.defense_from_info = matches!(target, Destination::Approach(..));
             self.visit(target);
         }
         if let Some(star) = self.defense {
-            let done = super::info::defense(ctx, &self.game, c, star, &mut command);
+            let done = super::info::defense(
+                ctx,
+                &self.game,
+                c,
+                a,
+                star,
+                self.defense_from_info,
+                &mut command,
+            );
             if done {
+                if std::mem::take(&mut self.defense_from_info) {
+                    self.info.open = true;
+                }
                 self.defense = None;
             }
         }
@@ -995,6 +1010,9 @@ impl Campaign {
                 Ok(events) => {
                     if world_order {
                         self.map.world_order = None;
+                    }
+                    if moved && self.defense.take().is_some() {
+                        self.defense_from_info = false;
                     }
                     if moved && self.ops.is_none() {
                         self.map.dock_origin = None;

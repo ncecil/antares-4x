@@ -558,28 +558,37 @@ impl Colonies {
                 text(517., 349. + 14. * i as f32, 105., 13., v, pale);
             }
         }
-        ui.scope_builder(
-            UiBuilder::new().max_rect(p.area(104., 420., 269., 22.)),
-            |ui| {
-                ui.horizontal(|ui| {
-                    if ui.small_button("Shortage").clicked() {
-                        self.focus_food();
-                    }
-                    let spare = g.empires()[&owner].freight.saturating_sub(f.reserved);
-                    if spare > 0 {
-                        self.scrap = self.scrap.clamp(1, spare);
-                        ui.add(DragValue::new(&mut self.scrap).range(1..=spare));
-                        if ui.small_button("Scrap freight").clicked() {
-                            self.dialog = Some(FreightDialog::Scrap(self.scrap));
-                        }
-                    }
-                    if ui.small_button("End Turn").clicked() {
-                        self.hand.clear();
-                        *command = Some(PlayerCommand::EndTurn);
-                    }
-                });
-            },
-        );
+        let spare = g.empires()[&owner].freight.saturating_sub(f.reserved);
+        let key = |ui: &mut Ui, x, w, name: &str, on| {
+            crate::management::metal_action(ui, a, p.area(x, 422., w, 19.), name, on).clicked()
+        };
+        if key(ui, 104., 62., "Shortage", true) {
+            self.focus_food();
+        }
+        self.scrap = self.scrap.clamp(1, spare.max(1));
+        let quantity = p.area(168., 422., 35., 19.);
+        ui.scope_builder(UiBuilder::new().max_rect(quantity), |ui| {
+            ui.visuals_mut().button_frame = false;
+            ui.visuals_mut().override_text_color = Some(AMBER);
+            ui.centered_and_justified(|ui| {
+                ui.add_enabled(
+                    spare > 0,
+                    DragValue::new(&mut self.scrap)
+                        .range(1..=spare.max(1))
+                        .speed(0.2)
+                        .custom_formatter(|n, _| format!("×{n:.0}"))
+                        .update_while_editing(false),
+                )
+                .on_hover_text("Freight units to scrap · drag or type an amount");
+            });
+        });
+        if key(ui, 206., 89., "Scrap freight", spare > 0) {
+            self.dialog = Some(FreightDialog::Scrap(self.scrap));
+        }
+        if key(ui, 298., 72., "End Turn", true) {
+            self.hand.clear();
+            *command = Some(PlayerCommand::EndTurn);
+        }
         if self.dialog.is_none()
             && let Some(&(src, id)) = self.hand.first()
             && let Some(pos) = pointer
@@ -603,85 +612,90 @@ impl Colonies {
         let Some(dialog) = &mut self.dialog else {
             return;
         };
-        let owner = g.player_empire();
-        let modal=Modal::new("freight order".into()).show(ctx,|ui|{
-            ui.set_max_width(480.);
-            let order=match dialog {
-                FreightDialog::Scrap(units)=>{
-                    ui.heading("Scrap freight");
-                    ui.label(format!("Remove {units} freight units from this empire."));
-                    Some(PlayerCommand::ScrapFreight{units:*units})
-                }
-                FreightDialog::Transfer{source,resident,destination,job}=>{
-                    let from=&g.colonies()[source];
-                    ui.heading("Transport resident");
-                    let Some(person)=from.residents.iter().find(|r|r.id==*resident) else {
-                        ui.label("This resident has left the source colony.");
-                        return ui.button("Close").clicked();
-                    };
-                    ui.label(format!("{} #{} · {:?} at {}",who(person),person.id.0,person.job,from.name));
-                    if let Some(job)=job{ui.label(format!("Destination job · {job:?}"));}
-                    if self.hand.is_empty(){
-                        ComboBox::from_label("Destination").selected_text(destination.map_or("Choose a colony",|id|g.colonies()[&id].name.as_str())).show_ui(ui,|ui|{
-                            for d in g.colonies().values().filter(|d| d.owner==owner && d.id!=*source && !d.outpost && !d.residents.is_empty()){
-                                ui.selectable_value(destination,Some(d.id),&d.name);
-                            }
-                        });
-                    }else if let Some(target)=destination{
-                        ui.strong(format!("Destination · {}",g.colonies()[target].name));
+        let opened = crate::management::frame_dialog(
+            ctx,
+            art,
+            "freight order",
+            vec2(600., 390.),
+            |ui, p| {
+                let (title, prompt) = match dialog {
+                    FreightDialog::Scrap(units) => {
+                        ("Scrap freight", format!("Remove {units} freight units?"))
                     }
-                    destination.and_then(|target|{
-                        match g.transfer_terms(c,owner,*source,*resident,target){
-                            Ok(terms)=>{
-                                ui.label(if terms.eta==0{"Same system · immediate employment".into()}else{format!("{} turns in transit · 5 freight reserved",terms.eta)});
-                                if terms.over_capacity{ui.colored_label(AMBER,"At capacity · the settler may be lost.");}
-                                if terms.time_anomaly{ui.colored_label(AMBER,"The time anomaly must clear before the settler can land.");}
-                                if terms.blockaded{ui.colored_label(AMBER,"A blockade could prevent arrival.");}
-                                Some(match *job {
-                                    Some(job)=>PlayerCommand::TransferToJob{source:*source,resident:*resident,destination:target,job,accept_loss:terms.at_risk},
-                                    None=>PlayerCommand::Transfer{source:*source,resident:*resident,destination:target,accept_loss:terms.at_risk},
-                                })
-                            }
-                            Err(e)=>{ui.colored_label(AMBER,e.to_string());None}
-                        }
+                    FreightDialog::Transfer {
+                        source,
+                        destination,
+                        ..
+                    } => (
+                        "Transport resident",
+                        format!(
+                            "Send from {} to {}?",
+                            g.colonies()[source].name,
+                            destination
+                                .map_or("another colony", |id| g.colonies()[&id].name.as_str())
+                        ),
+                    ),
+                };
+                art.fonts[2].paint(
+                    ui.painter(),
+                    p.area(37., 30., 239., 18.),
+                    title,
+                    p.rect.height() * 0.057,
+                    AMBER,
+                );
+                art.fonts[2].paint(
+                    ui.painter(),
+                    p.area(36., 50., 241., 17.),
+                    &prompt,
+                    p.rect.height() * 0.046,
+                    Color32::WHITE,
+                );
+                let area = p.area(37., 70., 239., 99.);
+                let mut panel = ui.new_child(UiBuilder::new().max_rect(area));
+                panel.set_clip_rect(area);
+                let order = ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(&mut panel, |ui| {
+                        ui.vertical_centered(|ui| {
+                            freight_quote(ui, g, c, dialog, self.hand.is_empty())
+                        })
+                        .inner
                     })
-                }
-            };
-            let allowed=order.as_ref().is_some_and(|cmd|{
-                let mut preview=g.clone();
-                let forecast=preview.apply_command(c,owner,cmd.clone()).and_then(|_|preview.forecast(c,owner));
-                match g.forecast(c,owner).and_then(|before|Ok((before,forecast?))){
-                    Ok((before,after))=>{
-                        ui.separator();
-                        ui.label(format!("Food deliveries {} to {} · Available freight {} to {}",before.shipped,after.shipped,before.free,after.free));
-                        ScrollArea::vertical().max_height(160.).show(ui,|ui|{
-                            for (id,y) in &after.colonies{
-                                let old=&before.colonies[id];
-                                if y.imports!=old.imports || y.food_net!=old.food_net || y.production!=old.production || y.research!=old.research {
-                                    ui.label(format!("{} · imports {} to {} · unmet food {} · {} PP · {} RP · growth {:+}k",g.colonies()[id].name,old.imports,y.imports,(-y.food_net).max(0),y.production,y.research,y.growth.values().sum::<i32>()));
-                                }
-                            }
-                        });
-                        true
+                    .inner;
+                let mut yes = false;
+                let mut no = false;
+                for (i, x) in [74., 184.].into_iter().enumerate() {
+                    let r = p.area(x, 185., 54., 24.);
+                    let mut button =
+                        ui.new_child(UiBuilder::new().id_salt(("freight answer", i)).max_rect(r));
+                    if i == 0 && order.is_none() {
+                        button.disable();
                     }
-                    Err(e)=>{ui.colored_label(AMBER,e.to_string());false}
+                    if crate::console::face(
+                        &mut button,
+                        r,
+                        r,
+                        &art.answer_keys[i],
+                        if i == 0 { "Yes" } else { "No" },
+                    )
+                    .clicked()
+                    {
+                        if i == 0 {
+                            yes = true;
+                        } else {
+                            no = true;
+                        }
+                    }
                 }
-            });
-            let(answer,no)=ui.horizontal(|ui|{
-                let buttons = ["Yes", "No"].map(|label| {
-                    ui.add_enabled_ui(label == "No" || allowed, |ui| {
-                        let (rect, _) = ui.allocate_exact_size(vec2(64., 28.), Sense::hover());
-                        super::console::face(ui, rect, rect, &art.answer_keys[usize::from(label == "No")], label).clicked()
-                    }).inner
-                });
-                (buttons[0],buttons[1])
-            }).inner;
-            if allowed && (answer || ui.input(|i|i.key_pressed(Key::Y))){
-                *command=order;
-                true
-            }else{no || ui.input(|i|i.key_pressed(Key::N))}
-        });
-        if modal.inner || modal.should_close() {
+                if order.is_some() && (yes || ui.input(|i| i.key_pressed(Key::Y))) {
+                    *command = order;
+                    true
+                } else {
+                    no || ui.input(|i| i.key_pressed(Key::N))
+                }
+            },
+        );
+        if opened.inner || opened.should_close() {
             let mut next = None;
             if command.is_some()
                 && let FreightDialog::Transfer {
@@ -703,6 +717,125 @@ impl Colonies {
                 }
             }
             self.dialog = next;
+        }
+    }
+}
+fn freight_quote(
+    ui: &mut Ui,
+    g: &GameState,
+    c: &ContentRegistry,
+    dialog: &mut FreightDialog,
+    choose_target: bool,
+) -> Option<PlayerCommand> {
+    let owner = g.player_empire();
+    let order = match dialog {
+        FreightDialog::Scrap(units) => PlayerCommand::ScrapFreight { units: *units },
+        FreightDialog::Transfer {
+            source,
+            resident,
+            destination,
+            job,
+        } => {
+            let from = &g.colonies()[source];
+            let Some(person) = from.residents.iter().find(|r| r.id == *resident) else {
+                ui.label("This resident has left the source colony.");
+                return None;
+            };
+            ui.label(format!(
+                "{} #{} · {:?} to {:?}",
+                who(person),
+                person.id.0,
+                person.job,
+                job.unwrap_or(person.job)
+            ));
+            if choose_target {
+                let current =
+                    destination.map_or("Choose a colony", |id| g.colonies()[&id].name.as_str());
+                ComboBox::from_label("Destination")
+                    .selected_text(current)
+                    .show_ui(ui, |ui| {
+                        for d in g.colonies().values().filter(|d| {
+                            d.owner == owner
+                                && d.id != *source
+                                && !d.outpost
+                                && !d.residents.is_empty()
+                        }) {
+                            ui.selectable_value(destination, Some(d.id), &d.name);
+                        }
+                    });
+            }
+            let target = (*destination)?;
+            let terms = match g.transfer_terms(c, owner, *source, *resident, target) {
+                Ok(terms) => terms,
+                Err(e) => {
+                    ui.colored_label(AMBER, e.to_string());
+                    return None;
+                }
+            };
+            let travel = if terms.eta == 0 {
+                "Same system · immediate employment".into()
+            } else {
+                format!("{} turns in transit · 5 freight reserved", terms.eta)
+            };
+            ui.colored_label(AMBER, travel);
+            for (risk, warning) in [
+                (
+                    terms.over_capacity,
+                    "At capacity · the settler may be lost.",
+                ),
+                (
+                    terms.time_anomaly,
+                    "The time anomaly must clear before landing.",
+                ),
+                (terms.blockaded, "A blockade could prevent arrival."),
+            ] {
+                if risk {
+                    ui.colored_label(AMBER, warning);
+                }
+            }
+            match *job {
+                Some(job) => PlayerCommand::TransferToJob {
+                    source: *source,
+                    resident: *resident,
+                    destination: target,
+                    job,
+                    accept_loss: terms.at_risk,
+                },
+                None => PlayerCommand::Transfer {
+                    source: *source,
+                    resident: *resident,
+                    destination: target,
+                    accept_loss: terms.at_risk,
+                },
+            }
+        }
+    };
+    let mut preview = g.clone();
+    let projected = preview
+        .apply_command(c, owner, order.clone())
+        .and_then(|_| Ok((g.forecast(c, owner)?, preview.forecast(c, owner)?)));
+    match projected {
+        Ok((before, after)) => {
+            ui.separator();
+            ui.label(format!(
+                "Food deliveries {} → {}   ·   Available freight {} → {}",
+                before.shipped, after.shipped, before.free, after.free
+            ));
+            for (id, y) in &after.colonies {
+                let old = &before.colonies[id];
+                if (y.imports, y.food_net, y.production, y.research)
+                    != (old.imports, old.food_net, old.production, old.research)
+                {
+                    let unmet = (-y.food_net).max(0);
+                    let growth = y.growth.values().sum::<i32>();
+                    ui.label(format!("{} · imports {} → {} · unmet food {unmet} · {} PP · {} RP · growth {growth:+}k",g.colonies()[id].name,old.imports,y.imports,y.production,y.research));
+                }
+            }
+            Some(order)
+        }
+        Err(e) => {
+            ui.colored_label(AMBER, e.to_string());
+            None
         }
     }
 }
