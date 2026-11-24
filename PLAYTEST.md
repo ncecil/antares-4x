@@ -13,7 +13,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M5 — AI Opponents & Empire Management** | Independently reviewed at `ba626ef` | Race a rival settler, intercept an invasion and inspect the campaign in Info. |
 | **M6 — Diplomacy, Espionage & Leaders** | Independently reviewed at `3d8c6cc` | Answer an emissary, finance a freighter through trade, steal a technology, choose whom to implicate and post officers to a colony or ship. |
 | **M7 — Events, Antarans, Council & Audio** | Independently reviewed at `2639b3d` | Survive a crisis, defeat the Guardian, defend against a raid, take a fleet through the portal, vote or fight the Council and finish in the local Hall of Fame. |
-| **M8 — 1.0 Polish, Modding SDK & Playthrough** | Candidate ready for Nick’s playthrough | Found a custom empire, activate ordered data packs, play Heliograph and take a fresh campaign to a scored ending. |
+| **M8 — 1.0 Polish, Modding SDK & Playthrough** | Playable alpha. Placeholder UI blocks 1.0 review. | Found a custom empire, activate ordered data packs, play Heliograph and take a fresh campaign to a scored ending. |
 
 ## Launch
 
@@ -32,9 +32,9 @@ cargo run -p antares-app -- --save saves/quicksave.json
 
 **Save**, **Load**, and the title screen’s **Load Save** use `saves/quicksave.json` relative to the launch directory. Save your campaign before choosing **New Game**.
 
-## Milestone 8 candidate playthrough
+## Milestone 8 engineering playthrough
 
-Nick owns the full Turn 1 playthrough and the 1.0 decision. Start a fresh game, take it to a victory, return to the menu and reopen **Hall of Fame**. Report the candidate commit, setup, decisive turn, score and any blocker. The two agent routes below provide reproducible comparisons.
+The two agent routes below reproduce campaign results on `a431a4d`. Nick flagged widespread placeholder UI as a release blocker. The custom race editor, final score and reopened Hall of Fame are visible examples. Review the installed screens against the original gallery and finish their presentation before asking Nick for the full Turn 1 to victory acceptance playthrough. Nick owns the 1.0 decision.
 
 ### Build and isolate the session
 

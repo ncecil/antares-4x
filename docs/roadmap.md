@@ -4,6 +4,8 @@
 
 Antares targets **1.0 spiritual and functional parity** with Master of Orion II (single-player, widescreen, original Steam/GOG LBX art/audio, moddable TOML data packs, no 1996 DOS limits).
 
+**Current status after M8 engineering.** The playable alpha supports campaigns from New Game to the Hall of Fame. Placeholder UI across the client blocks 1.0 review. The release decision requires a cohesive widescreen MOO2 presentation across the campaign as well as a successful human playthrough.
+
 The [whole-game design](game-design.md) describes the original campaign and its evidence. Detailed subsystem specs are written **just-in-time** before each milestone begins, keeping design grounded in the actual codebase.
 
 ---
