@@ -306,6 +306,7 @@ impl GameState {
             reports.push(TurnEvent::Battle(Box::new(report)));
             if let Some(o) = orbit {
                 reports.push(TurnEvent::Occupation {
+                    alert: o.loss_alert(self),
                     colony: o.colony,
                     star: first.star,
                     owner: first.attacker,
@@ -458,6 +459,7 @@ impl GameState {
                 };
                 if self.orbit_order(c, &mut o, order)? {
                     let event = TurnEvent::Occupation {
+                        alert: o.loss_alert(self),
                         colony: o.colony,
                         star: o.target.star,
                         owner: o.target.attacker,

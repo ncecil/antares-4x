@@ -1,5 +1,6 @@
 use super::colonies::{self, Colonies};
 use super::console::{self, Control, GameMenu};
+use super::reports::{self, Summary};
 use super::{art::*, colony, construction::Construction, inspector, map::StarMap, research};
 use antares_sim::*;
 use eframe::egui::*;
@@ -40,7 +41,13 @@ pub struct Campaign {
     selector: research::Selector,
     breakthrough: bool,
     resident: Vec<ResidentId>,
-    summary: Option<usize>,
+    summary: Option<Summary>,
+    return_summary: Option<Summary>,
+    discoveries: VecDeque<String>,
+    science: Option<reports::Discovery>,
+    surveys: VecDeque<StarId>,
+    emissaries: VecDeque<EmpireId>,
+    empty_yards: VecDeque<ColonyId>,
     quiet_since: Option<std::time::Instant>,
     officers: Option<super::officers::Personnel>,
     officer_offer: Option<super::officers::Offer>,
@@ -48,6 +55,7 @@ pub struct Campaign {
     info: super::info::Info,
     defense: Option<StarId>,
     defense_from_info: bool,
+    colony_from_info: bool,
     planet_prefs: (usize, [bool; 5]),
     fleet_filters: [bool; 2],
     feed: VecDeque<Report>,
@@ -79,6 +87,8 @@ impl Campaign {
         self.managing()
             || self.research
             || self.breakthrough
+            || !self.discoveries.is_empty()
+            || !self.surveys.is_empty()
             || self.summary.is_some()
             || self.game.encounter().is_some()
             || self.game.pending_news().is_some()
@@ -96,7 +106,11 @@ impl Campaign {
         }
     }
 
-    pub fn new(game: GameState, c: &ContentRegistry) -> Self {
+    pub fn new(
+        game: GameState,
+        c: &ContentRegistry,
+        prefs: &super::preferences::Preferences,
+    ) -> Self {
         let home = game
             .colonies()
             .values()
@@ -112,7 +126,7 @@ impl Campaign {
                     .filter_map(|ev| Report::from_event(&game, c, game.player_empire(), ev)),
             );
         }
-        Self {
+        let mut campaign = Self {
             ending: Default::default(),
             incursion_start: None,
             battlefield: Default::default(),
@@ -136,13 +150,131 @@ impl Campaign {
             breakthrough,
             resident: Vec::new(),
             summary: None,
+            return_summary: None,
+            discoveries: VecDeque::new(),
+            science: None,
+            surveys: VecDeque::new(),
+            emissaries: VecDeque::new(),
+            empty_yards: VecDeque::new(),
             quiet_since: None,
             info: Default::default(),
             planet_prefs: (0, [false, false, false, false, true]),
             fleet_filters: [true, true],
             defense: None,
             defense_from_info: false,
+            colony_from_info: false,
             feed,
+        };
+        // A saved pending bulletin precedes the other reports of this turn.
+        let pending = campaign.game.pending_news();
+        let interrupted = pending.is_some()
+            && campaign.game.event_log().iter().any(|e| match e {
+                TurnEvent::News { observer, report } => {
+                    *observer == campaign.game.player_empire() && Some(report) == pending
+                }
+                _ => false,
+            });
+        if interrupted && campaign.game.encounter().is_none() {
+            let events = campaign.game.event_log().to_vec();
+            campaign.prepare_reports(c, prefs, &events, true);
+        }
+        campaign
+    }
+    fn prepare_reports(
+        &mut self,
+        c: &ContentRegistry,
+        prefs: &super::preferences::Preferences,
+        events: &[TurnEvent],
+        advanced: bool,
+    ) {
+        let player = self.game.player_empire();
+        let mut summary = Summary::default();
+
+        for e in events {
+            if let Some(report) = Report::from_event(&self.game, c, self.game.player_empire(), e) {
+                match e {
+                    TurnEvent::TechResearched { tech_id, .. } if advanced => {
+                        self.discoveries.push_back(tech_id.clone())
+                    }
+                    TurnEvent::StarExplored { star_id, .. }
+                        if self.game.empires()[&player].race(c).trait_levels[27] == 0 =>
+                    {
+                        self.surveys.push_back(*star_id)
+                    }
+                    _ => {}
+                }
+                if let Some(row) = reports::Row::new(e, &report, player) {
+                    summary.rows.push(row);
+                }
+                let yard = match e {
+                    TurnEvent::BuildingCompleted { colony_id, .. } => Some(*colony_id),
+                    TurnEvent::ShipBuilt { colony_id, .. } => *colony_id,
+                    TurnEvent::ShipRefitted { colony, .. } => Some(*colony),
+                    TurnEvent::ColonyReport {
+                        colony,
+                        report:
+                            ColonyReport::Freight(_)
+                            | ColonyReport::HousingEnded
+                            | ColonyReport::Construction(_),
+                        ..
+                    } => Some(*colony),
+                    _ => None,
+                };
+                if let Some(id) = yard
+                    && self
+                        .game
+                        .colonies()
+                        .get(&id)
+                        .is_some_and(|col| col.owner == player && col.build_queue.is_empty())
+                    && !self.empty_yards.contains(&id)
+                {
+                    self.empty_yards.push_back(id);
+                }
+            }
+        }
+        let empire = &self.game.empires()[&self.game.player_empire()];
+        let discovery = events.iter().any(|event| match event {
+            TurnEvent::TechResearched { empire, .. } | TurnEvent::HyperAdvanced { empire, .. } => {
+                *empire == player
+            }
+            _ => false,
+        });
+        if discovery
+            && empire.active_research.is_none()
+            && c.techs().values().any(|t| empire.can_research(c, t))
+        {
+            self.breakthrough = true;
+        }
+
+        if advanced {
+            self.emissaries.extend(
+                self.game
+                    .incoming_offers(player)
+                    .map(|o| o.from)
+                    .chain(self.game.incoming_deals(player).map(|o| o.from))
+                    .filter(|other| {
+                        self.game
+                            .relationship(player, *other)
+                            .is_none_or(|rel| !rel.ignored)
+                    })
+                    .chain(
+                        self.game
+                            .pending_frames(player)
+                            .map(|incident| incident.victim),
+                    )
+                    .collect::<std::collections::BTreeSet<_>>(),
+            );
+        }
+        if (advanced
+            || events
+                .iter()
+                .any(|e| matches!(e, TurnEvent::ColonyFounded { .. })))
+            && (summary.qualifies(prefs) || self.summary.is_some())
+        {
+            self.summary
+                .get_or_insert_with(Summary::default)
+                .rows
+                .extend(summary.rows);
         }
     }
     pub fn track(&self, gnn: bool) -> Option<super::audio::Track> {
@@ -156,7 +288,7 @@ impl Campaign {
             Some(super::audio::Track::Council)
         } else if self.ending.playing(&self.game) {
             Some(super::audio::Track::Movie)
-        } else if self.research {
+        } else if self.research || !self.discoveries.is_empty() {
             Some(super::audio::Track::Science)
         } else if matches!(&self.screen, Screen::Build(d) if d.designer.is_some()) {
             Some(super::audio::Track::Design)
@@ -165,7 +297,6 @@ impl Campaign {
         }
     }
     fn visit(&mut self, target: Destination) {
-        self.summary = None;
         if matches!(target, Destination::Research) {
             self.research = true;
             return;
@@ -366,11 +497,19 @@ impl Campaign {
             return menu;
         }
         if let Some(Encounter::Tactical(b)) = self.game.encounter() {
+            let before = self.game.turn();
             let (cmd, menu) = self.battlefield.show(ctx, &self.game, c, a, b);
             if let Some(cmd) = cmd {
                 match self.game.apply_command(c, self.game.player_empire(), cmd) {
                     Err(e) => return Some(MenuAction::Notice(e.to_string())),
                     Ok(events) => {
+                        if self.game.turn() != before {
+                            self.prepare_reports(c, prefs, &events, true);
+                            self.feed = self.game.empires()[&self.game.player_empire()]
+                                .intel
+                                .reports
+                                .clone();
+                        }
                         for event in events {
                             if let TurnEvent::CombatFeedback(cues) = event {
                                 audio.combat(cues, c);
@@ -455,6 +594,31 @@ impl Campaign {
                 None => None,
             };
         }
+        if matches!(self.screen, Screen::Galaxy) && std::mem::take(&mut self.colony_from_info) {
+            self.info.open = true;
+        }
+        if matches!(self.screen, Screen::Galaxy) && self.return_summary.is_some() {
+            self.summary = self.return_summary.take();
+        }
+        if self.game.encounter().is_none() {
+            if let Some(id) = self.discoveries.front()
+                && let Some(tech) = c.techs().get(id)
+            {
+                let scene = self
+                    .science
+                    .get_or_insert_with(|| reports::Discovery::new(ctx, a, tech));
+                if scene.show(ctx, a, &self.game, c, tech, prefs.animations) {
+                    self.discoveries.pop_front();
+                    self.science = None;
+                }
+                return None;
+            }
+            if self.breakthrough {
+                self.research = true;
+                self.selector.mandatory = true;
+                self.breakthrough = false;
+            }
+        }
         if self.officer_offer.is_none()
             && matches!(self.screen, Screen::Galaxy)
             && !self.managing()
@@ -487,7 +651,36 @@ impl Campaign {
                     })
             })
             .map(|(ship, planet)| (*ship, *planet));
+        let reports_ready = self.officer_offer.is_none()
+            && !self.research
+            && self.game.encounter().is_none()
+            && arrived.is_none()
+            && matches!(self.screen, Screen::Galaxy);
+        if reports_ready
+            && self.surveys.is_empty()
+            && let Some(other) = self.emissaries.pop_front()
+        {
+            let incident = self
+                .game
+                .pending_frames(self.game.player_empire())
+                .any(|v| v.victim == other);
+            self.diplomacy = Some(super::diplomacy::Races::incoming(other, incident));
+            return None;
+        }
+        if reports_ready
+            && self.surveys.is_empty()
+            && self.summary.is_none()
+            && let Some(id) = self.empty_yards.pop_front()
+            && let Some(col) = self.game.colonies().get(&id)
+            && col.owner == self.game.player_empire()
+            && col.build_queue.is_empty()
+        {
+            self.queue_from_list = false;
+            self.screen = Screen::Build(Box::new(Construction::new(col)));
+        }
         if self.officer_offer.is_none()
+            && self.summary.is_none()
+            && self.surveys.is_empty()
             && self.game.encounter().is_none()
             && !self.game_menu.open
             && self.help.is_none()
@@ -501,9 +694,7 @@ impl Campaign {
             && self.detail.is_none()
             && self.colonies.dialog.is_none()
             && !self.research
-            && (arrived.is_none()
-                || self.summary.is_some()
-                || !matches!(self.screen, Screen::Galaxy))
+            && (arrived.is_none() || !matches!(self.screen, Screen::Galaxy))
             && !ctx.memory(|m| m.any_popup_open())
         {
             if key(Key::Escape) {
@@ -518,27 +709,25 @@ impl Campaign {
                 {
                     return None;
                 }
-                if self.summary.take().is_none() {
-                    self.screen = match &self.screen {
-                        Screen::Build(_) if self.queue_from_list => Screen::Colonies,
-                        Screen::Build(d) => Screen::Colony(d.colony),
-                        Screen::Colony(_) if self.from_list => Screen::Colonies,
-                        Screen::Colonies => Screen::Galaxy,
-                        Screen::Colony(_) => Screen::Galaxy,
-                        Screen::Galaxy => {
-                            if !self.map.selected_ships.is_empty() {
-                                self.map.selected_ships.clear();
-                            } else if self.map.fleet.is_some() {
-                                self.map.close_fleet();
-                            } else if self.map.world_order.take().is_none()
-                                && self.map.star.take().is_none()
-                            {
-                                self.game_menu.open = true;
-                            }
-                            Screen::Galaxy
+                self.screen = match &self.screen {
+                    Screen::Build(_) if self.queue_from_list => Screen::Colonies,
+                    Screen::Build(d) => Screen::Colony(d.colony),
+                    Screen::Colony(_) if self.from_list => Screen::Colonies,
+                    Screen::Colonies => Screen::Galaxy,
+                    Screen::Colony(_) => Screen::Galaxy,
+                    Screen::Galaxy => {
+                        if !self.map.selected_ships.is_empty() {
+                            self.map.selected_ships.clear();
+                        } else if self.map.fleet.is_some() {
+                            self.map.close_fleet();
+                        } else if self.map.world_order.take().is_none()
+                            && self.map.star.take().is_none()
+                        {
+                            self.game_menu.open = true;
                         }
-                    };
-                }
+                        Screen::Galaxy
+                    }
+                };
             } else if let Screen::Colony(current) = self.screen
                 && let Some(forward) = ctx.input(|i| {
                     i.events.iter().find_map(|ev| match ev {
@@ -572,6 +761,19 @@ impl Campaign {
                 self.research = true;
             } else if self.summary.is_none()
                 && matches!(self.screen, Screen::Galaxy)
+                && ctx.input(|i| {
+                    i.events.iter().any(|event| {
+                        matches!(
+                            event,
+                            Event::Key {
+                                key: Key::Space | Key::Enter,
+                                pressed: true,
+                                repeat: false,
+                                ..
+                            }
+                        )
+                    })
+                })
                 && (key(Key::Space) || (!ctx.memory(|m| m.focused().is_some()) && key(Key::Enter)))
             {
                 command = Some(PlayerCommand::EndTurn);
@@ -613,6 +815,7 @@ impl Campaign {
                 let active = self.officer_offer.is_none()
                     && self.game.encounter().is_none()
                     && self.summary.is_none()
+                    && self.surveys.is_empty()
                     && !self.research
                     && !self.info.open
                     && self.defense.is_none()
@@ -955,69 +1158,29 @@ impl Campaign {
         if let Some(target) = visit {
             self.visit(target);
         }
-        if let Some(first) = self.summary
-            && self.officer_offer.is_none()
-        {
-            let mut close = false;
-            let mut jump = None;
-            let modal = Modal::new("turn summary".into())
-                .frame(Frame::NONE)
-                .backdrop_color(Color32::from_black_alpha(35))
-                .show(ctx, |ui| {
-                    let scale = (ctx.screen_rect().height() / 520.).clamp(1., 1.7);
-                    let (r, _) = ui.allocate_exact_size(vec2(380., 350.) * scale, Sense::hover());
-                    picture(ui, &a.panels[&PanelArt::TurnSummary], r);
-                    let p = Panel::new(r, vec2(380., 350.));
-                    ui.scope_builder(
-                        UiBuilder::new().max_rect(p.area(18., 44., 330., 263.)),
-                        |ui| {
-                            ScrollArea::vertical().show(ui, |ui| {
-                                if self.feed.is_empty() {
-                                    ui.weak("No reports yet.");
-                                }
-                                for report in self.feed.iter().skip(first) {
-                                    let live = self.game.actionable(
-                                        c,
-                                        self.game.player_empire(),
-                                        report.target,
-                                    );
-                                    if ui
-                                        .add_enabled(
-                                            live,
-                                            Button::new(
-                                                RichText::new(&report.message)
-                                                    .color(Color32::LIGHT_GREEN)
-                                                    .size(15. * scale),
-                                            )
-                                            .frame(false)
-                                            .wrap(),
-                                        )
-                                        .clicked()
-                                    {
-                                        jump = Some(report.target);
-                                    }
-                                }
-                            });
-                        },
-                    );
-                    close = plate(
-                        ui,
-                        p.area(142., 321., 95., 26.),
-                        "close summary",
-                        "Close turn summary",
-                    )
-                    .clicked();
-                });
-            if close || modal.should_close() {
-                self.summary = None;
+        if reports_ready && let Some(&star) = self.surveys.front() {
+            if reports::survey(ctx, a, &self.game, star) {
+                self.surveys.pop_front();
             }
-            if let Some(target) = jump {
-                self.visit(target);
+            return None;
+        }
+        if reports_ready && let Some(summary) = &mut self.summary {
+            match summary.show(ctx, a, &self.game) {
+                Some(reports::Action::Close) => self.summary = None,
+                Some(reports::Action::Visit(id)) => {
+                    self.return_summary = self.summary.take();
+                    self.from_list = false;
+                    self.resident.clear();
+                    self.screen = Screen::Colony(id);
+                }
+                None => {}
             }
+            return None;
         }
         if self.info.open
             && let Some(target) = self.info.show(ctx, &self.game, c, a, &self.feed)
         {
+            self.colony_from_info = matches!(target, Destination::Colony(_));
             self.defense_from_info = matches!(target, Destination::Approach(..));
             self.visit(target);
         }
@@ -1037,15 +1200,6 @@ impl Campaign {
                 }
                 self.defense = None;
             }
-        }
-        if self.breakthrough
-            && self.summary.is_none()
-            && self.game.encounter().is_none()
-            && self.game.pending_news().is_none()
-        {
-            self.research = true;
-            self.selector.mandatory = true;
-            self.breakthrough = false;
         }
         if self.research {
             self.research = self.selector.show(ctx, &self.game, c, a, &mut command);
@@ -1073,7 +1227,6 @@ impl Campaign {
             }
         }
         if self.officer_offer.is_none()
-            && self.summary.is_none()
             && matches!(self.screen, Screen::Galaxy)
             && !self.info.open
             && self.defense.is_none()
@@ -1208,29 +1361,19 @@ impl Campaign {
                             Screen::Colony(id)
                         };
                     }
-                    let mut count = 0;
+                    let advanced = self.game.turn() != before;
+                    self.prepare_reports(c, prefs, &events, advanced);
                     for e in &events {
                         if let TurnEvent::FleetDetached { fleet } = e
                             && !moved
                         {
                             self.map.open_fleet(*fleet, None);
                         }
-                        if let Some(report) =
-                            Report::from_event(&self.game, c, self.game.player_empire(), e)
-                        {
-                            self.feed.push_back(report);
-                            count += 1;
-                        }
                     }
-                    let empire = &self.game.empires()[&self.game.player_empire()];
-                    if empire.active_research.is_none()
-                        && events.iter().any(|ev| matches!(ev, TurnEvent::TechResearched {empire: id, ..} if *id == empire.id))
-                        && c.techs().values().any(|t| empire.can_research(c, t)) {
-                        self.breakthrough = true;
-                    }
-                    while self.feed.len() > 100 {
-                        self.feed.pop_front();
-                    }
+                    self.feed.extend(events.iter().filter_map(|e| {
+                        Report::from_event(&self.game, c, self.game.player_empire(), e)
+                    }));
+                    self.feed.drain(..self.feed.len().saturating_sub(100));
                     self.map.fleet = self.map.fleet.filter(|id| {
                         self.game.fleets().get(id).is_some_and(|f| {
                             !self
@@ -1239,17 +1382,13 @@ impl Campaign {
                                 .is_empty()
                         })
                     });
-                    if count > 0
-                        && prefs.qualifies(&events, self.game.player_empire())
-                        && (self.game.turn() != before
-                            || events
-                                .iter()
-                                .any(|e| matches!(e, TurnEvent::ColonyFounded { .. })))
-                    {
-                        self.summary = Some(self.feed.len().saturating_sub(count));
-                    } else if end_turn
+                    if self.summary.is_none()
+                        && end_turn
                         && self.game.turn() != before
                         && !prefs.wait
+                        && self.surveys.is_empty()
+                        && self.emissaries.is_empty()
+                        && self.empty_yards.is_empty()
                         && !self.foreign_fleet_at_colony(c)
                         && !events.iter().any(|event| {
                             matches!(

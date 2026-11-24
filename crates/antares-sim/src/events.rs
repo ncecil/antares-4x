@@ -332,6 +332,7 @@ impl GameState {
                 self.galaxy_events.active.remove(&id);
                 self.galaxy_events.completed.insert(id);
             } else {
+                self.crisis_update(c, &crisis, events)?;
                 self.galaxy_events.active.insert(id, crisis);
             }
         }
@@ -362,6 +363,59 @@ impl GameState {
             }
         }
         self.expansion_news(events);
+        Ok(())
+    }
+    fn crisis_update(
+        &self,
+        c: &ContentRegistry,
+        crisis: &Crisis,
+        events: &mut Vec<TurnEvent>,
+    ) -> Result<(), CommandError> {
+        let name = c
+            .events
+            .iter()
+            .find(|r| r.id == crisis.id)
+            .map_or(crisis.id.as_str(), |r| &r.name);
+        for &observer in self.empires.keys() {
+            let (target, detail) = match crisis.id.as_str() {
+                "hyperspace_flux" => (
+                    Destination::Government(observer),
+                    "New departures remain suspended".into(),
+                ),
+                "time_anomaly"
+                    if let Some(star) = crisis.star
+                        && self.empires[&observer].explored_stars.contains(&star) =>
+                {
+                    (
+                        Destination::System(star),
+                        format!("{} remains suspended", self.stars[&star].name),
+                    )
+                }
+                "plague" | "population_boom" | "comet"
+                    if let Some(colony) = crisis.colony
+                        && self
+                            .colonies
+                            .get(&colony)
+                            .is_some_and(|v| v.owner == observer) =>
+                {
+                    (
+                        Destination::Colony(colony),
+                        format!(
+                            "{} · {}",
+                            self.colonies[&colony].name,
+                            self.crisis_forecast(c, crisis)?
+                        ),
+                    )
+                }
+                _ => continue,
+            };
+            events.push(TurnEvent::CrisisUpdate {
+                observer,
+                event_id: crisis.id.clone(),
+                target,
+                message: format!("{name} · {detail}"),
+            });
+        }
         Ok(())
     }
     fn expansion_news(&mut self, events: &mut Vec<TurnEvent>) {
@@ -610,7 +664,7 @@ impl GameState {
             })
             .flat_map(|f| f.ships.iter().copied())
             .collect();
-        if let Some(ship) = self.galaxy_events.pick(&ships) {
+        let victim = if let Some(ship) = self.galaxy_events.pick(&ships) {
             let fleet = self.fleet_of(ship).unwrap();
             let owner = fleet.owner;
             let companion = fleet.ships.iter().any(|id| *id != ship);
@@ -657,12 +711,23 @@ impl GameState {
                 }
             }
             let s = self.take_ship(ship);
-            self.dated_news(
-                e.owner,
-                None,
-                format!("Hyperspace beast destroyed {} in transit", s.name),
-                events,
-            );
+            Some((owner, ship, s.name))
+        } else {
+            None
+        };
+        for &observer in self.empires.keys() {
+            let message = match &victim {
+                Some((owner, _, name)) if *owner == observer => {
+                    format!("Hyperspace beast destroyed {name} in transit")
+                }
+                Some(_) => "A hyperspace beast destroyed a foreign ship".into(),
+                None => "A hyperspace beast is searching for ships".into(),
+            };
+            events.push(TurnEvent::BeastActivity {
+                observer,
+                victim: victim.as_ref().map(|(a, s, _)| (*a, *s)),
+                message,
+            });
         }
     }
     fn event_colony(

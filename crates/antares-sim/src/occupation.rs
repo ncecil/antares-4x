@@ -57,6 +57,16 @@ pub struct OrbitalDecision {
     pub landing: Option<LandingReport>,
 }
 impl OrbitalDecision {
+    pub(crate) fn loss_alert(&self, game: &GameState) -> Option<OccupationAlert> {
+        let old = self.target.defender;
+        let planet = self.target.planet?;
+        let owner = game.planets[&planet]
+            .colony_id
+            .and_then(|id| game.colonies.get(&id).map(|c| c.owner))
+            .or_else(|| game.outposts.get(&planet).copied());
+        (owner != Some(old)).then_some(OccupationAlert::ColonyLost(old))
+    }
+
     pub(crate) fn valid(&self, g: &GameState) -> bool {
         (!self.bombing || self.hits > 0 || self.biological > 0)
             && self.target.planet.is_some()

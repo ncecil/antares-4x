@@ -179,6 +179,7 @@ impl GameState {
     }
     fn diplomatic_notice(&self, observer: EmpireId, other: EmpireId, message: String) -> TurnEvent {
         TurnEvent::Diplomatic {
+            initiator: None,
             observer,
             other,
             message,
@@ -257,11 +258,12 @@ impl GameState {
         events: &mut Vec<TurnEvent>,
     ) {
         for (observer, other) in [(a, b), (b, a)] {
-            events.push(self.diplomatic_notice(
+            events.push(TurnEvent::Diplomatic {
                 observer,
                 other,
-                format!("{} · {detail}", self.empires[&other].name),
-            ))
+                initiator: Some(a),
+                message: format!("{} · {detail}", self.empires[&other].name),
+            });
         }
     }
     pub(crate) fn negotiate(
@@ -670,11 +672,12 @@ impl GameState {
                         "an unidentified empire"
                     }
                 };
-                events.push(self.diplomatic_notice(
-                    e.id,
-                    if known.contains(&a) { a } else { b },
-                    format!("{} and {} · {}", name(a), name(b), actual.label()),
-                ));
+                events.push(TurnEvent::Diplomatic {
+                    observer: e.id,
+                    other: if known.contains(&a) { a } else { b },
+                    initiator: Some(a),
+                    message: format!("{} and {} · {}", name(a), name(b), actual.label()),
+                });
             }
         }
     }

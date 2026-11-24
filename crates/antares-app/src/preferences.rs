@@ -4,7 +4,6 @@ use crate::{
     management::{PointerEnter, field, metal_action},
     *,
 };
-use antares_sim::{ColonyReport, EmpireId, ShipFate, TurnEvent};
 use serde::{Deserialize, Serialize};
 use std::{fs, io};
 
@@ -61,30 +60,6 @@ impl Preferences {
     }
     pub fn autosave_due(&self, turn: u32) -> bool {
         self.autosave && turn.saturating_sub(1).is_multiple_of(4)
-    }
-    pub fn qualifies(&self, events: &[TurnEvent], player: EmpireId) -> bool {
-        self.summary
-            && (!self.serious
-                || events.iter().any(|e| match e {
-                    TurnEvent::ColonyReport { owner, report, .. } => {
-                        *owner == player
-                            && matches!(
-                                report,
-                                ColonyReport::Shortage { food: 1.., .. }
-                                    | ColonyReport::Loss(_)
-                                    | ColonyReport::TransitLoss(_)
-                                    | ColonyReport::Disposal { .. }
-                            )
-                    }
-                    TurnEvent::Occupation {
-                        previous, owner, ..
-                    } => *previous == player && *owner != player,
-                    TurnEvent::Battle(report) => report.ships.iter().any(|s| {
-                        s.owner == player && s.fate == ShipFate::Destroyed
-                            || s.captured_from == Some(player)
-                    }),
-                    _ => false,
-                }))
     }
     pub fn screen(
         &mut self,
@@ -222,27 +197,6 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use antares_sim::ColonyId;
-
-    #[test]
-    fn serious_reports_gate_the_popup_by_owner_and_food_shortage() {
-        let player = EmpireId(0);
-        let event = |owner, food| TurnEvent::ColonyReport {
-            turn: 9,
-            owner,
-            colony: ColonyId(0),
-            report: ColonyReport::Shortage { food, industry: 2 },
-        };
-        let events = [event(player, 0), event(EmpireId(1), 1)];
-        let mut prefs = Preferences::default();
-        assert!(prefs.qualifies(&events, player));
-        prefs.serious = true;
-        assert!(!prefs.qualifies(&events, player));
-        assert!(prefs.qualifies(&[event(player, 1)], player));
-        prefs.summary = false;
-        assert!(!prefs.qualifies(&[event(player, 1)], player));
-    }
-
     #[test]
     fn autosave_uses_the_stardate_before_advancing() {
         let mut prefs = Preferences::default();

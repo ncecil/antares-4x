@@ -296,6 +296,7 @@ impl GameState {
     }
     fn spy_notice(&self, a: EmpireId, b: EmpireId, message: String) -> TurnEvent {
         TurnEvent::Diplomatic {
+            initiator: None,
             observer: a,
             other: b,
             message,
@@ -618,6 +619,7 @@ impl GameState {
                     ),
                 ] {
                     events.push(TurnEvent::Diplomatic {
+                        initiator: None,
                         observer,
                         other: rival,
                         message: message.into(),

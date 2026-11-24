@@ -218,6 +218,7 @@ pub struct AssetAtlas {
     pub banner_faces: Vec<RgbaImage>,
     pub trait_labels: Vec<String>,
     pub credits: Vec<(String, String)>,
+    pub report_keys: Vec<[RgbaImage; 2]>,
     pub session_keys: Vec<[RgbaImage; 2]>,
     pub title_faces: Vec<RgbaImage>,
     pub setup_icons: Vec<RgbaImage>,
@@ -249,6 +250,8 @@ pub struct AssetAtlas {
     pub station_panels: BTreeMap<usize, RgbaImage>,
     pub refit_keys: Vec<[RgbaImage; 2]>,
     pub research_keys: BTreeMap<usize, [RgbaImage; 2]>,
+    pub science_machine: RgbaImage,
+    pub science_cover: Vec<RgbaImage>,
     pub scientists: Vec<RgbaImage>,
     pub technology_names: Vec<String>,
     pub home_names: Vec<String>,
@@ -690,6 +693,7 @@ impl AssetAtlas {
                 Ok(labels)
             })?,
             credits: install.archive("CREDITS.LBX")?.decode(0, lbx::credits)?,
+            report_keys: keys(&install.archive("TURNSUM.LBX")?, 1..=3, &palette)?,
             session_keys,
             title_faces,
             setup_icons,
@@ -738,6 +742,10 @@ impl AssetAtlas {
             station_panels,
             refit_keys,
             research_keys,
+            science_machine: picture("SCIENCE.LBX", 2, &science_colors)?,
+            science_cover: install
+                .archive("SCIENCE.LBX")?
+                .decode(1, |e| lbx::animation_frames(e, &science_colors))?,
             scientists,
             technology_names: install
                 .archive("TECHNAME.LBX")?
@@ -845,6 +853,21 @@ impl AssetAtlas {
             nebulae: starbg.sprites(&palette, 6..54)?,
             data_dir: install.dir,
         })
+    }
+    /// Load only the application currently on the discovery projector. Mods may have no film.
+    pub fn discovery_film(dir: &Path, application: u16) -> Result<Vec<RgbaImage>, AssetError> {
+        let install = Installation::open(dir)?;
+        let name = format!("TANM_{application:03}.LBX");
+        if !install.files.contains_key(&name) {
+            return Ok(Vec::new());
+        }
+        let base = install.archive("FONTS.LBX")?.decode(1, read_palette)?;
+        let science = install
+            .archive("SCIENCE.LBX")?
+            .decode(0, |e| lbx::sprite_palette(e, &base))?;
+        install
+            .archive(&name)?
+            .decode(0, |e| lbx::animation_frames(e, &science))
     }
     pub fn data_dir(&self) -> &Path {
         &self.data_dir

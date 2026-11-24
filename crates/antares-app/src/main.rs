@@ -30,6 +30,7 @@ mod packs;
 mod preferences;
 mod prospects;
 mod refit;
+mod reports;
 mod research;
 mod roster;
 mod slots;
@@ -233,7 +234,7 @@ impl Client {
                     return;
                 }
                 self.load_error = None;
-                self.campaign = Some(Campaign::new(game, &self.content));
+                self.campaign = Some(Campaign::new(game, &self.content, &self.preferences));
                 self.in_setup = false;
                 self.suspended = None;
                 self.slot_notice("Loaded", path);
@@ -458,7 +459,7 @@ impl eframe::App for Client {
                         let checkpoint =
                             game.save_to_file(audio::profile_dir().join("continue.json"));
                         self.load_error = None;
-                        self.campaign = Some(Campaign::new(game, &self.content));
+                        self.campaign = Some(Campaign::new(game, &self.content, &self.preferences));
                         self.in_setup = false;
                         self.suspended = None;
                         self.notice = None;

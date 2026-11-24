@@ -46,6 +46,8 @@ pub struct Art {
     pub station_panels: BTreeMap<usize, TextureHandle>,
     pub refit_keys: Vec<[TextureHandle; 2]>,
     pub research_keys: BTreeMap<usize, [TextureHandle; 2]>,
+    pub science_machine: TextureHandle,
+    pub science_cover: Vec<TextureHandle>,
     pub scientists: Vec<TextureHandle>,
     pub panels: BTreeMap<PanelArt, TextureHandle>,
     pub landscapes: Vec<TextureHandle>,
@@ -94,6 +96,7 @@ pub struct Art {
     pub banner_faces: Vec<TextureHandle>,
     pub trait_labels: Vec<String>,
     pub credits: Vec<(String, String)>,
+    pub report_keys: Vec<[TextureHandle; 2]>,
     pub session_keys: Vec<[TextureHandle; 2]>,
     pub title_faces: Vec<TextureHandle>,
     pub setup_icons: Vec<TextureHandle>,
@@ -384,6 +387,13 @@ impl Art {
                     )
                 })
                 .collect(),
+            science_machine: upload("Science projector".into(), &a.science_machine),
+            science_cover: a
+                .science_cover
+                .iter()
+                .enumerate()
+                .map(|(i, f)| upload(format!("Science cover {i}"), f))
+                .collect(),
             scientists: a
                 .scientists
                 .iter()
@@ -500,6 +510,7 @@ impl Art {
                 .collect(),
             trait_labels: a.trait_labels.clone(),
             credits: a.credits.clone(),
+            report_keys: button_textures("Turn summary", &a.report_keys),
             session_keys: button_textures("Game session", &a.session_keys),
             title_faces: a
                 .title_faces

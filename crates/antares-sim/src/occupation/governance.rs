@@ -240,6 +240,7 @@ impl GameState {
                     "assimilated"
                 };
                 events.push(TurnEvent::Occupation {
+                    alert: None,
                     colony: Some(id),
                     star,
                     owner,
@@ -308,6 +309,7 @@ impl GameState {
             self.credit_elimination(old, rebel);
         }
         events.push(TurnEvent::Occupation {
+            alert: Some(OccupationAlert::Rebellion(old)),
             colony: Some(id),
             star,
             owner: old,

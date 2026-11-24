@@ -223,7 +223,20 @@ pub enum TurnEvent {
         id: LeaderId,
         message: String,
     },
+    CrisisUpdate {
+        observer: EmpireId,
+        event_id: String,
+        target: Destination,
+        message: String,
+    },
+    BeastActivity {
+        observer: EmpireId,
+        victim: Option<(EmpireId, ShipId)>,
+        message: String,
+    },
     Diplomatic {
+        #[serde(default)]
+        initiator: Option<EmpireId>,
         observer: EmpireId,
         other: EmpireId,
         message: String,
@@ -240,6 +253,8 @@ pub enum TurnEvent {
         star: StarId,
     },
     Occupation {
+        #[serde(default)]
+        alert: Option<OccupationAlert>,
         colony: Option<ColonyId>,
         star: StarId,
         owner: EmpireId,
@@ -312,6 +327,12 @@ pub enum TurnEvent {
         empire: EmpireId,
         tech_id: String,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OccupationAlert {
+    Rebellion(EmpireId),
+    ColonyLost(EmpireId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

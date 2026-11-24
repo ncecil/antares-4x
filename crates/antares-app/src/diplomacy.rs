@@ -127,6 +127,12 @@ impl Races {
             ..Default::default()
         }
     }
+    pub fn incoming(id: EmpireId, incident: bool) -> Self {
+        Self {
+            view: if incident { View::Incident } else { View::Room },
+            ..Self::at(id)
+        }
+    }
     fn back(&mut self) -> Option<Action> {
         if self.deal.take().is_some()
             || self.confirm.take().is_some()

@@ -35,10 +35,20 @@ impl Report {
             TurnEvent::Officer { owner, id, message } if *owner == player => {
                 (message.clone(), Destination::Officer(*id))
             }
+            TurnEvent::CrisisUpdate {
+                observer,
+                message,
+                target,
+                ..
+            } if *observer == player => (message.clone(), *target),
+            TurnEvent::BeastActivity {
+                observer, message, ..
+            } if *observer == player => (message.clone(), Destination::Government(player)),
             TurnEvent::Diplomatic {
                 observer,
                 other,
                 message,
+                ..
             } if *observer == player => (message.clone(), Destination::Government(*other)),
             TurnEvent::Occupation {
                 colony,
@@ -46,6 +56,7 @@ impl Report {
                 owner,
                 previous,
                 message,
+                ..
             } if *owner == player || *previous == player => (
                 message.clone(),
                 colony
