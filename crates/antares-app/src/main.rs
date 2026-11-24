@@ -22,11 +22,13 @@ mod info;
 mod inspector;
 mod launch;
 mod lettering;
+mod management;
 mod map;
 mod officers;
 mod packs;
 mod prospects;
 mod research;
+mod roster;
 
 use antares_assets::AssetAtlas;
 use antares_sim::{Civilization, ContentRegistry, Difficulty, GalaxyConfig, GameState, ShipRules};
@@ -324,6 +326,17 @@ impl eframe::App for Client {
         self.audio
             .update(self.campaign.as_ref().and_then(Campaign::track));
         self.audio.controls(ctx);
+        if self
+            .notice
+            .as_ref()
+            .is_some_and(|(text, _)| text.starts_with("Loaded "))
+            && self
+                .campaign
+                .as_ref()
+                .is_some_and(|campaign| campaign.managing())
+        {
+            self.notice = None;
+        }
         if let Some((message, start)) = &self.notice {
             let lifetime = Duration::from_secs(6);
             if let Some(remaining) = lifetime.checked_sub(start.elapsed()) {

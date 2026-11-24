@@ -1,145 +1,502 @@
-use super::designer::tech_name;
+use super::{art::*, designer::tech_name, management::*};
 use antares_sim::*;
 use eframe::egui::*;
+use std::collections::BTreeSet;
 
 #[derive(Default)]
 pub struct Prospects {
     pub target: Option<PlanetId>,
-    ship: Option<ShipId>,
-    eligible: bool,
-    reachable: bool,
+    pub sort: usize,
+    pub filters: [bool; 5],
+    first: usize,
+    initialized: bool,
+    questions: std::collections::VecDeque<Vec<String>>,
+    kind: Option<bool>,
+    pending: Option<(PlayerCommand, Vec<String>)>,
+    message: Option<String>,
 }
 impl Prospects {
+    fn rows(&self, g: &GameState, c: &ContentRegistry, range: f32) -> Vec<(Survey, u32)> {
+        let actor = g.player_empire();
+        let empire = &g.empires()[&actor];
+        let race = empire.race(c);
+        let mut enemy = BTreeSet::new();
+        if self.filters[0] {
+            for f in g.fleets().values().filter(|f| f.owner != actor) {
+                if let FleetLocation::Orbiting(s) = f.location
+                    && !g.detected_ships(c, actor, f).is_empty()
+                {
+                    enemy.insert(s);
+                }
+            }
+        }
+        let surveys: Vec<_> = g
+            .planets()
+            .keys()
+            .filter_map(|id| g.planet_survey(actor, *id))
+            .collect();
+        for s in &surveys {
+            if s.owner.is_some_and(|e| e != actor) {
+                enemy.insert(s.planet.star_id);
+            }
+        }
+        let mut rows = Vec::new();
+        for s in surveys {
+            let p = &s.planet;
+            let marker = g.missions().iter().any(|(id, target)| {
+                *target == p.id && g.ships().get(id).is_some_and(|ship| ship.owner == actor)
+            });
+            let colony_upgrade = s.outpost && s.owner == Some(actor) && self.kind == Some(false);
+            if !marker
+                && ((s.outpost || s.owner == Some(actor)) && !colony_upgrade
+                    || p.body != Body::Planet && self.kind != Some(true))
+            {
+                continue;
+            }
+            let bad_gravity = p.gravity != race.gravity
+                && !(p.gravity == Gravity::Normal && race.gravity == Gravity::High);
+            if self.filters[0] && enemy.contains(&p.star_id)
+                || self.filters[1] && bad_gravity
+                || self.filters[2] && p.climate.food_per_farmer() == 0
+                || self.filters[3] && (p.richness as usize) < 2
+                || self.filters[4] && !g.in_range(actor, p.star_id, range)
+            {
+                continue;
+            }
+            let cap = p.capacity(race.aquatic, race.tolerant, race.subterranean, p.climate)
+                + 5 * u32::from(empire.known_techs.contains("advanced_city_planning"));
+            rows.push((s, cap));
+        }
+        rows.sort_by_key(|(s, cap)| {
+            std::cmp::Reverse(match self.sort {
+                0 => s.planet.climate.for_species(race.aquatic) as u32,
+                1 => s.planet.richness as u32,
+                _ => *cap,
+            })
+        });
+        rows
+    }
     pub fn show(
         &mut self,
         ctx: &Context,
         g: &GameState,
         c: &ContentRegistry,
+        a: &Art,
         cmd: &mut Option<PlayerCommand>,
     ) -> bool {
-        let owner = g.player_empire();
-        let vessels: Vec<_> = g
-            .ships()
-            .values()
-            .filter(|s| {
-                s.owner == owner
-                    && (s.hull_id == "outpost_ship" || c.hulls()[&s.hull_id].can_colonize)
-            })
-            .collect();
-        if !vessels.iter().any(|s| Some(s.id) == self.ship) {
-            self.ship = vessels.first().map(|s| s.id);
-        }
+        let actor = g.player_empire();
+        let held = self.pending.is_some() || self.message.is_some();
         let mut close = false;
-        let modal = Modal::new("planet prospects".into()).show(ctx, |ui| {
-            ui.set_width((ctx.screen_rect().width() * 0.66).clamp(400., 850.));
-            ui.heading("Planets");
-            ComboBox::from_label("Expedition ship")
-                .selected_text(
-                    self.ship
-                        .map_or("No settlement vessel", |id| &g.ships()[&id].name),
-                )
-                .show_ui(ui, |ui| {
-                    for ship in &vessels {
-                        ui.selectable_value(&mut self.ship, Some(ship.id), &ship.name);
-                    }
-                });
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut self.eligible, "Eligible orbits");
-                ui.checkbox(&mut self.reachable, "Within supply");
-            });
-            let ship = self.ship.and_then(|s| g.ships().get(&s));
-            let bases = g.supply_stars(owner);
-            let mut rows = Vec::new();
-            for star in g.stars().keys().filter(|star| g.charted(owner, **star)) {
-                let s = &g.stars()[star];
-                let pc = bases
-                    .iter()
-                    .map(|base| {
-                        let [x, y] = g.stars()[base].position;
-                        ((x - s.position[0]).hypot(y - s.position[1]) / PARSECS_TO_WORLD).ceil()
-                            as u32
+        let modal = Modal::new("planet prospects".into())
+            .frame(Frame::NONE)
+            .show(ctx, |ui| {
+                let p = page(ui, a, PanelArt::PlanetSummary);
+                if held {
+                    ui.disable();
+                }
+                let vessels: Vec<_> = g
+                    .ships()
+                    .values()
+                    .filter(|s| {
+                        s.owner == actor
+                            && (s.hull_id == "outpost_ship" || c.hulls()[&s.hull_id].can_colonize)
+                            && !g.missions().contains_key(&s.id)
+                            && g.fleet_of(s.id).is_some_and(|f| match f.location {
+                                FleetLocation::Orbiting(_) => true,
+                                FleetLocation::InTransit { origin, .. } => {
+                                    !f.returning && f.position == g.stars()[&origin].position
+                                }
+                            })
                     })
-                    .min()
-                    .unwrap_or(0);
-                for &id in &s.planets {
-                    let Some(survey) = g.planet_survey(owner, id) else {
-                        continue;
-                    };
-                    let p = &survey.planet;
-                    let eligible =
-                        survey.eligible(owner, ship.is_some_and(|s| s.hull_id == "outpost_ship"));
-                    let reach = ship
-                        .and_then(|s| g.ship_movement(c, s.id).ok())
-                        .is_some_and(|(_, range)| pc as f32 <= range);
-                    if self.eligible && !eligible || self.reachable && !reach {
-                        continue;
-                    }
-                    rows.push((pc, s.name.as_str(), p.orbit, id, eligible));
-                }
-            }
-            rows.sort();
-            ScrollArea::vertical()
-                .max_height(ctx.screen_rect().height() * 0.42)
-                .show(ui, |ui| {
-                    for (pc, star, orbit, id, eligible) in rows {
-                        let Some(survey) = g.planet_survey(owner, id) else {
-                            continue;
-                        };
-                        let p = &survey.planet;
-                        let class = if p.body == Body::Planet {
-                            format!("{:?} {:?} · {:?}", p.size, p.climate, p.richness)
-                        } else {
-                            format!("{:?}", p.body)
-                        };
-                        let status = if survey.outpost {
-                            "Outpost"
-                        } else if survey.owner.is_some() {
-                            "Colony"
-                        } else if eligible {
-                            "Available"
-                        } else {
-                            "Unsuitable"
-                        };
-                        let incoming = g.incoming_eta(c,owner,p.star_id).map_or_else(String::new, |eta|format!(" · Incoming {eta}t"));
-                        ui.selectable_value(
-                            &mut self.target,
-                            Some(id),
-                            format!(
-                                "{star} {}    {class}    {pc} pc    {status} · observed T{}{incoming}",
-                                orbit + 1,
-                                survey.turn
-                            ),
-                        );
-                    }
-                });
-            if let (Some(s), Some(target)) = (ship, self.target) {
-                let p = &g.planets()[&target];
-                ui.separator();
-                let order = g.settlement_order(c, owner, s.id, target);
-                if let Err(err) = &order {
-                    ui.label(err.to_string());
-                }
-                if ui
-                    .add_enabled(
-                        order.is_ok(),
-                        Button::new(format!(
-                            "Send {} to {} {}",
-                            s.name,
-                            g.stars()[&p.star_id].name,
-                            p.orbit + 1
-                        )),
+                    .collect();
+                let range = c
+                    .hulls()
+                    .values()
+                    .filter(|h| h.can_colonize || h.id == "outpost_ship")
+                    .filter_map(|h| g.hull_movement(c, actor, h).ok())
+                    .map(|(_, r)| r)
+                    .fold(0., f32::max);
+                for (i, (x, name)) in [(441., "Climate"), (501., "Minerals"), (567., "Size")]
+                    .into_iter()
+                    .enumerate()
+                {
+                    if field(
+                        ui,
+                        p,
+                        [x, 200.],
+                        &a.planet_keys[i],
+                        name,
+                        self.sort == i,
+                        true,
                     )
                     .clicked()
-                {
-                    *cmd = Some(PlayerCommand::DispatchSettler { ship: s.id, target });
-                    close = true;
+                    {
+                        self.sort = i;
+                        self.first = 0;
+                    }
                 }
+                for (i, (name, k)) in [
+                    ("No enemy presence", Key::Num1),
+                    ("Normal gravity", Key::Num2),
+                    ("Non-hostile environment", Key::Num3),
+                    ("Mineral abundance", Key::Num4),
+                    ("Planets in range", Key::Num5),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    if field(
+                        ui,
+                        p,
+                        [441., 266. + 23. * i as f32],
+                        &a.planet_keys[i + 3],
+                        name,
+                        self.filters[i],
+                        true,
+                    )
+                    .clicked()
+                        || !held && ui.input(|v| v.key_pressed(k))
+                    {
+                        self.filters[i] = !self.filters[i];
+                        self.first = 0;
+                    }
+                }
+                for kind in [false, true] {
+                    let i = usize::from(kind);
+                    let available = vessels
+                        .iter()
+                        .any(|s| (s.hull_id == "outpost_ship") == kind);
+                    if field(
+                        ui,
+                        p,
+                        [454., 386. + 27. * i as f32],
+                        &a.planet_keys[8 + i],
+                        if kind {
+                            "Send outpost ship"
+                        } else {
+                            "Send colony ship"
+                        },
+                        self.kind == Some(kind),
+                        available,
+                    )
+                    .clicked()
+                    {
+                        self.kind = if self.kind == Some(kind) {
+                            None
+                        } else {
+                            Some(kind)
+                        };
+                    }
+                }
+                let rows = self.rows(g, c, range);
+                let max = rows.len().saturating_sub(8);
+                if !self.initialized {
+                    if let Some(id) = self.target
+                        && let Some(index) = rows.iter().position(|(s, _)| s.planet.id == id)
+                    {
+                        self.first = index.min(max);
+                    }
+                    self.initialized = true;
+                }
+                if field(
+                    ui,
+                    p,
+                    [422., 16.],
+                    &a.planet_keys[10],
+                    "Previous planet",
+                    false,
+                    self.first > 0,
+                )
+                .clicked()
+                {
+                    self.first = self.first.saturating_sub(1);
+                }
+                if field(
+                    ui,
+                    p,
+                    [421., 448.],
+                    &a.planet_keys[11],
+                    "Next planet",
+                    false,
+                    self.first < max,
+                )
+                .clicked()
+                {
+                    self.first = (self.first + 1).min(max);
+                }
+                if !held {
+                    track(
+                        ui,
+                        p.area(423., 38., 7., 406.),
+                        rows.len(),
+                        8,
+                        &mut self.first,
+                    );
+                }
+                let bases = g.supply_stars(actor);
+                for (row, (s, cap)) in rows.iter().skip(self.first).take(8).enumerate() {
+                    let body = &s.planet;
+                    let y = 35. + 55. * row as f32;
+                    let name = format!("{} {}", g.stars()[&body.star_id].name, body.orbit + 1);
+                    let cell = p.area(17., y, 400., 50.);
+                    let hit = plate(ui, cell, body.id, &name);
+                    let rgb = if self.target == Some(body.id) {
+                        AMBER
+                    } else {
+                        Color32::LIGHT_BLUE
+                    };
+                    let row_text = |x, yoff, w, s: String| {
+                        label(
+                            ui,
+                            a,
+                            p.area(x, y + yoff, w, 15.),
+                            s,
+                            cell.height() * 0.24,
+                            rgb,
+                        )
+                    };
+                    let texture = match body.body {
+                        Body::Planet => {
+                            &a.prospect_bodies[body.climate as usize * 5 + body.size as usize]
+                        }
+                        Body::GasGiant => &a.gas_giant,
+                        Body::AsteroidBelt => &a.colony_planets[51],
+                    };
+                    fitted(ui, texture, p.area(26., y + 1., 65., 28.));
+                    row_text(18., 31., 85., name.clone());
+                    row_text(106., 8., 66., format!("{:?}", body.climate));
+                    row_text(
+                        106.,
+                        28.,
+                        66.,
+                        format!("{} food", body.climate.food_per_farmer()),
+                    );
+                    row_text(177., 12., 84., format!("{:?} G", body.gravity));
+                    row_text(265., 8., 90., format!("{:?}", body.richness));
+                    row_text(
+                        265.,
+                        28.,
+                        90.,
+                        format!("{} PP / worker", body.richness as usize + 1),
+                    );
+                    row_text(359., 8., 57., format!("{:?}", body.size));
+                    row_text(359., 28., 57., format!("{cap} max"));
+                    let pc = bases
+                        .iter()
+                        .map(|id| {
+                            (Vec2::from(g.stars()[id].position)
+                                - Vec2::from(g.stars()[&body.star_id].position))
+                            .length()
+                                / PARSECS_TO_WORLD
+                        })
+                        .reduce(f32::min)
+                        .unwrap_or(0.)
+                        .ceil() as u32;
+                    let incoming = g
+                        .incoming_eta(c, actor, body.star_id)
+                        .map_or(String::new(), |t| format!(" · incoming fleet {t}t"));
+                    let hint = format!("{name} · {pc} pc · surveyed turn {}{incoming}", s.turn);
+                    let nearest = self.kind.and_then(|kind| {
+                        vessels
+                            .iter()
+                            .copied()
+                            .filter(|v| {
+                                (v.hull_id == "outpost_ship") == kind
+                                    && g.expedition_course(c, actor, v.id, body.id, true).is_ok()
+                            })
+                            .min_by_key(|v| {
+                                (
+                                    g.fleet_eta_turns(
+                                        c,
+                                        g.fleet_of(v.id).unwrap().id,
+                                        body.star_id,
+                                    )
+                                    .unwrap_or(u32::MAX),
+                                    v.id,
+                                )
+                            })
+                    });
+                    let mut marker_click = false;
+                    let orders: Vec<_> = g
+                        .missions()
+                        .iter()
+                        .filter(|(id, target)| {
+                            **target == body.id
+                                && g.ships().get(id).is_some_and(|v| v.owner == actor)
+                        })
+                        .collect();
+                    for (index, &(&ship, _)) in orders.iter().enumerate() {
+                        let w = 130. / orders.len() as f32;
+                        let rect = p.area(18. + index as f32 * w, y + 33., w, 17.);
+                        ui.painter()
+                            .rect_filled(rect, 1., Color32::from_rgb(42, 48, 71));
+                        let eta = g
+                            .fleet_of(ship)
+                            .and_then(|f| g.fleet_eta_turns(c, f.id, body.star_id))
+                            .unwrap_or(0);
+                        let marker = format!("Undo · {} · {eta}t", g.ships()[&ship].name);
+                        label(ui, a, rect, &marker, rect.height() * 0.85, AMBER);
+                        if plate(ui, rect, ("undo", ship), &marker)
+                            .on_hover_text(&marker)
+                            .clicked()
+                        {
+                            marker_click = true;
+                            match g.settlement_recall(c, actor, ship, body.id) {
+                                Ok((_, loc)) => {
+                                    let at = match loc {
+                                        FleetLocation::Orbiting(star) => star,
+                                        FleetLocation::InTransit { destination, .. } => destination,
+                                    };
+                                    self.pending = Some((
+                                        PlayerCommand::CancelSettlementOrder {
+                                            ship,
+                                            target: body.id,
+                                        },
+                                        vec![
+                                            format!("Undo {}'s order?", g.ships()[&ship].name),
+                                            name.clone(),
+                                            format!("Return to {}", g.stars()[&at].name),
+                                        ],
+                                    ));
+                                }
+                                Err(e) => self.message = Some(e.to_string()),
+                            }
+                        }
+                    }
+                    let hit = hit.on_hover_text(&hint);
+                    if hit.hovered() || hit.has_focus() {
+                        self.target = Some(body.id);
+                    }
+                    if !marker_click && (hit.clicked() || hit.secondary_clicked()) {
+                        self.target = Some(body.id);
+                        if hit.secondary_clicked() || self.kind.is_none() {
+                            self.message = Some(hint);
+                        } else if let Some(ship) = nearest {
+                            let fleet = g.fleet_of(ship.id).unwrap();
+                            let eta = g.fleet_eta_turns(c, fleet.id, body.star_id).unwrap_or(0);
+                            let mut questions = std::collections::VecDeque::new();
+                            if !orders.is_empty() {
+                                questions.push_back(vec![
+                                    name.clone(),
+                                    "Another settlement ship is assigned.".into(),
+                                    "Send another ship?".into(),
+                                ]);
+                            }
+                            if let FleetLocation::InTransit { destination, .. } = fleet.location {
+                                questions.push_back(vec![
+                                    format!("Redirect {}?", ship.name),
+                                    format!(
+                                        "Old course to {}",
+                                        g.star_name(c, actor, destination).unwrap_or("unexplored")
+                                    ),
+                                    format!("New course to {name}"),
+                                ]);
+                            }
+                            let guard = g.guarded_by(body.star_id);
+                            let order = if let Some(m) = guard {
+                                questions.push_back(vec![
+                                    format!("{} guards this system", m.name),
+                                    format!("Send {} to {name}?", ship.name),
+                                ]);
+                                PlayerCommand::DispatchGuardedSettler {
+                                    ship: ship.id,
+                                    target: body.id,
+                                }
+                            } else {
+                                PlayerCommand::DispatchSettler {
+                                    ship: ship.id,
+                                    target: body.id,
+                                }
+                            };
+                            if questions.is_empty() {
+                                questions.push_back(vec![
+                                    format!("Send {} #{}?", ship.name, ship.id.0),
+                                    name.clone(),
+                                    format!("{pc} pc from supply · arrival in {eta} turns"),
+                                ]);
+                            }
+                            self.pending = Some((order, questions.pop_front().unwrap()));
+                            self.questions = questions;
+                        } else {
+                            self.message = Some(
+                                "No available vessel of this type can settle the selected world."
+                                    .into(),
+                            );
+                        }
+                    }
+                }
+                let selected = self.target.and_then(|id| g.planet_survey(actor, id));
+                if let Some(star) = stars(
+                    ui,
+                    g,
+                    c,
+                    p.area(445., 20., 174., 108.),
+                    selected.as_ref().map(|s| s.planet.star_id),
+                ) {
+                    if let Some(n) = rows.iter().position(|(s, _)| s.planet.star_id == star) {
+                        self.first = n.min(max);
+                        self.target = Some(rows[n].0.planet.id);
+                    } else {
+                        self.message = Some(
+                            g.star_name(c, actor, star)
+                                .unwrap_or("Unexplored system")
+                                .into(),
+                        );
+                    }
+                }
+                if let Some(s) = selected {
+                    let star = &g.stars()[&s.planet.star_id];
+                    label(
+                        ui,
+                        a,
+                        p.area(444., 139., 180., 24.),
+                        format!(
+                            "{} {} · observed T{}",
+                            star.name,
+                            s.planet.orbit + 1,
+                            s.turn
+                        ),
+                        p.rect.height() * 0.027,
+                        AMBER,
+                    );
+                }
+                close = field(
+                    ui,
+                    p,
+                    [454., 440.],
+                    &a.planet_keys[13],
+                    "Return",
+                    false,
+                    true,
+                )
+                .clicked();
+            });
+        if let Some((order, lines)) = &self.pending {
+            let (answer, escape) = super::accounts::quote(ctx, a, lines, true);
+            if answer == Some(true) {
+                if let Some(next) = self.questions.pop_front() {
+                    self.pending = Some((order.clone(), next));
+                    return true;
+                }
+                *cmd = Some(order.clone());
             }
-            if ui.button("Return").clicked() {
-                close = true;
+            if escape || answer.is_some() {
+                self.pending = None;
+                self.questions.clear();
             }
-        });
-        !(close || modal.should_close())
+        } else if let Some(message) = &self.message {
+            let m = Modal::new("planet survey notice".into()).show(ctx, |ui| {
+                ui.set_max_width(420.);
+                ui.label(message);
+                ui.button("Return").clicked()
+            });
+            if m.inner || m.should_close() {
+                self.message = None;
+            }
+        } else if !held && (close || modal.should_close()) {
+            return false;
+        }
+        true
     }
 }
 pub fn detail(ui: &mut Ui, c: &ContentRegistry, s: &Ship) {

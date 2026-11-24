@@ -42,9 +42,17 @@ pub struct Campaign {
     diplomacy: Option<super::diplomacy::Races>,
     info: super::info::Info,
     defense: Option<StarId>,
+    planet_prefs: (usize, [bool; 5]),
+    fleet_filters: [bool; 2],
     feed: VecDeque<Report>,
 }
 impl Campaign {
+    pub fn managing(&self) -> bool {
+        matches!(self.screen, Screen::Colonies)
+            || self.ops.is_some()
+            || self.prospects.is_some()
+            || self.info.open
+    }
     pub fn notice_space(&self, screen: Rect) -> Option<(Rect, Option<Rect>)> {
         match self.screen {
             Screen::Galaxy if self.map.viewport.is_positive() => {
@@ -94,6 +102,8 @@ impl Campaign {
             resident: Vec::new(),
             summary: None,
             info: Default::default(),
+            planet_prefs: (0, [false, false, false, false, true]),
+            fleet_filters: [true, true],
             defense: None,
             feed,
         }
@@ -580,6 +590,7 @@ impl Campaign {
                                 }
                                 inspector::WorldAction::Prospects(pid) => {
                                     let mut list = super::prospects::Prospects::default();
+                                    (list.sort, list.filters) = self.planet_prefs;
                                     list.target = Some(pid);
                                     self.prospects = Some(list);
                                     audio.cue(41);
@@ -632,8 +643,17 @@ impl Campaign {
                             Game => self.game_menu.open = true,
                             Turn => command = Some(PlayerCommand::EndTurn),
                             Colonies => open_list = true,
-                            Planets => self.prospects = Some(Default::default()),
-                            Fleets => self.ops = Some(Default::default()),
+                            Planets => {
+                                let mut view = super::prospects::Prospects::default();
+                                (view.sort, view.filters) = self.planet_prefs;
+                                self.prospects = Some(view);
+                            }
+                            Fleets => {
+                                let mut ops = super::fleet_ops::FleetOps::default();
+                                ops.roster.group = self.map.fleet;
+                                ops.roster.filters = self.fleet_filters;
+                                self.ops = Some(ops);
+                            }
                             ZoomIn | ZoomOut => self.map.start_zoom(ctrl == ZoomIn),
                             Leaders => self.officers = Some(Default::default()),
                             Races => self.diplomacy = Some(Default::default()),
@@ -765,10 +785,16 @@ impl Campaign {
         if let Some(ops) = &mut self.ops
             && !ops.show(ctx, &self.game, c, a, &mut command)
         {
+            self.fleet_filters = ops.roster.filters;
             self.ops = None;
             if let Screen::Build(d) = &mut self.screen {
                 d.refresh_after_fleet_order(&self.game.colonies()[&d.colony]);
             }
+        }
+        if let Some(ops) = &mut self.ops
+            && std::mem::take(&mut ops.roster.leaders)
+        {
+            self.officers = Some(Default::default());
         }
         if open_list {
             self.screen = Screen::Colonies;
@@ -880,8 +906,9 @@ impl Campaign {
             }
         }
         if let Some(prospects) = &mut self.prospects
-            && !prospects.show(ctx, &self.game, c, &mut command)
+            && !prospects.show(ctx, &self.game, c, a, &mut command)
         {
+            self.planet_prefs = (prospects.sort, prospects.filters);
             self.prospects = None;
         }
         if let Some(s) = self.detail.and_then(|id| self.game.ships().get(&id)) {
@@ -957,12 +984,19 @@ impl Campaign {
             } else {
                 None
             };
-            match self.game.apply_command(c, self.game.player_empire(), cmd) {
+            let roster = self.ops.as_mut().filter(|ops| ops.yard.is_none());
+            let roster_order = roster.as_ref().map(|_| cmd.clone());
+            let result = self.game.apply_command(c, self.game.player_empire(), cmd);
+            if let (Some(ops), Some(order)) = (roster, &roster_order) {
+                ops.roster
+                    .completed(order, result.as_ref().err().map(ToString::to_string));
+            }
+            match result {
                 Ok(events) => {
                     if world_order {
                         self.map.world_order = None;
                     }
-                    if moved {
+                    if moved && self.ops.is_none() {
                         self.map.dock_origin = None;
                         self.map.close_fleet();
                     }
@@ -1007,6 +1041,7 @@ impl Campaign {
                         self.summary = Some(self.feed.len().saturating_sub(count));
                     }
                 }
+                Err(_) if roster_order.is_some() => (),
                 Err(e) => action = Some(MenuAction::Notice(e.to_string())),
             }
         }

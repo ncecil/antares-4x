@@ -4121,3 +4121,68 @@ fn group_assignment_changes_only_the_validated_residents() {
     );
     assert_eq!(assigned[1], untouched);
 }
+
+#[test]
+fn expedition_marker_refers_to_the_named_ship_and_persisted_course() {
+    let c = pack();
+    let mut g = GameState::new_game(c, config("small", 2, 42)).unwrap();
+    let actor = g.player_empire;
+    let ship = g
+        .ships
+        .values()
+        .find(|s| s.owner == actor && c.hulls[&s.hull_id].can_colonize)
+        .unwrap()
+        .id;
+    let fleet = g.fleet_of(ship).unwrap().id;
+    let from = g.fleets[&fleet].location;
+    let planet = g
+        .planets
+        .values()
+        .find(|p| {
+            p.body == Body::Planet
+                && p.colony_id.is_none()
+                && FleetLocation::Orbiting(p.star_id) != from
+                && g.guarded_by(p.star_id).is_none()
+                && g.is_star_in_fuel_range(c, actor, fleet, p.star_id)
+        })
+        .unwrap()
+        .clone();
+    let target = planet.id;
+    g.empires.get_mut(&actor).unwrap().surveys.insert(
+        target,
+        Survey {
+            turn: g.turn,
+            planet,
+            owner: None,
+            outpost: false,
+        },
+    );
+    run(
+        &mut g,
+        PlayerCommand::RenameShip {
+            ship,
+            name: " Courier Ω ".into(),
+        },
+    );
+    run(&mut g, PlayerCommand::DispatchSettler { ship, target });
+    let mut loaded = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+    let recall = PlayerCommand::CancelSettlementOrder { ship, target };
+    rejected(&mut g, EmpireId(1), recall.clone(), CommandError::NotOwner);
+    rejected(
+        &mut g,
+        actor,
+        PlayerCommand::CancelSettlementOrder {
+            ship,
+            target: PlanetId(u32::MAX),
+        },
+        CommandError::Order("This settlement order has changed"),
+    );
+    for game in [&mut g, &mut loaded] {
+        run(game, recall.clone());
+        assert_eq!(game.fleet_of(ship).unwrap().location, from);
+        assert_eq!(game.ships[&ship].name, "Courier Ω");
+        assert!(!game.missions.contains_key(&ship));
+        run(game, PlayerCommand::EndTurn);
+    }
+    assert_eq!(g, loaded);
+}

@@ -33,6 +33,10 @@ pub struct Art {
     pub help_topics: Vec<String>,
     pub garrison_icons: Vec<TextureHandle>,
     pub colony_icons: Vec<TextureHandle>,
+    pub planet_keys: Vec<[TextureHandle; 2]>,
+    pub roster_keys: Vec<[TextureHandle; 2]>,
+    pub roster_marks: Vec<TextureHandle>,
+    pub prospect_bodies: Vec<TextureHandle>,
     pub summary_keys: Vec<[TextureHandle; 2]>,
     pub yard_keys: Vec<[TextureHandle; 2]>,
     pub surface_keys: Vec<[TextureHandle; 2]>,
@@ -158,6 +162,20 @@ impl Art {
                 .iter()
                 .enumerate()
                 .map(|(i, v)| pixel_art(format!("Colony icon {i}"), v))
+                .collect(),
+            planet_keys: button_textures("Prospect key", &a.planet_keys),
+            roster_keys: button_textures("Fleet operations key", &a.roster_keys),
+            roster_marks: a
+                .roster_marks
+                .iter()
+                .enumerate()
+                .map(|(i, t)| pixel_art(format!("Fleet operations {i}"), t))
+                .collect(),
+            prospect_bodies: a
+                .prospect_bodies
+                .iter()
+                .enumerate()
+                .map(|(i, t)| pixel_art(format!("Planet survey {i}"), t))
                 .collect(),
             summary_keys: button_textures("Colony summary", &a.summary_keys),
             yard_keys: button_textures("Yard", &a.yard_keys),

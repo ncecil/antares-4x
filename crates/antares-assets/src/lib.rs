@@ -166,6 +166,8 @@ pub enum PanelArt {
     Colony,
     ColonySky,
     ColonySummary,
+    PlanetSummary,
+    FleetOperations,
     Confirmation,
     Governor,
     Tax,
@@ -214,6 +216,10 @@ pub struct AssetAtlas {
     pub help_topics: Vec<String>,
     pub garrison_icons: Vec<RgbaImage>,
     pub colony_icons: Vec<RgbaImage>,
+    pub planet_keys: Vec<[RgbaImage; 2]>,
+    pub roster_keys: Vec<[RgbaImage; 2]>,
+    pub roster_marks: Vec<RgbaImage>,
+    pub prospect_bodies: Vec<RgbaImage>,
     pub summary_keys: Vec<[RgbaImage; 2]>,
     pub yard_keys: Vec<[RgbaImage; 2]>,
     pub surface_keys: Vec<[RgbaImage; 2]>,
@@ -304,6 +310,18 @@ impl AssetAtlas {
         };
         use PanelArt::*;
         let mut panels = BTreeMap::new();
+        let prospects = install.archive("PLNTSUM.LBX")?;
+        let planet_colors = prospects.decode(0, |e| lbx::sprite_palette(e, &base))?;
+        panels.insert(
+            PlanetSummary,
+            prospects.decode(0, |e| decode_sprite(e, &planet_colors))?,
+        );
+        let roster = install.archive("FLEET.LBX")?;
+        let roster_colors = fonts.decode(9, read_palette)?;
+        panels.insert(
+            FleetOperations,
+            roster.decode(0, |e| decode_sprite(e, &roster_colors))?,
+        );
         let summary = install.archive("COLSUM.LBX")?;
         let summary_palette = summary.decode(0, |e| lbx::sprite_palette(e, &colony_palette))?;
         panels.insert(
@@ -504,6 +522,10 @@ impl AssetAtlas {
             colony_icons: install
                 .archive("COLONY2.LBX")?
                 .sprites(&colony_palette, 0..27)?,
+            planet_keys: keys(&prospects, 1..=14, &planet_colors)?,
+            prospect_bodies: prospects.sprites(&planet_colors, 26..76)?,
+            roster_keys: keys(&roster, 2..=12, &roster_colors)?,
+            roster_marks: roster.sprites(&roster_colors, 13..19)?,
             summary_keys: keys(&summary, 1..=20, &summary_palette)?,
             yard_keys: keys(&install.archive("COLBLDG.LBX")?, 1..=6, &colony_palette)?,
             surface_keys: [1, 2, 4, 21]

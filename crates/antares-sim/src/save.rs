@@ -209,7 +209,7 @@ impl GameState {
                 .initialize_governments(c)
                 .map_err(|e| SaveError::InvalidState(e.to_string()))?;
         }
-        save.state.validate_yards()?;
+        save.state.validate_yards(available)?;
         save.state.validate_encounters()?;
         if save.state.invasions.iter().any(|(owner, m)| {
             *owner == m.defender
@@ -286,7 +286,7 @@ impl GameState {
         }
         Ok(())
     }
-    fn validate_yards(&self) -> Result<(), SaveError> {
+    fn validate_yards(&self, content: &ContentRegistry) -> Result<(), SaveError> {
         let mut reserved = BTreeSet::new();
         if self.outposts.iter().any(|(p, e)| {
             self.planets.get(p).is_none_or(|p| p.colony_id.is_some())
@@ -295,14 +295,16 @@ impl GameState {
             let Some(planet) = self.planets.get(p) else {
                 return true;
             };
-            !self
-                .ships
-                .get(id)
-                .is_some_and(|s| matches!(s.hull_id.as_str(), "colony_ship" | "outpost_ship"))
-                || !self.fleet_of(*id).is_some_and(|f| match f.location {
-                    FleetLocation::Orbiting(at) => at == planet.star_id,
-                    FleetLocation::InTransit { destination, .. } => destination == planet.star_id,
-                })
+            !self.ships.get(id).is_some_and(|s| {
+                s.hull_id == "outpost_ship"
+                    || content
+                        .hulls()
+                        .get(&s.hull_id)
+                        .is_some_and(|h| h.can_colonize)
+            }) || !self.fleet_of(*id).is_some_and(|f| match f.location {
+                FleetLocation::Orbiting(at) => at == planet.star_id,
+                FleetLocation::InTransit { destination, .. } => destination == planet.star_id,
+            })
         }) {
             return Err(SaveError::InvalidState(
                 "Invalid outpost or settlement order".into(),

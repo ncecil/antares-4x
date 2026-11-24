@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 
 #[derive(Default)]
 pub struct FleetOps {
+    pub roster: crate::roster::Roster,
     pub yard: Option<ColonyId>,
     selected: BTreeSet<ShipId>,
     focus: Option<ShipId>,
@@ -36,6 +37,9 @@ impl FleetOps {
         a: &Art,
         cmd: &mut Option<PlayerCommand>,
     ) -> bool {
+        if self.yard.is_none() {
+            return self.roster.show(ctx, g, c, a, cmd);
+        }
         let modal =
             Modal::new("fleet operations".into()).show(ctx, |ui| self.panel(ui, g, c, a, cmd));
         let mut close = modal.inner;

@@ -36,6 +36,16 @@ impl GameState {
         ship: ShipId,
         target: PlanetId,
     ) -> Result<(FleetId, StarId), CommandError> {
+        self.expedition_course(c, owner, ship, target, false)
+    }
+    pub fn expedition_course(
+        &self,
+        c: &ContentRegistry,
+        owner: EmpireId,
+        ship: ShipId,
+        target: PlanetId,
+        accept_guard: bool,
+    ) -> Result<(FleetId, StarId), CommandError> {
         let vessel = self
             .ships
             .get(&ship)
@@ -51,9 +61,11 @@ impl GameState {
         let fleet = self
             .fleet_of(ship)
             .ok_or(CommandError::Order("This ship is in a yard"))?;
-        let FleetLocation::Orbiting(_) = fleet.location else {
+        if let FleetLocation::InTransit { origin, .. } = fleet.location
+            && (fleet.returning || fleet.position != self.stars[&origin].position)
+        {
             return Err(CommandError::InTransit);
-        };
+        }
         let p = self
             .planets
             .get(&target)
@@ -66,7 +78,7 @@ impl GameState {
         if !self.charted(owner, p.star_id) {
             return Err(CommandError::Order("Survey this system first"));
         }
-        if self.guarded_by(p.star_id).is_some() {
+        if !accept_guard && self.guarded_by(p.star_id).is_some() {
             return Err(CommandError::Order(
                 "Defeat the guardian before settling here",
             ));
@@ -99,6 +111,64 @@ impl GameState {
             return Err(CommandError::OutOfRange);
         }
         Ok((fleet.id, p.star_id))
+    }
+    pub fn settlement_recall(
+        &self,
+        c: &ContentRegistry,
+        owner: EmpireId,
+        ship: ShipId,
+        target: PlanetId,
+    ) -> Result<(FleetId, FleetLocation), CommandError> {
+        let fleet = self
+            .fleet_of(ship)
+            .ok_or(CommandError::Order("Ship is unavailable"))?;
+        if fleet.owner != owner {
+            return Err(CommandError::NotOwner);
+        }
+        if self.missions.get(&ship) != Some(&target) {
+            return Err(CommandError::Order("This settlement order has changed"));
+        }
+        let course = match fleet.location {
+            FleetLocation::Orbiting(star) => FleetLocation::Orbiting(star),
+            FleetLocation::InTransit { origin, .. } => {
+                if fleet.ships.len() != 1 {
+                    return Err(CommandError::Order(
+                        "This expedition is traveling with other ships",
+                    ));
+                }
+                if fleet.position == self.stars[&origin].position {
+                    FleetLocation::Orbiting(origin)
+                } else {
+                    if !self.empires[&owner]
+                        .known_techs
+                        .contains("hyperspace_communications")
+                    {
+                        return Err(CommandError::Order(
+                            "Hyperspace Communications required after departure",
+                        ));
+                    }
+                    if self.flux_blocks(c, owner) {
+                        return Err(CommandError::Order("Hyperspace flux prevents redirection"));
+                    }
+                    let destination = self
+                        .colonies
+                        .values()
+                        .filter(|col| col.owner == owner && !col.blockaded)
+                        .min_by(|a, b| {
+                            distance(self.stars[&a.star_id].position, fleet.position).total_cmp(
+                                &distance(self.stars[&b.star_id].position, fleet.position),
+                            )
+                        })
+                        .ok_or(CommandError::Order("No available return colony"))?
+                        .star_id;
+                    FleetLocation::InTransit {
+                        origin,
+                        destination,
+                    }
+                }
+            }
+        };
+        Ok((fleet.id, course))
     }
     pub(crate) fn detach(
         &mut self,

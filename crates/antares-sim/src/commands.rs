@@ -82,6 +82,18 @@ pub enum PlayerCommand {
     ScrapShips {
         quote: ScrapOffer,
     },
+    CancelSettlementOrder {
+        ship: ShipId,
+        target: PlanetId,
+    },
+    RenameShip {
+        ship: ShipId,
+        name: String,
+    },
+    DispatchGuardedSettler {
+        ship: ShipId,
+        target: PlanetId,
+    },
     DispatchSettler {
         ship: ShipId,
         target: PlanetId,
@@ -613,9 +625,53 @@ impl GameState {
                     self.take_ship(ship);
                 }
             }
-            PlayerCommand::DispatchSettler { ship, target } => {
-                let (fleet, destination) = self.settlement_order(content, empire, ship, target)?;
-                let fleet = self.detach(empire, fleet, &BTreeSet::from([ship]))?;
+            PlayerCommand::RenameShip { ship, name } => {
+                let vessel = self
+                    .ships
+                    .get_mut(&ship)
+                    .ok_or(CommandError::Order("Ship is unavailable"))?;
+                if vessel.owner != empire {
+                    return Err(CommandError::NotOwner);
+                }
+                let name = name.trim();
+                if name.is_empty() || name.chars().any(char::is_control) {
+                    return Err(CommandError::Order("Enter a ship name"));
+                }
+                vessel.name = name.into();
+            }
+            PlayerCommand::CancelSettlementOrder { ship, target } => {
+                let (fleet, course) = self.settlement_recall(content, empire, ship, target)?;
+                self.fleets.get_mut(&fleet).unwrap().location = course;
+                self.missions.remove(&ship);
+            }
+            PlayerCommand::DispatchGuardedSettler { ship, target }
+            | PlayerCommand::DispatchSettler { ship, target } => {
+                let (fleet, destination) = self.expedition_course(
+                    content,
+                    empire,
+                    ship,
+                    target,
+                    matches!(cmd, PlayerCommand::DispatchGuardedSettler { .. }),
+                )?;
+                let fleet =
+                    if let FleetLocation::InTransit { origin, .. } = self.fleets[&fleet].location {
+                        if self.fleets[&fleet].ships.len() == 1 {
+                            self.fleets.get_mut(&fleet).unwrap().location =
+                                FleetLocation::Orbiting(origin);
+                            fleet
+                        } else {
+                            let moving = self.orbiting_fleet(empire, origin)?;
+                            self.fleets
+                                .get_mut(&fleet)
+                                .unwrap()
+                                .ships
+                                .retain(|id| *id != ship);
+                            self.fleets.get_mut(&moving).unwrap().ships.push(ship);
+                            moving
+                        }
+                    } else {
+                        self.detach(empire, fleet, &BTreeSet::from([ship]))?
+                    };
                 let f = self.fleets.get_mut(&fleet).unwrap();
                 if let FleetLocation::Orbiting(origin) = f.location
                     && origin != destination

@@ -1,0 +1,608 @@
+//! Empire Fleet Operations. Its grid selection is independent of the galaxy popup.
+use crate::{art::*, management::*, prospects};
+use antares_sim::*;
+use eframe::egui::*;
+use std::collections::BTreeSet;
+
+pub struct Roster {
+    pub group: Option<FleetId>,
+    pub leaders: bool,
+    pub filters: [bool; 2],
+    selected: BTreeSet<ShipId>,
+    scanned: Option<ShipId>,
+    first: usize,
+    drag: Option<bool>,
+    relocation: bool,
+    source: Option<ColonyId>,
+    pending: Option<(PlayerCommand, Vec<String>)>,
+    message: Option<String>,
+    inspect: Option<(ShipId, String)>,
+}
+impl Default for Roster {
+    fn default() -> Self {
+        Self {
+            group: None,
+            leaders: false,
+            filters: [true, true],
+            selected: BTreeSet::new(),
+            scanned: None,
+            first: 0,
+            drag: None,
+            relocation: false,
+            source: None,
+            pending: None,
+            message: None,
+            inspect: None,
+        }
+    }
+}
+impl Roster {
+    pub fn completed(&mut self, order: &PlayerCommand, error: Option<String>) {
+        if let Some(error) = error {
+            self.message = Some(error);
+            return;
+        }
+        match order {
+            PlayerCommand::Relocate { target, .. } => {
+                self.relocation = false;
+                self.source = None;
+                if target.is_none() {
+                    self.message = Some("Standing relocation order cleared.".into());
+                }
+            }
+            PlayerCommand::ScrapShips { .. } | PlayerCommand::MoveShips { .. } => {
+                self.selected.clear()
+            }
+            _ => {}
+        }
+    }
+    fn select(&mut self, fleet: FleetId) {
+        if self.group != Some(fleet) {
+            self.selected.clear();
+            self.scanned = None;
+            self.first = 0;
+        }
+        self.group = Some(fleet);
+    }
+    fn route(
+        &mut self,
+        star: StarId,
+        g: &GameState,
+        c: &ContentRegistry,
+        cmd: &mut Option<PlayerCommand>,
+    ) {
+        let owner = g.player_empire();
+        if self.relocation {
+            if let Some(source) = self.source {
+                let home = g.colonies()[&source].star_id;
+                if !g.charted(owner, star) {
+                    self.message = Some("Select a surveyed destination.".into());
+                    return;
+                }
+                let target = (home != star).then_some(star);
+                let order = PlayerCommand::Relocate {
+                    colony: source,
+                    target,
+                };
+                if target.is_some()
+                    && let Some(m) = g.guarded_by(star)
+                    && g.charted(owner, star)
+                {
+                    self.pending = Some((
+                        order,
+                        vec![
+                            format!("Relocate future construction to {}?", g.stars()[&star].name),
+                            format!("Guarded by {}", m.name),
+                        ],
+                    ));
+                } else {
+                    *cmd = Some(order);
+                }
+            } else if let Some(col) = g
+                .colonies()
+                .values()
+                .find(|col| col.owner == owner && !col.outpost && col.star_id == star)
+            {
+                self.source = Some(col.id);
+            } else {
+                self.message = Some("Choose an owned colony system as the source.".into());
+            }
+        } else if let Some(id) = self.group
+            && !self.selected.is_empty()
+        {
+            match g.selected_course(c, owner, id, &self.selected, star) {
+                Ok(eta) => {
+                    self.pending = Some((
+                        PlayerCommand::MoveShips {
+                            fleet: id,
+                            ships: self.selected.clone(),
+                            destination: star,
+                        },
+                        vec![
+                            format!("Send {} selected ships?", self.selected.len()),
+                            g.star_name(c, owner, star)
+                                .unwrap_or("Unexplored system")
+                                .to_owned(),
+                            format!("Arrival in {eta} turns"),
+                        ],
+                    ))
+                }
+                Err(e) => self.message = Some(e.to_string()),
+            }
+        }
+    }
+    pub fn show(
+        &mut self,
+        ctx: &Context,
+        g: &GameState,
+        c: &ContentRegistry,
+        a: &Art,
+        cmd: &mut Option<PlayerCommand>,
+    ) -> bool {
+        let owner = g.player_empire();
+        let child = self.pending.is_some() || self.message.is_some() || self.inspect.is_some();
+        let mut close = false;
+        let mut cancel_mode = false;
+        let modal = Modal::new("empire fleet operations".into())
+            .frame(Frame::NONE)
+            .show(ctx, |ui| {
+                let p = page(ui, a, PanelArt::FleetOperations);
+                if child {
+                    ui.disable();
+                }
+                let controls = |ui: &mut Ui, idx: usize, x, y, title, selected, enabled| {
+                    field(
+                        ui,
+                        p,
+                        [x, y],
+                        &a.roster_keys[idx - 2],
+                        title,
+                        selected,
+                        enabled,
+                    )
+                    .clicked()
+                };
+                let groups: Vec<_> = g
+                    .fleets()
+                    .values()
+                    .filter(|f| !g.detected_ships(c, owner, f).is_empty())
+                    .collect();
+                if !groups.iter().any(|f| Some(f.id) == self.group) {
+                    self.group = None;
+                    if let Some(f) = groups.iter().find(|f| f.owner == owner).or(groups.first()) {
+                        self.select(f.id);
+                    }
+                }
+                let group = self.group.and_then(|id| g.fleets().get(&id));
+                let own = group.is_some_and(|f| f.owner == owner);
+                let peers: Vec<_> = groups
+                    .iter()
+                    .filter(|f| (f.owner == owner) == own)
+                    .collect();
+                let previous =
+                    controls(ui, 3, 19., 249., "Previous fleet", false, !peers.is_empty())
+                        || !child && ui.input(|i| i.key_pressed(Key::F1));
+                let next = controls(ui, 4, 283., 249., "Next fleet", false, !peers.is_empty())
+                    || !child && ui.input(|i| i.key_pressed(Key::F2));
+                if (next || previous) && !peers.is_empty() {
+                    let i = peers
+                        .iter()
+                        .position(|f| Some(f.id) == self.group)
+                        .unwrap_or(0);
+                    let n = if next {
+                        (i + 1) % peers.len()
+                    } else {
+                        (i + peers.len() - 1) % peers.len()
+                    };
+                    self.select(peers[n].id);
+                    self.relocation = false;
+                    self.source = None;
+                }
+                let group = self.group.and_then(|id| g.fleets().get(&id));
+                for (i, (x, title)) in [(425., "Support"), (487., "Combat")]
+                    .into_iter()
+                    .enumerate()
+                {
+                    if controls(ui, 9 + i, x, 435., title, self.filters[i], group.is_some()) {
+                        self.filters[i] = !self.filters[i];
+                        self.first = 0;
+                    }
+                }
+                let shown = |f: &Fleet| -> Vec<ShipId> {
+                    g.detected_ships(c, owner, f)
+                        .into_iter()
+                        .filter(|id| {
+                            let ship = &g.ships()[id];
+                            let h = &c.hulls()[&ship.hull_id];
+                            let support =
+                                h.can_colonize || h.landing_troops > 0 || h.hull_class == "Outpost";
+                            self.filters[usize::from(!support)]
+                        })
+                        .collect()
+                };
+                let mut members = group.map(shown).unwrap_or_default();
+                if members.is_empty()
+                    && self.filters.iter().any(|on| *on)
+                    && let Some(f) = peers.iter().find(|f| !shown(f).is_empty())
+                {
+                    members = shown(f);
+                    self.select(f.id);
+                }
+                self.selected.retain(|id| members.contains(id));
+                let group = self.group.and_then(|id| g.fleets().get(&id));
+                let own = group.is_some_and(|f| f.owner == owner);
+                let rows = members.len().div_ceil(4);
+                if controls(ui, 2, 606., 59., "Scroll up", false, self.first > 0) {
+                    self.first = self.first.saturating_sub(1);
+                }
+                if controls(
+                    ui,
+                    5,
+                    605.,
+                    325.,
+                    "Scroll down",
+                    false,
+                    self.first + 5 < rows,
+                ) {
+                    self.first += 1;
+                }
+                if !child {
+                    track(ui, p.area(607., 86., 10., 234.), rows, 5, &mut self.first);
+                }
+                let map = p.area(17., 53., 303., 179.);
+                let active = group.and_then(|f| match f.location {
+                    FleetLocation::Orbiting(at) => Some(at),
+                    _ => None,
+                });
+                let target = stars(
+                    ui,
+                    g,
+                    c,
+                    map,
+                    self.source.map(|id| g.colonies()[&id].star_id).or(active),
+                );
+                let ordering = self.relocation || !self.selected.is_empty();
+                for f in &groups {
+                    let pos = star_pos(g, map, f.position);
+                    let rect = Rect::from_center_size(pos + vec2(3., -4.), vec2(15., 13.));
+                    let rgb = g.empires()[&f.owner].color_rgb;
+                    ui.painter()
+                        .image(a.fleet_icon(rgb), rect, UV, Color32::WHITE);
+                    if !ordering
+                        && plate(ui, rect, ("fleet", f.id), &format!("Fleet {}", f.id.0)).clicked()
+                    {
+                        self.select(f.id);
+                    }
+                }
+                if let Some(star) = target {
+                    if ordering {
+                        self.route(star, g, c, cmd);
+                    } else if let Some(f) = groups
+                        .iter()
+                        .find(|f| f.location == FleetLocation::Orbiting(star))
+                    {
+                        self.select(f.id);
+                    }
+                }
+                let head = if self.relocation {
+                    self.source.map_or_else(
+                        || "Choose a source colony".to_string(),
+                        |id| format!("{} · choose destination", g.colonies()[&id].name),
+                    )
+                } else if let Some(f) = group {
+                    let where_at = match f.location {
+                        FleetLocation::Orbiting(star) => g
+                            .star_name(c, owner, star)
+                            .unwrap_or("Unexplored orbit")
+                            .to_owned(),
+                        _ => g.known_route(c, owner, f).map_or_else(
+                            || "In transit".into(),
+                            |at| {
+                                format!(
+                                    "To {} · {}t",
+                                    g.star_name(c, owner, at).unwrap_or("unexplored"),
+                                    g.observed_eta(c, owner, f, at).unwrap_or(0)
+                                )
+                            },
+                        ),
+                    };
+                    let government =
+                        if own || g.empires()[&owner].visible_empires.contains(&f.owner) {
+                            g.empires()[&f.owner].name.as_str()
+                        } else {
+                            "Unknown fleet"
+                        };
+                    format!("{government} · {where_at}")
+                } else {
+                    "No fleets visible".into()
+                };
+                label(
+                    ui,
+                    a,
+                    p.area(57., 246., 224., 22.),
+                    head,
+                    p.rect.height() * 0.032,
+                    AMBER,
+                );
+                if !ui.input(|i| i.pointer.primary_down()) {
+                    self.drag = None;
+                }
+                for (i, id) in members.iter().skip(self.first * 4).take(20).enumerate() {
+                    let ship = &g.ships()[id];
+                    let hull = &c.hulls()[&ship.hull_id];
+                    let x = 347. + 62. * (i % 4) as f32;
+                    let y = 53. + 60. * (i / 4) as f32;
+                    let cell = p.area(x, y, 57., 57.);
+                    let hit = ui.interact(
+                        cell,
+                        ui.id().with(("roster ship", id)),
+                        Sense::click_and_drag(),
+                    );
+                    let owner_color = Art::livery(g.empires()[&ship.owner].color_rgb);
+                    let builder = ship
+                        .builder
+                        .and_then(|e| g.empires().get(&e))
+                        .map_or(owner_color, |e| Art::livery(e.color_rgb));
+                    let tex = a.fleet_ship(hull, builder, owner_color);
+                    if hit.hovered() || hit.has_focus() {
+                        self.scanned = Some(*id);
+                        picture(ui, &a.roster_marks[5], cell);
+                    }
+                    if self.selected.contains(id) {
+                        picture(ui, &a.roster_marks[4], cell);
+                    }
+                    fitted(ui, tex, cell.shrink(cell.height() * 0.12));
+                    if own && (ship.structure_damage > 0 || ship.armor_damage > 0) {
+                        label(
+                            ui,
+                            a,
+                            p.area(x, y + 43., 57., 13.),
+                            "Damaged",
+                            cell.height() * 0.16,
+                            AMBER,
+                        );
+                    }
+                    let accessible = if own {
+                        ship.name.as_str()
+                    } else {
+                        hull.name.as_str()
+                    };
+                    hit.widget_info(|| WidgetInfo::labeled(WidgetType::Button, own, accessible));
+                    if own && !self.relocation {
+                        if hit.secondary_clicked() {
+                            self.inspect = Some((*id, ship.name.clone()));
+                        }
+                        if hit.clicked() || hit.drag_started() {
+                            let on = !self.selected.contains(id);
+                            if on {
+                                self.selected.insert(*id);
+                            } else {
+                                self.selected.remove(id);
+                            }
+                            self.drag = hit.drag_started().then_some(on);
+                        }
+                        if hit.contains_pointer()
+                            && let Some(on) = self.drag
+                        {
+                            if on {
+                                self.selected.insert(*id);
+                            } else {
+                                self.selected.remove(id);
+                            }
+                        }
+                    }
+                    hit.on_hover_text(accessible);
+                }
+                let scanned = self
+                    .scanned
+                    .filter(|id| members.contains(id))
+                    .or_else(|| self.selected.first().copied())
+                    .or_else(|| members.first().copied());
+                if let Some(id) = scanned {
+                    let ship = &g.ships()[&id];
+                    let name = if own {
+                        &ship.name
+                    } else {
+                        &c.hulls()[&ship.hull_id].name
+                    };
+                    label(
+                        ui,
+                        a,
+                        p.area(18., 284., 302., 26.),
+                        name,
+                        p.rect.height() * 0.042,
+                        AMBER,
+                    );
+                    if own {
+                        for (i, line) in [
+                            format!(
+                                "{} · ship #{} · crew XP {}",
+                                c.hulls()[&ship.hull_id].name,
+                                id.0,
+                                ship.crew_experience
+                            ),
+                            format!(
+                                "Armor damage {} · structure damage {}",
+                                ship.armor_damage, ship.structure_damage
+                            ),
+                            format!(
+                                "{} selected · {} in group",
+                                self.selected.len(),
+                                members.len()
+                            ),
+                        ]
+                        .into_iter()
+                        .enumerate()
+                        {
+                            label(
+                                ui,
+                                a,
+                                p.area(18., 315. + i as f32 * 24., 302., 21.),
+                                line,
+                                p.rect.height() * 0.029,
+                                Color32::LIGHT_BLUE,
+                            );
+                        }
+                    }
+                }
+                if let Some(star) = active
+                    && let Some(col) = g
+                        .colonies()
+                        .values()
+                        .find(|col| col.owner == owner && col.star_id == star)
+                    && let Some(at) = col.relocation
+                {
+                    label(
+                        ui,
+                        a,
+                        p.area(19., 402., 300., 22.),
+                        format!("Shipyard route to {}", g.stars()[&at].name),
+                        p.rect.height() * 0.03,
+                        AMBER,
+                    );
+                }
+                let reservations = g
+                    .colonies()
+                    .values()
+                    .filter(|col| col.owner == owner)
+                    .flat_map(|col| {
+                        col.build_queue.iter().filter_map(move |item| match item {
+                            BuildItem::Reserved(r) => Some(format!(
+                                "{} · {} #{} · {} PP",
+                                col.name, r.name, r.ship.0, r.price
+                            )),
+                            _ => None,
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                if !reservations.is_empty() {
+                    let r = p.area(19., 432., 300., 27.);
+                    label(
+                        ui,
+                        a,
+                        r,
+                        format!("{} shipyard reservations", reservations.len()),
+                        r.height() * 0.55,
+                        AMBER,
+                    );
+                    if plate(ui, r, "shipyard reservations", "Inspect reservations").clicked() {
+                        self.message = Some(reservations.join("\n"));
+                    }
+                }
+                if controls(
+                    ui,
+                    6,
+                    348.,
+                    380.,
+                    "All",
+                    false,
+                    own && !members.is_empty() && !self.relocation,
+                ) {
+                    if self.selected.len() == members.len() {
+                        self.selected.clear();
+                    } else {
+                        self.selected = members.iter().copied().collect();
+                    }
+                }
+                if controls(ui, 7, 441., 380., "Relocate", self.relocation, true) {
+                    self.relocation = !self.relocation;
+                    self.source = None;
+                    self.selected.clear();
+                }
+                if controls(
+                    ui,
+                    8,
+                    549.,
+                    380.,
+                    "Scrap",
+                    false,
+                    own && !self.selected.is_empty() && !self.relocation,
+                ) {
+                    match g.scrap_offer(c, owner, &self.selected) {
+                        Ok(offer) => {
+                            let names = offer
+                                .ships
+                                .iter()
+                                .map(|id| g.ships()[id].name.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            let lines = vec![
+                                format!("Scrap {} ships?", offer.ships.len()),
+                                names,
+                                format!(
+                                    "Refund {} BC · release {} command",
+                                    offer.refund, offer.command
+                                ),
+                            ];
+                            self.pending =
+                                Some((PlayerCommand::ScrapShips { quote: offer }, lines));
+                        }
+                        Err(e) => self.message = Some(e.to_string()),
+                    }
+                }
+                if controls(ui, 11, 342., 430., "Leaders", false, own) {
+                    self.leaders = true;
+                }
+                close = controls(ui, 12, 556., 430., "Return", false, true);
+                if !child
+                    && self.relocation
+                    && (close
+                        || ui
+                            .input(|i| i.key_pressed(Key::Escape) || i.pointer.secondary_clicked()))
+                {
+                    self.relocation = false;
+                    self.source = None;
+                    cancel_mode = true;
+                    close = false;
+                }
+            });
+        if let Some((id, name)) = &mut self.inspect {
+            let m = Modal::new("roster detail".into()).show(ctx, |ui| {
+                let ship = &g.ships()[id];
+                ScrollArea::vertical()
+                    .max_height(ctx.screen_rect().height() * 0.62)
+                    .show(ui, |ui| prospects::detail(ui, c, ship));
+                ui.horizontal(|ui| {
+                    ui.label("Ship name");
+                    ui.text_edit_singleline(name);
+                });
+                ui.horizontal(|ui| {
+                    let save = ui
+                        .add_enabled(!name.trim().is_empty(), Button::new("Accept"))
+                        .clicked();
+                    let cancel = ui.button("Cancel").clicked();
+                    if save && name.trim() != ship.name {
+                        *cmd = Some(PlayerCommand::RenameShip {
+                            ship: *id,
+                            name: name.clone(),
+                        });
+                    }
+                    save || cancel
+                })
+                .inner
+            });
+            if m.inner || m.should_close() {
+                self.inspect = None;
+            }
+        } else if let Some((order, lines)) = &self.pending {
+            let (answer, dismiss) = crate::accounts::quote(ctx, a, lines, true);
+            if answer == Some(true) {
+                *cmd = Some(order.clone());
+            }
+            if answer.is_some() || dismiss {
+                self.pending = None;
+            }
+        } else if let Some(message) = &self.message {
+            let m = Modal::new("fleet notice".into()).show(ctx, |ui| {
+                ui.label(message);
+                ui.button("Return").clicked()
+            });
+            if m.inner || m.should_close() {
+                self.message = None;
+            }
+        } else if !child && !cancel_mode && (close || modal.should_close()) {
+            return false;
+        }
+        true
+    }
+}
