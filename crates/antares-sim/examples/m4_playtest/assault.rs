@@ -172,6 +172,7 @@ pub(super) fn campaign(c: &ContentRegistry, out: &Path) -> Result<()> {
             )
         };
         let fit = |name: &str, banks| Blueprint {
+            picture_variant: 0,
             name: name.into(),
             hull: "battleship".into(),
             shield: None,

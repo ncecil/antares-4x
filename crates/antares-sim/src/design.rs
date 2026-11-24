@@ -142,6 +142,8 @@ pub struct Fuel {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FiringArc {
     Forward,
+    ForwardExtended,
+    AftExtended,
     Aft,
     Left,
     Right,
@@ -172,6 +174,8 @@ impl WeaponBank {
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Blueprint {
+    #[serde(default)]
+    pub picture_variant: u8,
     pub shield: Option<String>,
     pub computer: Option<String>,
     pub name: String,
@@ -377,7 +381,10 @@ impl Empire {
             }
             let arc = if w.kind == WeaponKind::Beam {
                 match bank.arc {
-                    FiringArc::Left | FiringArc::Right => 25,
+                    FiringArc::ForwardExtended
+                    | FiringArc::AftExtended
+                    | FiringArc::Left
+                    | FiringArc::Right => 25,
                     FiringArc::All => 50,
                     _ => 0,
                 }
@@ -572,6 +579,7 @@ impl Blueprint {
     pub fn empty(hull: &str, name: &str) -> Self {
         Self {
             hull: hull.into(),
+            picture_variant: 0,
             name: name.into(),
             shield: None,
             computer: None,

@@ -18,6 +18,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M10 — Colony surface, construction and accounts** | Ready for independent review and human playtest | Reassign a group of residents, inspect and sell structures, edit the build queue and reconcile a purchase or tax change. |
 | **M11 — Empire management and information** | Ready for independent review and human playtest | Move a resident, direct a settlement ship, manage the fleet roster, find an application and respond to an approach report. |
 | **M12 — Title, setup, custom races and Game** | Ready for independent review and human playtest | Found a stock or custom empire, choose a banner, name two saves, resume a checkpoint and change session settings. |
+| **M13 — Research, design and refit** | Ready for independent review and human playtest | Inspect an application, make a mandatory research or Mutation choice, edit a blueprint and follow one veteran through refit and purchase. |
 
 ## Launch
 
@@ -35,6 +36,30 @@ cargo run -p antares-app -- --save saves/quicksave.json
 ```
 
 **Game → Save** and **Load Game** show nine named manual slots and a reserved **Continue** checkpoint in the active profile. For older playtests that refer to `saves/quicksave.json`, select **Quicksave** and then **Save** or **Load**. That path is relative to the working directory. The CLI accepts either kind of save.
+
+## Milestone 13 research, design and refit
+
+Allow about ten minutes. Use **820×560** and **1600×900**. From the repository root, launch Xami for the voluntary research and shipyard checks. Relaunch the same file to undo a decision. The profile and the two diagnostic saves below are disposable.
+
+```bash
+cargo build -p antares-app
+test -f saves/m3/modernization.json || cargo run --release -p antares-sim --example m3_playtest -- saves/m3 1
+app="$PWD/target/debug/antares-app"
+xami="$PWD/saves/m3/modernization.json"
+run=$(mktemp -d)
+export ANTARES_PROFILE_DIR="$run/profile"
+jq '.state.empires["0"].active_research = "ion_drive" | .state.empires["0"].research_progress = 2000' "$xami" > "$run/breakthrough.json"
+jq '.state.empires["0"].known_techs += ["evolutionary_mutation"]' "$xami" > "$run/mutation.json"
+"$app" --save "$xami"
+```
+
+1. Press **R** immediately after load. Open a discipline header, page through its tree, then **Return**. Right-click an offered application to inspect its description and full cost. Return and select the application with a primary click. Reopen Research to check the project. **Cancel** closes voluntary research.
+2. Run `"$app" --save "$run/breakthrough.json"`, advance one turn, continue through GNN and close the summary after reading the Ion Drive discovery. Try **Escape** on the scientist screen, inspect a sibling, then select **Anti-Matter Bomb**. Run `"$app" --save "$run/mutation.json"`. The Mutation board opens on load. Select **+1 Food** and watch four spare picks become zero. Try **Undo**, select the trait again and **Accept**. The empire still needs a research project. On a separate replay, **Cancel** preserves the unspent Mutation.
+3. Relaunch Xami. Open **Colonies** with **C**, scroll down to **Xami 3**, then click its current production in the right column to open the yard. **Design → Courier II** opens the template. Increase and decrease the laser count, try the picture arrows, open its occupied bank and compare the forward and extended arcs. Browse an empty bank, toggle a weapon filter and try a missile magazine. **Cancel** returns from the child. Inspect an occupied special, shield and computer. **Clear → Cancel** discards the whole edit. To publish separately, choose **New design**, name and fit it, then **Build**. Check the selected blueprint in the yard. Selecting its offer adds it to the draft queue.
+4. At Xami choose **Refit**, then the ship in the first bay, **Courier 17 (#16)**. The installed laser fit costs **24 PP**. Hover **Courier II** to compare its laser and Stealth Field, **34 PP** replacement and **20 PP** refit. **Go to design screen** opens the veteran's private draft. Edit its bank, then **Cancel**. The template picker still names Courier 17. Click Courier II, decline once and confirm the second time. The purchase screen shows **Buy for 80 BC**. Decline once, then buy. **Return to yard → Accept → Escape** returns to the map. Advance one turn, continue the broadcast and click the refit completion row. Check ship **#16**, its laser, Stealth Field and **8 space free**.
+5. On a fresh Xami replay, use the private designer to select **Fwd Ext** and **Heavy Mount** on the installed laser. Accept the weapon, **Build**, then confirm the **8 PP** refit. Buying costs **28 BC**. Its next-turn report opens the same veteran with **9 space free**. To check Strategic mode, start a **Strategic** game, visit **Home colony → Change → Design**, inspect a standard design, and use **Return**. Its fit and price stay fixed when clicking the hull, bank or former Clear position.
+
+[Selector and Mutation comparisons](docs/presentation-audit.md#m13-research-and-evolutionary-mutation) · [Designer and refit comparisons](docs/presentation-audit.md#m13-designer-and-physical-refit)
 
 ## Milestone 12 title, founding and Game
 

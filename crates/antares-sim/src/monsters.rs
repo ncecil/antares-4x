@@ -67,6 +67,7 @@ impl EncounterDesign {
             origin: None,
             original_price: self.price,
             fit: Blueprint {
+                picture_variant: 0,
                 name: self.name.clone(),
                 hull: h.id.clone(),
                 shield: Some(self.shield.clone()),

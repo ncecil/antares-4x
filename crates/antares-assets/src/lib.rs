@@ -188,6 +188,8 @@ pub enum PanelArt {
     Tax,
     Construction,
     Designer,
+    RefitBay,
+    RefitTemplates,
     TurnSummary,
     Broadcast,
     Council,
@@ -232,6 +234,9 @@ pub struct AssetAtlas {
     pub antares_planet: RgbaImage,
     pub monster_hulls: BTreeMap<usize, Vec<RgbaImage>>,
     pub combat_hulls: Vec<Vec<RgbaImage>>,
+    pub design_keys: BTreeMap<usize, [RgbaImage; 2]>,
+    pub station_panels: BTreeMap<usize, RgbaImage>,
+    pub refit_keys: Vec<[RgbaImage; 2]>,
     pub research_keys: BTreeMap<usize, [RgbaImage; 2]>,
     pub scientists: Vec<RgbaImage>,
     pub technology_names: Vec<String>,
@@ -328,11 +333,8 @@ impl AssetAtlas {
         for owner in 0..8 {
             let colors = ships.decode(owner * 50 + 49, |e| lbx::sprite_palette(e, &palette))?;
             for builder in 0..8 {
-                let shapes = [0, 8, 16, 24, 32, 43, 45, 46, 47].map(|i| builder * 50 + i);
-                fleet_hulls.insert(
-                    (builder, owner),
-                    ships.sprites(&colors, shapes.into_iter())?,
-                );
+                let shapes = (0..48).map(|i| builder * 50 + i);
+                fleet_hulls.insert((builder, owner), ships.sprites(&colors, shapes)?);
             }
         }
         let picture = |name, index, pal: &Palette| {
@@ -356,6 +358,38 @@ impl AssetAtlas {
                 })
             })
             .collect::<Result<_, _>>()?;
+        let design = install.archive("DESIGN.LBX")?;
+        let design_colors = design.decode(0, |e| lbx::sprite_palette(e, &palette))?;
+        let mut design_keys = BTreeMap::new();
+        for range in [1..=11, 13..=16, 22..=27, 38..=42, 71..=71] {
+            design_keys.extend(range.clone().zip(keys(&design, range, &design_colors)?));
+        }
+        for i in (43..=47).chain(49..=66) {
+            design_keys.insert(
+                i,
+                design.decode(i, |e| {
+                    Ok([
+                        lbx::decode_keyframe(e, &design_colors, 1)?,
+                        lbx::decode_keyframe(e, &design_colors, 2)?,
+                    ])
+                })?,
+            );
+        }
+        let station_panels = [28, 29, 30, 32, 33, 34, 35, 36, 37, 48, 68, 69, 70]
+            .into_iter()
+            .map(|i| Ok((i, design.decode(i, |e| decode_sprite(e, &design_colors))?)))
+            .collect::<Result<_, AssetError>>()?;
+        let refit = install.archive("REFITPUP.LBX")?;
+        let refit_colors = refit.decode(0, |e| lbx::sprite_palette(e, &colony_palette))?;
+        panels.insert(
+            RefitBay,
+            refit.decode(0, |e| decode_sprite(e, &refit_colors))?,
+        );
+        panels.insert(
+            RefitTemplates,
+            refit.decode(4, |e| decode_sprite(e, &refit_colors))?,
+        );
+        let refit_keys = keys(&refit, 1..=3, &refit_colors)?;
         let menu = install.archive("MAINMENU.LBX")?;
         let menu_colors = menu.decode(2, |e| lbx::sprite_palette(e, &base))?;
         panels.insert(Title, menu.decode(2, |e| decode_sprite(e, &menu_colors))?);
@@ -532,7 +566,7 @@ impl AssetAtlas {
         for group in 0..8 {
             let palette =
                 combat.decode(45 * group + 44, |e| lbx::sprite_palette(e, &combat_palette))?;
-            for hull in [0, 8, 16, 24, 32, 43, 40, 41, 42] {
+            for hull in 0..44 {
                 let entry = group * 45 + hull;
                 combat_hulls.push(
                     [0, 8, 16]
@@ -659,8 +693,14 @@ impl AssetAtlas {
             antaran_room,
             antares_planet,
             monster_hulls,
-            hull_images: fleet_hulls[&(4, 4)].clone(),
+            hull_images: [0, 8, 16, 24, 32, 43, 45, 46, 47]
+                .into_iter()
+                .map(|i| fleet_hulls[&(4, 4)][i].clone())
+                .collect(),
             fleet_hulls,
+            design_keys,
+            station_panels,
+            refit_keys,
             research_keys,
             scientists,
             technology_names: install

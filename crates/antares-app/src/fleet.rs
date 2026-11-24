@@ -216,7 +216,14 @@ pub fn show(
             .encounter_picture(ship)
             .and_then(|i| a.monster_hulls.get(&i))
             .and_then(|images| images.first())
-            .unwrap_or_else(|| a.fleet_ship(hull, builder, owner));
+            .unwrap_or_else(|| {
+                a.ship_variant(
+                    hull,
+                    builder,
+                    owner,
+                    ship.fitted.as_ref().map_or(0, |f| f.fit.picture_variant),
+                )
+            });
         fitted(ui, portrait, cell.shrink(3. * unit));
         let label = if own { &ship.name } else { &hull.hull_class };
         let hit = plate(ui, cell, ("fleet hull", id), label);

@@ -11,6 +11,15 @@ pub struct RefitOffer {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CustomRefitOffer {
+    pub ship: ShipId,
+    pub colony: ColonyId,
+    pub fitted: FittedShip,
+    pub price: i32,
+    pub displaced: Option<BuildItem>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScrapOffer {
     pub ships: BTreeSet<ShipId>,
     pub refund: i32,
@@ -26,6 +35,66 @@ impl GameState {
         ship: ShipId,
         design: DesignId,
     ) -> Result<RefitOffer, CommandError> {
+        let yard = self.owned_colony(owner, colony)?;
+        let design = self.empires[&owner].design_offer(c, design)?;
+        self.check_product(c, yard, &BuildItem::Design(design.clone()))?;
+        let (price, displaced) =
+            self.refit_terms(c, owner, colony, ship, &design.hull, design.price)?;
+        Ok(RefitOffer {
+            ship,
+            colony,
+            design,
+            price,
+            displaced,
+        })
+    }
+
+    pub fn custom_refit_offer(
+        &self,
+        c: &ContentRegistry,
+        owner: EmpireId,
+        colony: ColonyId,
+        ship: ShipId,
+        fit: &Blueprint,
+    ) -> Result<CustomRefitOffer, CommandError> {
+        let yard = self.owned_colony(owner, colony)?;
+        let e = &self.empires[&owner];
+        if e.ship_rules != ShipRules::Tactical {
+            return Err(CommandError::Order(
+                "Custom refits require tactical ship rules",
+            ));
+        }
+        self.check_product(c, yard, &BuildItem::Ship(fit.hull.clone()))?;
+        let quote = e.fit_quote(c, fit)?;
+        if quote.free_space() < 0 {
+            return Err(CommandError::InsufficientSpace(-quote.free_space()));
+        }
+        let (price, displaced) =
+            self.refit_terms(c, owner, colony, ship, &fit.hull, quote.price)?;
+        let fitted = FittedShip {
+            origin: None,
+            fit: fit.clone(),
+            original_price: quote.price,
+            quote,
+        };
+        Ok(CustomRefitOffer {
+            ship,
+            colony,
+            fitted,
+            price,
+            displaced,
+        })
+    }
+
+    fn refit_terms(
+        &self,
+        c: &ContentRegistry,
+        owner: EmpireId,
+        colony: ColonyId,
+        ship: ShipId,
+        hull_id: &str,
+        full_price: i32,
+    ) -> Result<(i32, Option<BuildItem>), CommandError> {
         let yard = self.owned_colony(owner, colony)?;
         let s = self
             .ships
@@ -43,14 +112,12 @@ impl GameState {
         if yard.blockaded || yard.outpost || yard.population() == 0 {
             return Err(CommandError::Order("The yard is unavailable"));
         }
-        let e = &self.empires[&owner];
-        let design = e.design_offer(c, design)?;
-        if !s.fitted.as_ref().is_some_and(|f| f.fit.hull == design.hull) {
+        if !s.fitted.as_ref().is_some_and(|f| f.fit.hull == hull_id) {
             return Err(CommandError::Order(
                 "Select a blueprint of the same combat hull class",
             ));
         }
-        self.check_product(c, yard, &BuildItem::Design(design.clone()))?;
+
         if yard.paid_work > 0
             || matches!(yard.build_queue.first(),Some(BuildItem::Reserved(r)) if r.veteran.is_some())
         {
@@ -62,16 +129,14 @@ impl GameState {
             .equipment
             .classes
             .iter()
-            .find(|h| h.id == design.hull)
-            .ok_or_else(|| missing("combat hull", &design.hull))?;
-        let price = (2 * i64::from(design.price - s.recorded_price)).max(i64::from(hull.price / 4));
-        Ok(RefitOffer {
-            ship,
-            colony,
-            design,
-            price: crate::economy::amount(price)?,
-            displaced: yard.build_queue.first().cloned(),
-        })
+            .find(|h| h.id == hull_id)
+            .ok_or_else(|| missing("combat hull", hull_id))?;
+        let price = (2 * (i64::from(full_price) - i64::from(s.recorded_price)))
+            .max(i64::from(hull.price / 4));
+        Ok((
+            crate::economy::amount(price)?,
+            yard.build_queue.first().cloned(),
+        ))
     }
 
     pub(crate) fn take_ship(&mut self, id: ShipId) -> Ship {
@@ -96,23 +161,46 @@ impl GameState {
         }
         let e = &self.empires[&owner];
         let fitted = e.fitted(c, &e.library[&offer.design.id])?;
-        let veteran = self.take_ship(offer.ship);
-        let yard = self.colonies.get_mut(&offer.colony).unwrap();
+        self.reserve_refit(owner, offer.colony, offer.ship, fitted, offer.price);
+        Ok(())
+    }
+    pub(crate) fn begin_custom_refit(
+        &mut self,
+        c: &ContentRegistry,
+        owner: EmpireId,
+        offer: CustomRefitOffer,
+    ) -> Result<(), CommandError> {
+        if self.custom_refit_offer(c, owner, offer.colony, offer.ship, &offer.fitted.fit)? != offer
+        {
+            return Err(CommandError::StaleDesign);
+        }
+        self.reserve_refit(owner, offer.colony, offer.ship, offer.fitted, offer.price);
+        Ok(())
+    }
+    fn reserve_refit(
+        &mut self,
+        owner: EmpireId,
+        colony: ColonyId,
+        ship: ShipId,
+        fitted: FittedShip,
+        price: i32,
+    ) {
+        let veteran = self.take_ship(ship);
+        let yard = self.colonies.get_mut(&colony).unwrap();
         let end = usize::from(!yard.build_queue.is_empty());
         let order = Reservation {
-            ship: offer.ship,
-            colony: offer.colony,
+            ship,
+            colony,
             owner,
-            hull: offer.design.hull,
+            hull: fitted.fit.hull.clone(),
             name: format!("Refit {}", veteran.name),
-            price: offer.price,
+            price,
             fitted: Some(Box::new(fitted)),
             veteran: Some(Box::new(veteran)),
         };
         yard.build_queue
             .splice(..end, [BuildItem::Reserved(Box::new(order))]);
         yard.auto_build = false;
-        Ok(())
     }
     pub(crate) fn remove_refit(
         &mut self,

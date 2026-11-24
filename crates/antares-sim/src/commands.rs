@@ -68,6 +68,9 @@ pub enum PlayerCommand {
     InspectTargets {
         fleet: FleetId,
     },
+    BeginCustomRefit {
+        quote: Box<CustomRefitOffer>,
+    },
     BeginRefit {
         quote: Box<RefitOffer>,
     },
@@ -570,6 +573,9 @@ impl GameState {
             }
             PlayerCommand::Eradication { colony, enabled } => {
                 self.set_eradication(content, empire, colony, enabled)?
+            }
+            PlayerCommand::BeginCustomRefit { quote } => {
+                self.begin_custom_refit(content, empire, *quote)?
             }
             PlayerCommand::BeginRefit { quote } => self.begin_refit(content, empire, *quote)?,
             PlayerCommand::RemoveRefit { colony, ship } => {

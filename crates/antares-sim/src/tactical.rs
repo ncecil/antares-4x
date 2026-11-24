@@ -596,6 +596,8 @@ impl TacticalBattle {
         let arc = match b.fit.arc {
             FiringArc::All => true,
             FiringArc::Forward => matches!(relative, 0 | 1 | 7),
+            FiringArc::ForwardExtended => matches!(relative, 0..=2 | 6..=7),
+            FiringArc::AftExtended => (2..=6).contains(&relative),
             FiringArc::Right => (1..=3).contains(&relative),
             FiringArc::Aft => (3..=5).contains(&relative),
             FiringArc::Left => (5..=7).contains(&relative),
@@ -1879,6 +1881,44 @@ mod tests {
         };
         let battle = (**b).clone();
         (g, c, battle)
+    }
+    #[test]
+    fn extended_arcs_cover_both_flanks_and_preserve_the_blind_side() {
+        let (_, c, mut battle) = scene();
+        let source = BattleId(0);
+        let target = BattleId(1);
+        battle.ships[1].owner = battle.target.defender;
+        battle.ships[0].facing = 0;
+        battle.ships[0].position = [5, 5];
+        battle.ships[0].banks = vec![TacticalBank {
+            fit: WeaponBank::standard(weapon(&c, "laser_cannon").unwrap(), 1),
+            working: 1,
+            ready: true,
+            ammunition: 0,
+            deployed: 0,
+            repeated: false,
+            recharge: 0,
+        }];
+        for (arc, expected) in [
+            (
+                FiringArc::ForwardExtended,
+                [true, true, true, false, false, false, true, true],
+            ),
+            (
+                FiringArc::AftExtended,
+                [false, false, true, true, true, true, true, false],
+            ),
+        ] {
+            battle.ships[0].banks[0].fit.arc = arc;
+            for ([dx, dy], inside) in DIRECTIONS.into_iter().zip(expected) {
+                battle.ships[1].position = [5 + dx, 5 + dy];
+                assert_eq!(
+                    battle.inspect_fire(&c, source, 0, target).is_ok(),
+                    inside,
+                    "{arc:?} at ({dx}, {dy})"
+                );
+            }
+        }
     }
     #[test]
     fn initiative_wait_time_warp_and_damage_to_one_shield_face() {

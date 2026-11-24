@@ -467,7 +467,7 @@ impl Campaign {
             && self.help.is_none()
             && !ctx.wants_keyboard_input()
             && self.accounts.is_none()
-            && !matches!(&self.screen,Screen::Build(b) if b.designer.is_some() || b.confirming)
+            && !matches!(&self.screen,Screen::Build(b) if b.designer.is_some() || b.choosing_design || b.confirming)
             && !self.info.open
             && self.defense.is_none()
             && self.ops.is_none()
@@ -1116,6 +1116,11 @@ impl Campaign {
             } else {
                 None
             };
+            let publication = if let PlayerCommand::PublishDesign { previous, .. } = &cmd {
+                Some(previous.map(|(id, _)| id))
+            } else {
+                None
+            };
             let end_turn = matches!(cmd, PlayerCommand::EndTurn);
             if end_turn
                 && prefs.autosave_due(self.game.turn())
@@ -1134,6 +1139,14 @@ impl Campaign {
             }
             match result {
                 Ok(events) => {
+                    if let (Some(previous), Screen::Build(draft)) = (publication, &mut self.screen)
+                    {
+                        let empire = &self.game.empires()[&self.game.player_empire()];
+                        let id = previous.or_else(|| empire.library.keys().next_back().copied());
+                        if let Some(offer) = id.and_then(|id| empire.design_offer(c, id).ok()) {
+                            draft.published(offer);
+                        }
+                    }
                     if world_order {
                         self.map.world_order = None;
                     }

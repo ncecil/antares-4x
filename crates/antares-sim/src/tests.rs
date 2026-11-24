@@ -4186,3 +4186,65 @@ fn expedition_marker_refers_to_the_named_ship_and_persisted_course() {
     }
     assert_eq!(g, loaded);
 }
+
+#[test]
+fn private_refit_validates_the_offer_and_keeps_the_library_and_sister() {
+    let mut g = game();
+    let owner = g.player_empire;
+    let yard = ColonyId(0);
+    let ship = g
+        .ships
+        .values()
+        .find(|s| s.owner == owner && s.fitted.is_some())
+        .unwrap()
+        .clone();
+    let mut fit = ship.fitted.as_ref().unwrap().fit.clone();
+    fit.picture_variant = 7;
+    let templates = g.empires[&owner].library.clone();
+    let quote = g
+        .custom_refit_offer(pack(), owner, yard, ship.id, &fit)
+        .unwrap();
+    let mut stale = quote.clone();
+    stale.price += 1;
+    rejected(
+        &mut g,
+        owner,
+        PlayerCommand::BeginCustomRefit {
+            quote: Box::new(stale),
+        },
+        CommandError::StaleDesign,
+    );
+    run(
+        &mut g,
+        PlayerCommand::BeginCustomRefit {
+            quote: Box::new(quote),
+        },
+    );
+    let (head, price) = g.buy_quote(pack(), yard).unwrap();
+    run(
+        &mut g,
+        PlayerCommand::Buy {
+            colony_id: yard,
+            head,
+            price,
+        },
+    );
+    let mut resumed = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+    assert_eq!(
+        run(&mut resumed, PlayerCommand::EndTurn),
+        run(&mut g, PlayerCommand::EndTurn)
+    );
+    assert_eq!(resumed, g);
+    let completed = &g.ships[&ship.id];
+    assert_eq!(completed.name, ship.name);
+    assert_eq!(completed.fitted.as_ref().unwrap().fit, fit);
+    assert_eq!(completed.fitted.as_ref().unwrap().origin, None);
+    assert_eq!(g.empires[&owner].library, templates);
+    assert!(
+        g.ships
+            .values()
+            .filter(|s| s.id != ship.id)
+            .filter_map(|s| s.fitted.as_ref())
+            .all(|f| f.fit.picture_variant != 7)
+    );
+}

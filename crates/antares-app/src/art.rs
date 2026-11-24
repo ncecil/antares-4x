@@ -37,6 +37,9 @@ pub struct Art {
     pub antares_planet: TextureHandle,
     pub monster_hulls: std::collections::BTreeMap<usize, Vec<TextureHandle>>,
     pub combat_hulls: Vec<Vec<TextureHandle>>,
+    pub design_keys: BTreeMap<usize, [TextureHandle; 2]>,
+    pub station_panels: BTreeMap<usize, TextureHandle>,
+    pub refit_keys: Vec<[TextureHandle; 2]>,
     pub research_keys: BTreeMap<usize, [TextureHandle; 2]>,
     pub scientists: Vec<TextureHandle>,
     pub panels: BTreeMap<PanelArt, TextureHandle>,
@@ -327,6 +330,22 @@ impl Art {
                     )
                 })
                 .collect(),
+            design_keys: a
+                .design_keys
+                .iter()
+                .map(|(&i, pair)| {
+                    (
+                        i,
+                        std::array::from_fn(|j| pixel_art(format!("Design {i}/{j}"), &pair[j])),
+                    )
+                })
+                .collect(),
+            station_panels: a
+                .station_panels
+                .iter()
+                .map(|(&i, img)| (i, pixel_art(format!("Equipment {i}"), img)))
+                .collect(),
+            refit_keys: button_textures("Refit", &a.refit_keys),
             research_keys: a
                 .research_keys
                 .iter()
@@ -512,29 +531,41 @@ impl Art {
         self.fleet_ship(hull, 4, 4)
     }
     pub fn fleet_ship(&self, hull: &Hull, builder: usize, owner: usize) -> &TextureHandle {
-        let class = match hull.hull_class.as_str() {
-            "Frigate" => 0,
-            "Destroyer" => 1,
-            "Cruiser" => 2,
-            "Battleship" => 3,
-            "Titan" => 4,
-            "Doom Star" => 5,
-            "Colony" => 6,
-            "Outpost" => 7,
-            "Transport" => 8,
-            _ => 0,
+        self.ship_variant(hull, builder, owner, 0)
+    }
+    pub fn ship_variant(
+        &self,
+        hull: &Hull,
+        builder: usize,
+        owner: usize,
+        variant: u8,
+    ) -> &TextureHandle {
+        let variant = usize::from(variant % 8);
+        let shape = match hull.hull_class.as_str() {
+            "Destroyer" => 8 + variant,
+            "Cruiser" => 16 + variant,
+            "Battleship" => 24 + variant,
+            "Titan" => 32 + variant,
+            "Doom Star" => 43,
+            "Colony" => 45,
+            "Outpost" => 46,
+            "Transport" => 47,
+            _ => variant,
         };
-        &self.fleet_hulls[&(builder, owner)][class]
+        &self.fleet_hulls[&(builder, owner)][shape]
     }
     pub fn project(
         &self,
         content: &ContentRegistry,
         item: &BuildItem,
-        race: Option<usize>,
+        empire: &antares_sim::Empire,
     ) -> Option<&TextureHandle> {
+        let color = Self::livery(empire.color_rgb);
         match item {
             BuildItem::Project(id) => match content.projects().get(id)?.kind {
-                antares_sim::ProjectKind::Spy => self.citizens.get(41 + race?),
+                antares_sim::ProjectKind::Spy => {
+                    self.citizens.get(41 + empire.race(content).original_index?)
+                }
                 antares_sim::ProjectKind::Android(_) => self.citizens.get(39),
                 antares_sim::ProjectKind::Freight => {
                     self.ships.get(ShipIconKind::Freighter as usize)
@@ -545,8 +576,18 @@ impl Art {
             BuildItem::Building(id) | BuildItem::Site(id, _) => self
                 .structures
                 .get(&content.buildings().get(id)?.original_product?),
-            BuildItem::Design(o) => Some(self.ship(content.hulls().get(&o.hull)?)),
-            BuildItem::Reserved(r) => Some(self.ship(content.hulls().get(&r.hull)?)),
+            BuildItem::Design(o) => Some(self.ship_variant(
+                content.hulls().get(&o.hull)?,
+                color,
+                color,
+                empire.library.get(&o.id)?.current.fit.picture_variant,
+            )),
+            BuildItem::Reserved(r) => Some(self.ship_variant(
+                content.hulls().get(&r.hull)?,
+                color,
+                color,
+                r.fitted.as_ref().map_or(0, |f| f.fit.picture_variant),
+            )),
             BuildItem::Ship(id) => Some(self.ship(content.hulls().get(id)?)),
         }
     }

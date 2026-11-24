@@ -588,17 +588,7 @@ pub fn detail(ui: &mut Ui, c: &ContentRegistry, s: &Ship) {
             tech_name(c, &q.computer)
         ));
         for b in &f.fit.banks {
-            ui.label(format!(
-                "{} × {} · {:?}{}",
-                b.count,
-                tech_name(c, &b.weapon),
-                b.arc,
-                if b.ammunition > 0 {
-                    format!(" · {} shots", b.ammunition)
-                } else {
-                    String::new()
-                }
-            ));
+            ui.label(super::designer::bank_summary(c, b));
         }
         for k in &f.fit.specials {
             ui.label(tech_name(c, k));

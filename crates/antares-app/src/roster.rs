@@ -354,7 +354,12 @@ impl Roster {
                         .builder
                         .and_then(|e| g.empires().get(&e))
                         .map_or(owner_color, |e| Art::livery(e.color_rgb));
-                    let tex = a.fleet_ship(hull, builder, owner_color);
+                    let tex = a.ship_variant(
+                        hull,
+                        builder,
+                        owner_color,
+                        ship.fitted.as_ref().map_or(0, |f| f.fit.picture_variant),
+                    );
                     if hit.hovered() || hit.has_focus() {
                         self.scanned = Some(*id);
                         picture(ui, &a.roster_marks[5], cell);

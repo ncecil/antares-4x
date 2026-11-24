@@ -385,7 +385,16 @@ impl Battlefield {
                         {
                             &frames[folded]
                         } else {
-                            &a.combat_hulls[(builder.0 as usize % 8) * 9 + s.hull.min(5)][folded]
+                            let variant = ship
+                                .fitted
+                                .as_ref()
+                                .map_or(0, |f| usize::from(f.fit.picture_variant % 8));
+                            let shape = if s.hull < 5 { s.hull * 8 + variant } else { 43 };
+                            let color = g
+                                .empires()
+                                .get(&builder)
+                                .map_or(builder.0 as usize % 8, |e| Art::livery(e.color_rgb));
+                            &a.combat_hulls[color * 44 + shape][folded]
                         }
                     }
                     CombatObject::Installation { colony, building } => {
@@ -400,8 +409,11 @@ impl Battlefield {
                                 .position(|o| &o.building == building)
                                 .unwrap_or(0)
                                 .min(2);
-                            &a.combat_hulls
-                                [(g.colonies()[colony].owner.0 as usize % 8) * 9 + 6 + tier][0]
+                            &a.combat_hulls[Art::livery(
+                                g.empires()[&g.colonies()[colony].owner].color_rgb,
+                            ) * 44
+                                + 40
+                                + tier][0]
                         }
                     }
                 };

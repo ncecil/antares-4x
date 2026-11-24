@@ -1,4 +1,7 @@
-use super::art::*;
+use super::{
+    art::*,
+    management::{PointerEnter, frame_dialog, label, metal_action},
+};
 use antares_sim::*;
 use eframe::egui::*;
 
@@ -15,6 +18,7 @@ pub struct Construction {
     row: Option<usize>,
     warning: Option<String>,
     pub confirming: bool,
+    pub choosing_design: bool,
 }
 impl Construction {
     pub fn new(colony: &Colony) -> Self {
@@ -31,7 +35,61 @@ impl Construction {
             row: None,
             warning: None,
             confirming: false,
+            choosing_design: false,
         }
+    }
+    pub fn published(&mut self, offer: DesignOffer) {
+        // Only offers in this uncommitted queue follow the edited library entry.
+        // A reservation already contains the exact fit the shipyard accepted.
+        for item in &mut self.queue {
+            if matches!(item, BuildItem::Design(old) if old.id == offer.id) {
+                *item = BuildItem::Design(offer.clone());
+            }
+        }
+        self.selected = Some(BuildItem::Design(offer));
+    }
+    fn pick_design(&mut self, ctx: &Context, c: &ContentRegistry, e: &Empire, a: &Art) {
+        let modal = frame_dialog(ctx, a, "choose design", vec2(420., 365.), |ui, p| {
+            label(
+                ui,
+                a,
+                p.area(30., 23., 253., 21.),
+                "Choose a blueprint",
+                p.rect.height(),
+                AMBER,
+            );
+            let mut rows = ui.new_child(UiBuilder::new().max_rect(p.area(35., 54., 243., 115.)));
+            ScrollArea::vertical()
+                .id_salt("blueprints")
+                .show(&mut rows, |ui| {
+                    for d in e.library.values().filter(|d| !d.retired) {
+                        let fit = &d.current.fit;
+                        let name = format!("{} · {}", fit.name, c.hulls()[&fit.hull].name);
+                        let (row, hit) = ui.allocate_exact_size(
+                            vec2(ui.available_width(), p.rect.height() / 16.),
+                            Sense::click(),
+                        );
+                        if hit.hovered() || hit.has_focus() {
+                            ui.painter()
+                                .rect_filled(row, 0., Color32::from_white_alpha(25));
+                        }
+                        a.fonts[1].paint_aligned(
+                            ui.painter(),
+                            row,
+                            &name,
+                            row.height() * 0.84,
+                            AMBER,
+                            Align::Min,
+                        );
+                        if hit.activated() {
+                            self.designer =
+                                Some(super::designer::Designer::new(c, e, Some(d.current.id)));
+                        }
+                    }
+                });
+            metal_action(ui, a, p.area(110., 177., 93., 24.), "Cancel", true).activated()
+        });
+        self.choosing_design = !(self.designer.is_some() || modal.inner || modal.should_close());
     }
     pub fn refresh_after_fleet_order(&mut self, colony: &Colony) {
         if self.original_queue != colony.build_queue {
@@ -136,6 +194,11 @@ impl Construction {
             }
             return false;
         }
+        let mut parent = ui.new_child(UiBuilder::new().max_rect(ui.max_rect()));
+        if self.choosing_design {
+            parent.disable();
+        }
+        let ui = &mut parent;
         let planet = &g.planets()[&colony.planet_id];
         let p = Panel::scene(ui);
         picture(ui, &a.panels[&PanelArt::ColonySky], p.rect);
@@ -258,9 +321,7 @@ impl Construction {
         if let Some(item) = hovered.or_else(|| self.selected.clone()) {
             let name = item.label(c);
             let cost = g.project_cost(c, colony, &item).unwrap_or(0);
-            if let Some(tex) =
-                a.project(c, &item, g.empires()[&colony.owner].race(c).original_index)
-            {
+            if let Some(tex) = a.project(c, &item, e) {
                 fitted(ui, tex, p.area(206., 13., 78., 81.));
             }
             p.text(ui, p.area(299., 13., 163., 26.), name, 14., AMBER);
@@ -502,6 +563,7 @@ impl Construction {
                     1 => self.auto_build = !self.auto_build,
                     2 => accept = true,
                     3 => self.show_fleet_ops = true,
+                    4 if e.ship_rules == ShipRules::Tactical => self.choosing_design = true,
                     4 => {
                         self.designer = Some(super::designer::Designer::new(
                             c,
@@ -517,6 +579,9 @@ impl Construction {
                     _ => self.repeat = !self.repeat,
                 }
             }
+        }
+        if self.choosing_design {
+            self.pick_design(ui.ctx(), c, e, a);
         }
         while accept && auto_delete && self.blocking(c).is_some() {
             self.remove_blocking_pass(c);

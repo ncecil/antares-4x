@@ -29,6 +29,7 @@ mod officers;
 mod packs;
 mod preferences;
 mod prospects;
+mod refit;
 mod research;
 mod roster;
 mod slots;

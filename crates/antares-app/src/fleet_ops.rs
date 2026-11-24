@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 pub struct FleetOps {
     pub roster: crate::roster::Roster,
     pub yard: Option<ColonyId>,
+    bay: Option<crate::refit::Bay>,
     selected: BTreeSet<ShipId>,
     focus: Option<ShipId>,
     revision: Option<DesignId>,
@@ -25,6 +26,7 @@ impl FleetOps {
     pub fn at(yard: ColonyId, remove: Option<ShipId>) -> Self {
         Self {
             yard: Some(yard),
+            bay: remove.is_none().then(crate::refit::Bay::default),
             confirm: remove.map(|ship| PlayerCommand::RemoveRefit { colony: yard, ship }),
             ..Default::default()
         }
@@ -39,6 +41,13 @@ impl FleetOps {
     ) -> bool {
         if self.yard.is_none() {
             return self.roster.show(ctx, g, c, a, cmd);
+        }
+        if let (Some(bay), Some(yard)) = (&mut self.bay, self.yard) {
+            let open = bay.show(ctx, g, c, a, yard, cmd);
+            if bay.orders {
+                self.bay = None;
+            }
+            return open;
         }
         let modal =
             Modal::new("fleet operations".into()).show(ctx, |ui| self.panel(ui, g, c, a, cmd));
