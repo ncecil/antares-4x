@@ -42,11 +42,11 @@ pub fn fleet(
         &a.panels[&PanelArt::FleetHeader],
         area(0., 0., 198., 35.),
     );
-    panel.text(
-        ui,
+    a.fonts[2].paint(
+        ui.painter(),
         area(7., 5., 184., 24.),
-        format!("{} Fleet {}", g.empires()[&f.owner].name, f.id.0),
-        15.,
+        &format!("{} Fleet {}", g.empires()[&f.owner].name, f.id.0),
+        15. * unit,
         Color32::LIGHT_GREEN,
     );
     let selected_ship = map
@@ -272,11 +272,11 @@ pub fn system(
     ui.interact(rect, ui.id().with("system panel"), Sense::click_and_drag());
     let p = Panel::new(rect, vec2(347., 273.));
     picture(ui, &a.panels[&PanelArt::System], rect);
-    p.text(
-        ui,
+    a.fonts[3].paint(
+        ui.painter(),
         p.area(11., 5., 325., 32.),
-        format!("Star System {}", star.name),
-        17.,
+        &format!("Star System {}", star.name),
+        17. * scale,
         Color32::from_rgb(150, 190, 241),
     );
     if plate(

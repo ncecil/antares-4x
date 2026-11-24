@@ -11,7 +11,9 @@ pub struct RgbaImage {
 pub mod audio;
 pub mod cinema;
 mod lbx;
+mod lettering;
 pub use lbx::{DecodeError, LbxArchive, Palette, decode_sprite, read_palette};
+pub use lettering::BitmapFont;
 
 use std::{
     collections::BTreeMap,
@@ -169,6 +171,12 @@ pub enum PanelArt {
 
 pub struct AssetAtlas {
     data_dir: PathBuf,
+    pub fonts: Vec<BitmapFont>,
+    pub cursor: RgbaImage,
+    pub console_keys: Vec<[RgbaImage; 2]>,
+    pub game_menu: RgbaImage,
+    pub volume_bar: RgbaImage,
+    pub game_keys: Vec<[RgbaImage; 2]>,
     pub race_portraits: Vec<RgbaImage>,
     pub officer_portraits: Vec<RgbaImage>,
     pub officer_names: Vec<(String, String)>,
@@ -215,6 +223,38 @@ impl AssetAtlas {
         if (console.width, console.height) != (640, 480) {
             return Err(AssetError::ConsoleSize(buffer.path));
         }
+        let lettering = (1..=4)
+            .map(|style| fonts.decode(0, |e| lettering::decode(e, style)))
+            .collect::<Result<_, _>>()?;
+        let cursor = fonts.decode(1, |e| {
+            let data = e
+                .get(1024..1600)
+                .ok_or(DecodeError("missing pointer image"))?;
+            Ok(RgbaImage {
+                width: 24,
+                height: 24,
+                pixels: data
+                    .iter()
+                    .flat_map(|&i| if i == 0 { [0; 4] } else { palette[i as usize] })
+                    .collect(),
+            })
+        })?;
+        let keys = |archive: &InstalledArchive, end| {
+            (1..=end)
+                .map(|i| {
+                    archive.decode(i, |e| {
+                        Ok([
+                            lbx::decode_keyframe(e, &palette, 0)?,
+                            lbx::decode_keyframe(e, &palette, 1)?,
+                        ])
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()
+        };
+        let console_keys = keys(&buffer, 10)?;
+        let game = install.archive("GAME.LBX")?;
+        let game_menu = game.decode(0, |e| decode_sprite(e, &palette))?;
+        let game_keys = keys(&game, 6)?;
         let starbg = install.archive("STARBG.LBX")?;
         let names = install.archive("STARNAME.LBX")?;
         let ships = install.archive("SHIPS.LBX")?;
@@ -409,6 +449,12 @@ impl AssetAtlas {
                     .chain((0..13).map(|race| race * 13 + 11)),
             )?,
             console,
+            fonts: lettering,
+            cursor,
+            console_keys,
+            game_menu,
+            volume_bar: game.decode(7, |e| decode_sprite(e, &palette))?,
+            game_keys,
             // The main map uses a bank of six sizes per spectral class.
             stars: buffer.sprites(&palette, (148..184).step_by(6))?,
             colony_planets: install

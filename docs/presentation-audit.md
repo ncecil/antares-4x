@@ -137,3 +137,9 @@ Open the screen in the installed client using a menu, an existing save or a repr
 Estimate shared rendering and input work once, then estimate the remaining layout, interactions and verification per screen. The 42 checks remain attached to their screens. A separate simulation defect such as Star Gate travel can be reproduced and tracked independently.
 
 Nick’s fresh Turn 1 to victory playthrough belongs to final 1.0 release acceptance. Each UI work item can close on its own screen evidence. [M8 human acceptance](specs/m8-modding-and-polish.md#4-nicks-full-playthrough-and-10-decision)
+
+### M9 strategic control observations
+
+The installed Main fields use independent up/held pictures. Each destination key's held picture covers a group of three keys, anchored at native x=0 or 306. The six actual hit rectangles are smaller than those pictures. Press a key, drag into the map and release to verify cancellation. Game has its own cue (41), while the deck and Turn use 40. Its Music and Sound tracks adjust the same levels as Audio settings. [Main field registration](../../open-moo-2/src/ui_main_input.inc) · [Game controls](../../open-moo-2/docs/game-controls.md)
+
+The widescreen deck keeps the faces at their installed proportions. Home fits the galaxy, H visits the opening colony, and F1/F2 and F5/F6 cycle fleets and owned systems respectively. The rocker opens a click-to-center preview with right-click/Escape cancellation. Wheel, +/- and free pan retain their direct remaster actions. The rail shows remaining and total command points and freighters, with separate account explanations. The installed English bitmap faces use native advances and outline ink. Player-authored characters outside that set use proportional text with a system CJK fallback where available.

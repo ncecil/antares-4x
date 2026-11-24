@@ -13,6 +13,7 @@ pub struct StarMap {
     initial_view: bool,
     center: Vec2,
     zoom: f32,
+    pub preview: Option<f32>,
     target: Option<Vec2>,
 }
 impl StarMap {
@@ -34,11 +35,58 @@ impl StarMap {
             center,
             clouds,
             zoom: (w / 800.).clamp(1.5, 4.5),
+            preview: None,
             target: None,
         }
     }
     pub fn zoom_by(&mut self, factor: f32) {
         self.zoom = (self.zoom * factor).clamp(0.35, 8.);
+    }
+    pub fn start_zoom(&mut self, inward: bool) {
+        self.preview = Some(
+            (self.preview.unwrap_or(self.zoom) * if inward { 1.5 } else { 1. / 1.5 })
+                .clamp(0.35, 8.),
+        );
+    }
+    fn cycle(&mut self, g: &GameState, c: &ContentRegistry, fleets: bool, forward: bool) {
+        if fleets {
+            let owner = self
+                .fleet
+                .and_then(|id| g.fleets().get(&id))
+                .map_or(g.player_empire(), |f| f.owner);
+            let ids = g
+                .fleets()
+                .values()
+                .filter(|f| {
+                    f.owner == owner && !g.detected_ships(c, g.player_empire(), f).is_empty()
+                })
+                .map(|f| f.id)
+                .collect::<Vec<_>>();
+            if let Some(id) = cycle_id(&ids, self.fleet, forward) {
+                let f = &g.fleets()[&id];
+                self.ship = None;
+                self.fleet = Some(id);
+                self.course_fleet = None;
+                self.star = match f.location {
+                    FleetLocation::Orbiting(s) => Some(s),
+                    _ => None,
+                };
+                self.target = Some(f.position.into());
+            }
+        } else {
+            let ids = g
+                .colonies()
+                .values()
+                .filter(|col| col.owner == g.player_empire())
+                .map(|col| col.star_id)
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect::<Vec<_>>();
+            if let Some(id) = cycle_id(&ids, self.star, forward) {
+                self.fleet = None;
+                self.focus(&g.stars()[&id]);
+            }
+        }
     }
     pub fn fit(&mut self, g: &GameState) {
         self.zoom = 1.;
@@ -58,7 +106,20 @@ impl StarMap {
         a: &Art,
         cmd: &mut Option<PlayerCommand>,
         keyboard: bool,
-    ) {
+    ) -> Option<usize> {
+        let mut cue = None;
+        if keyboard && self.preview.is_none() {
+            for (key, fleets, forward) in [
+                (Key::F1, true, false),
+                (Key::F2, true, true),
+                (Key::F5, false, true),
+                (Key::F6, false, false),
+            ] {
+                if ui.input(|i| i.key_pressed(key)) {
+                    self.cycle(g, c, fleets, forward);
+                }
+            }
+        }
         let (r, p) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
         let rect = r.rect;
         let [w, h] = g.galaxy_dimensions();
@@ -74,7 +135,7 @@ impl StarMap {
             .or(self.course_fleet)
             .and_then(|id| g.fleets().get(&id));
         let friendly = selected.filter(|f| f.owner == g.player_empire());
-        let input = if keyboard {
+        let input = if keyboard && self.preview.is_none() {
             ui.input(|i| {
                 let axis = |neg: Key, alt_neg: Key, pos: Key, alt_pos: Key| {
                     i32::from(i.key_down(pos) || i.key_down(alt_pos)) as f32
@@ -116,7 +177,7 @@ impl StarMap {
             1.
         };
         let mut anchor = rect.center();
-        if r.hovered() {
+        if r.hovered() && self.preview.is_none() {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
             if scroll != 0. {
                 factor *= (scroll * 0.004).exp();
@@ -246,15 +307,23 @@ impl StarMap {
                 format!("{} ?", s.name)
             };
             if known || self.zoom >= 1.15 || cursor.is_some_and(|pos| pos.distance(at) < 28.) {
-                p.text(
-                    at + vec2(0., (diameter * 0.5).max(16.)),
-                    Align2::CENTER_TOP,
-                    name,
-                    FontId::proportional((rect.height() * 0.021).clamp(14., 23.)),
+                let height = (rect.height() * 0.023).clamp(14., 23.);
+                let area = Rect::from_center_size(
+                    at + vec2(0., (diameter * 0.5).max(16.) + height * 0.5),
+                    vec2(150., height),
+                );
+                a.fonts[0].paint(
+                    &p,
+                    area,
+                    &name,
+                    height,
                     if !in_range {
                         Color32::GRAY
                     } else if known {
-                        Color32::WHITE
+                        s.planets
+                            .iter()
+                            .find_map(|id| g.planet_survey(human.id, *id)?.owner)
+                            .map_or(Color32::WHITE, |owner| empire_color(&g.empires()[&owner]))
                     } else {
                         MUTED
                     },
@@ -417,7 +486,38 @@ impl StarMap {
                 self.fleet_list = None;
             }
         }
+        if let Some(level) = self.preview {
+            if let Some(pos) = r.hover_pos() {
+                let preview =
+                    Rect::from_center_size(pos, rect.size() * (self.zoom / level).min(0.95));
+                p.rect_stroke(preview, 0., Stroke::new(2_f32, AMBER), StrokeKind::Inside);
+                p.text(
+                    rect.center_bottom() - vec2(0., 23.),
+                    Align2::CENTER_BOTTOM,
+                    format!(
+                        "Zoom {:.0}% · Click to center · Right-click or Esc to cancel",
+                        level * 100.
+                    ),
+                    FontId::proportional(16.),
+                    Color32::WHITE,
+                );
+                if r.clicked() {
+                    self.center += (pos - rect.center()) / scale;
+                    self.zoom = level;
+                    self.target = None;
+                    self.preview = None;
+                    cue = Some(41);
+                } else if r.secondary_clicked() {
+                    self.preview = None;
+                }
+            }
+            a.bezel(&p, rect);
+            return cue;
+        }
         if r.clicked() {
+            if hit_star.is_some() || hit_fleet.is_some() || hit_stack.is_some() {
+                cue = Some(41);
+            }
             if let Some(star) = hit_stack {
                 self.fleet_list = Some(star);
             } else if let Some(id) = hit_fleet {
@@ -454,11 +554,29 @@ impl StarMap {
         p.text(
             rect.right_bottom() - vec2(22., 22.),
             Align2::RIGHT_BOTTOM,
-            format!("{:.0}%   ·   Home to fit", self.zoom * 100.),
+            format!(
+                "{:.0}%   ·   Fit galaxy (Home) · Homeworld (H)",
+                self.zoom * 100.
+            ),
             FontId::monospace(12.),
             MUTED,
         );
+        cue
     }
+}
+fn cycle_id<T: Copy + PartialEq>(ids: &[T], current: Option<T>, forward: bool) -> Option<T> {
+    if ids.is_empty() {
+        return None;
+    }
+    let n = ids.len();
+    let pos = ids.iter().position(|id| Some(*id) == current);
+    Some(
+        ids[if forward {
+            pos.map_or(0, |i| (i + 1) % n)
+        } else {
+            pos.map_or(n - 1, |i| (i + n - 1) % n)
+        }],
+    )
 }
 fn empire_color(e: &Empire) -> Color32 {
     let [r, g, b] = e.color_rgb;

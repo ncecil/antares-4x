@@ -138,7 +138,28 @@ pub fn show(
                                             )
                                         })
                                         .unwrap_or_else(|| tech.name.clone());
-                                    if ui.selectable_label(active, label).clicked() {
+                                    let (rect, choice) = ui.allocate_exact_size(
+                                        vec2(ui.available_width(), 22.),
+                                        Sense::click(),
+                                    );
+                                    if active || choice.hovered() || choice.has_focus() {
+                                        ui.painter().rect_filled(
+                                            rect,
+                                            2.,
+                                            Color32::from_rgb(39, 62, 69),
+                                        );
+                                    }
+                                    art.fonts[2].paint(
+                                        ui.painter(),
+                                        rect,
+                                        &label,
+                                        16.,
+                                        if active { ACCENT } else { Color32::WHITE },
+                                    );
+                                    choice.widget_info(|| {
+                                        WidgetInfo::labeled(WidgetType::Button, true, &label)
+                                    });
+                                    if choice.clicked() {
                                         *command = Some(PlayerCommand::SelectResearch {
                                             tech_id: tech.id.clone(),
                                         });

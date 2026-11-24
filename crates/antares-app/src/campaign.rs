@@ -1,4 +1,5 @@
 use super::colonies::{self, Colonies};
+use super::console::{self, Control, GameMenu};
 use super::{art::*, colony, construction::Construction, inspector, map::StarMap, research};
 use antares_sim::*;
 use eframe::egui::*;
@@ -23,6 +24,8 @@ pub struct Campaign {
     pub game: GameState,
     battlefield: super::battlefield::Battlefield,
     map: StarMap,
+    game_menu: GameMenu,
+    help: Option<String>,
     colonies: Colonies,
     accounts: Option<super::accounts::Account>,
     from_list: bool,
@@ -64,6 +67,8 @@ impl Campaign {
             battlefield: Default::default(),
             game,
             map,
+            game_menu: Default::default(),
+            help: None,
             colonies: Colonies::default(),
             officers: None,
             diplomacy: None,
@@ -352,6 +357,8 @@ impl Campaign {
             })
             .map(|(ship, planet)| (*ship, *planet));
         if self.game.encounter().is_none()
+            && !self.game_menu.open
+            && self.help.is_none()
             && !ctx.wants_keyboard_input()
             && self.accounts.is_none()
             && !matches!(&self.screen,Screen::Build(b) if b.designer.is_some())
@@ -368,7 +375,7 @@ impl Campaign {
             && !ctx.memory(|m| m.any_popup_open())
         {
             if key(Key::Escape) {
-                if self.resident.take().is_some() {
+                if self.map.preview.take().is_some() || self.resident.take().is_some() {
                     return None;
                 }
                 if self.summary.take().is_none() {
@@ -392,13 +399,13 @@ impl Campaign {
                 self.research = true;
             } else if self.summary.is_none()
                 && matches!(self.screen, Screen::Galaxy)
-                && (key(Key::Space) || key(Key::Enter))
+                && (key(Key::Space) || (!ctx.memory(|m| m.focused().is_some()) && key(Key::Enter)))
             {
                 command = Some(PlayerCommand::EndTurn);
             }
         }
         let mut visit = None;
-        let mut open_list = None;
+        let mut open_list = false;
         match &mut self.screen {
             Screen::Colonies => {
                 self.from_list = true;
@@ -438,77 +445,45 @@ impl Campaign {
                     && self.ops.is_none()
                     && self.prospects.is_none()
                     && self.detail.is_none();
+                let active = active
+                    && !self.game_menu.open
+                    && self.accounts.is_none()
+                    && self.help.is_none()
+                    && arrived.is_none();
                 let (w, h) = (ctx.screen_rect().width(), ctx.screen_rect().height());
+                let mut control = None;
                 SidePanel::right("command rail")
-                    .exact_width((h * 0.224).clamp(110., w * 0.19))
+                    .exact_width((h * 111. / 480.).clamp(110., w * 0.19))
                     .resizable(false)
                     .frame(Frame::NONE)
                     .show(ctx, |ui| {
-                        ui.add_enabled_ui(active, |ui| {
-                            if let Some(order) = rail(ui, &self.game, c, a) {
-                                match order {
-                                    RailAction::Budget => {
-                                        self.accounts = Some(super::accounts::Account::Budget(
-                                            self.game.empires()[&self.game.player_empire()]
-                                                .tax_percent,
-                                        ))
-                                    }
-                                    RailAction::Turn => command = Some(PlayerCommand::EndTurn),
-                                    RailAction::Colonies(food) => open_list = Some(food),
-                                    RailAction::Research => self.research = true,
-                                }
-                            }
-                        });
+                        control = ui
+                            .add_enabled_ui(active, |ui| console::rail(ui, &self.game, c, a))
+                            .inner;
                     });
                 TopBottomPanel::bottom("command deck")
-                    .exact_height((h * 0.085).clamp(46., 75.))
+                    .exact_height(h / 8.)
                     .frame(Frame::NONE)
                     .show(ctx, |ui| {
-                        let r = ui.max_rect();
-                        ui.painter()
-                            .rect_filled(r, 0., Color32::from_rgb(30, 29, 39));
-                        a.bezel(ui.painter(), r);
-                        let p = Panel::new(r, vec2(640., 44.));
-                        for (i, label) in [
-                            "Home", "Info", "Research", "Planets", "− Zoom", "+ Zoom", "Fit",
-                            "Save", "Load", "New game", "Fleets", "Races", "Officers", "Audio",
-                        ]
-                        .iter()
-                        .enumerate()
+                        if let Some(key) =
+                            ui.add_enabled_ui(active, |ui| console::deck(ui, a)).inner
                         {
-                            let width = 622. / 14.;
-                            let area = p.area(9. + i as f32 * width, 1., width - 1., 43.);
-                            let clicked = a.deck_button(ui, p, area, label).clicked();
-                            if clicked && active {
-                                match i {
-                                    13 => action = Some(MenuAction::Audio),
-                                    12 => self.officers = Some(Default::default()),
-                                    11 => self.diplomacy = Some(Default::default()),
-                                    10 => self.ops = Some(Default::default()),
-                                    0 => {
-                                        visit = self
-                                            .game
-                                            .colonies()
-                                            .values()
-                                            .find(|col| col.owner == self.game.player_empire())
-                                            .map(|col| Destination::Colony(col.id))
-                                    }
-                                    1 => self.info.enter(),
-                                    2 => self.research = true,
-                                    3 => self.prospects = Some(Default::default()),
-                                    4 => self.map.zoom_by(0.8),
-                                    5 => self.map.zoom_by(1.25),
-                                    6 => self.map.fit(&self.game),
-                                    7 => action = Some(MenuAction::Save),
-                                    8 => action = Some(MenuAction::Load),
-                                    _ => action = Some(MenuAction::Setup),
-                                }
-                            }
+                            control = Some(key);
                         }
                     });
                 CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
                     ui.add_enabled_ui(active, |ui| {
-                        self.map.show(ui, &self.game, c, a, &mut command, active);
+                        if let Some(cue) = self.map.show(ui, &self.game, c, a, &mut command, active)
+                        {
+                            audio.cue(cue);
+                        }
+                        let game_key = console::game_key(ui, a, ui.max_rect());
+                        if game_key.clicked() || game_key.secondary_clicked() {
+                            control = Some((Control::Game, game_key));
+                        }
+                        if self.map.preview.is_some() {
+                            return;
+                        }
                         if self
                             .map
                             .fleet
@@ -536,6 +511,99 @@ impl Campaign {
                         }
                     });
                 });
+                if active && key(Key::H) {
+                    visit = self
+                        .game
+                        .colonies()
+                        .values()
+                        .find(|col| col.owner == self.game.player_empire() && !col.outpost)
+                        .map(|col| Destination::Colony(col.id));
+                }
+                let key_control = active
+                    .then(|| {
+                        [
+                            (Key::C, Control::Colonies),
+                            (Key::P, Control::Planets),
+                            (Key::F, Control::Fleets),
+                        ]
+                        .into_iter()
+                        .find(|(k, _)| key(*k))
+                        .map(|(_, v)| v)
+                    })
+                    .flatten();
+                let control = control
+                    .map(|(k, r)| (k, r.secondary_clicked()))
+                    .or(key_control.map(|k| (k, false)));
+                if let Some((ctrl, right)) = control {
+                    use Control::*;
+                    if right {
+                        self.help = Some(ctrl.help().into());
+                    } else {
+                        if ctrl != Turn {
+                            audio.cue(
+                                if matches!(
+                                    ctrl,
+                                    Game | Treasury | Command | Food | Freighters | Research
+                                ) {
+                                    41
+                                } else {
+                                    40
+                                },
+                            );
+                        }
+                        match ctrl {
+                            Game => self.game_menu.open = true,
+                            Turn => command = Some(PlayerCommand::EndTurn),
+                            Colonies => open_list = true,
+                            Planets => self.prospects = Some(Default::default()),
+                            Fleets => self.ops = Some(Default::default()),
+                            ZoomIn | ZoomOut => self.map.start_zoom(ctrl == ZoomIn),
+                            Leaders => self.officers = Some(Default::default()),
+                            Races => self.diplomacy = Some(Default::default()),
+                            Info => self.info.enter(),
+                            Research => self.research = true,
+                            Treasury => {
+                                self.accounts = Some(super::accounts::Account::Budget(
+                                    self.game.empires()[&self.game.player_empire()].tax_percent,
+                                ))
+                            }
+                            Command | Food | Freighters => {
+                                if let Ok(s) =
+                                    self.game.empire_summary(c, self.game.player_empire())
+                                {
+                                    self.help = Some(match ctrl {
+                                        Command => format!(
+                                            "Command points\n{} used of {} capacity. Excess command costs {} BC per turn.",
+                                            s.command_used, s.command_capacity, s.command_cost
+                                        ),
+                                        Food => format!(
+                                            "Food balance\n{:+} food per turn. Freighters deliver {} food. {} demand remains unmet.",
+                                            s.food_net, s.freight_used, s.unmet_food
+                                        ),
+                                        _ => format!(
+                                            "Freighters\n{} available, {} carrying food, {} reserved for transports. Freight upkeep is {} BC per turn.",
+                                            s.freight_free,
+                                            s.freight_used,
+                                            s.freight_reserved,
+                                            s.freight_upkeep
+                                        ),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+                if active && let Some(pos) = ctx.pointer_hover_pos() {
+                    let size = a.cursor.size_vec2() * (h / 480.).clamp(1., 2.);
+                    ctx.set_cursor_icon(CursorIcon::None);
+                    ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("strategic pointer")))
+                        .image(
+                            a.cursor.id(),
+                            Rect::from_min_size(pos, size),
+                            UV,
+                            Color32::WHITE,
+                        );
+                }
             }
             Screen::Colony(id) => {
                 let id = *id;
@@ -609,11 +677,8 @@ impl Campaign {
                 d.refresh_after_fleet_order(&self.game.colonies()[&d.colony]);
             }
         }
-        if let Some(food) = open_list {
+        if open_list {
             self.screen = Screen::Colonies;
-            if food {
-                self.colonies.focus_food();
-            }
         }
         if self
             .accounts
@@ -621,6 +686,25 @@ impl Campaign {
             .is_some_and(|a| a.show(ctx, &self.game, c, &mut command))
         {
             self.accounts = None;
+        }
+        if let Some(message) = &self.help {
+            let modal = Modal::new("strategic help".into()).show(ctx, |ui| {
+                ui.set_max_width(350.);
+                ui.label(message);
+                if message.starts_with("Food balance\n") && ui.button("Inspect colonies").clicked()
+                {
+                    self.colonies.focus_food();
+                    self.screen = Screen::Colonies;
+                    return true;
+                }
+                ui.button("Return").clicked()
+            });
+            if modal.inner || modal.should_close() {
+                self.help = None;
+            }
+        }
+        if self.game_menu.open {
+            action = self.game_menu.show(ctx, a, audio);
         }
         self.colonies.confirm(ctx, &self.game, c, &mut command);
         if let Some(target) = visit {
@@ -830,137 +914,6 @@ impl Campaign {
     }
 }
 
-enum RailAction {
-    Colonies(bool),
-    Budget,
-    Turn,
-    Research,
-}
-fn rail(ui: &mut Ui, g: &GameState, c: &ContentRegistry, a: &Art) -> Option<RailAction> {
-    let p = Panel::new(ui.max_rect(), vec2(111., 480.));
-    ui.painter().image(
-        a.console.id(),
-        p.rect,
-        Rect::from_min_max(pos2(529. / 640., 0.), pos2(1., 1.)),
-        Color32::WHITE,
-    );
-    p.text(
-        ui,
-        p.area(13., 24., 75., 18.),
-        format!("{:.1}", g.stardate()),
-        13.,
-        Color32::WHITE,
-    );
-    let empire = &g.empires()[&g.player_empire()];
-    if let Ok(s) = g.empire_summary(c, empire.id) {
-        let colonies = g
-            .colonies()
-            .values()
-            .filter(|col| col.owner == empire.id)
-            .count();
-        let fleets = g.fleets().values().filter(|f| f.owner == empire.id).count();
-        let research = empire
-            .active_research
-            .as_ref()
-            .and_then(|id| c.techs().get(id))
-            .map(|t| {
-                format!(
-                    "{} · {}/{} RP · {}% chance next turn",
-                    t.name,
-                    empire.research_progress,
-                    empire.research_cost(c, t),
-                    breakthrough_chance(
-                        empire.research_cost(c, t),
-                        empire.research_progress,
-                        s.research_per_turn
-                    )
-                )
-            })
-            .unwrap_or_else(|| "Select research".into());
-        for (i, (value, tip)) in [
-            (
-                format!("{} ({:+}) BC", s.treasury, s.net_income),
-                format!("Treasury · {:+} BC per turn", s.net_income),
-            ),
-            (
-                if colonies == 1 {
-                    "1 colony".into()
-                } else {
-                    format!("{colonies} colonies")
-                },
-                "Colonies".into(),
-            ),
-            (
-                format!("{:+} food", s.food_net),
-                format!(
-                    "{} food delivered · {} unmet · {} reserved freight · {} free",
-                    s.freight_used, s.unmet_food, s.freight_reserved, s.freight_free
-                ),
-            ),
-            (
-                format!("{}/{} CP", s.command_used, s.command_capacity),
-                format!(
-                    "{fleets} fleets · {} BC excess command upkeep",
-                    s.command_cost
-                ),
-            ),
-            (format!("{} RP", s.research_per_turn), research.clone()),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let rect = p.area(14., 98. + i as f32 * 74., 71., 20.);
-            ui.painter()
-                .rect_filled(rect, 0., Color32::from_black_alpha(185));
-            p.text(ui, rect, value, 11., Color32::WHITE);
-            if i == 2 {
-                let freight = p.area(10., 119. + i as f32 * 74., 78., 14.);
-                ui.painter()
-                    .rect_filled(freight, 0., Color32::from_black_alpha(185));
-                p.text(
-                    ui,
-                    freight,
-                    format!("{} unmet · {} free", s.unmet_food, s.freight_free),
-                    9.,
-                    AMBER,
-                );
-            }
-            let hit = p.area(12., 47. + i as f32 * 74., 75., 72.);
-            if i == 4 {
-                if plate(ui, hit, "research", &research)
-                    .on_hover_text(tip)
-                    .clicked()
-                {
-                    return Some(RailAction::Research);
-                }
-            } else if i == 0 || i == 3 {
-                if plate(ui, hit, ("budget", i), &tip)
-                    .on_hover_text(tip)
-                    .clicked()
-                {
-                    return Some(RailAction::Budget);
-                }
-            } else if i == 1 || i == 2 {
-                if plate(ui, hit, ("colonies", i), &tip)
-                    .on_hover_text(&tip)
-                    .clicked()
-                {
-                    return Some(RailAction::Colonies(i == 2));
-                }
-            } else {
-                ui.interact(hit, ui.id().with(i), Sense::hover())
-                    .on_hover_text(tip);
-            }
-        }
-    }
-    if plate(ui, p.area(12., 436., 77., 36.), "turn", "End turn")
-        .on_hover_text(format!("End turn {} (Space)", g.turn()))
-        .clicked()
-    {
-        return Some(RailAction::Turn);
-    }
-    None
-}
 pub fn turns(n: Option<u32>) -> String {
     n.map_or_else(|| "stalled".into(), |n| format!("{n}t"))
 }

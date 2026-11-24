@@ -285,6 +285,27 @@ impl Audio {
         fs::write(&tmp, serde_json::to_vec(&self.levels)?)?;
         fs::rename(tmp, &self.path)
     }
+    pub fn volume(&self, music: bool) -> u8 {
+        if music {
+            self.levels.music
+        } else {
+            self.levels.sound
+        }
+    }
+    pub fn set_volume(&mut self, music: bool, level: u8) {
+        if level == self.volume(music) {
+            return;
+        }
+        if music {
+            self.levels.music = level;
+        } else {
+            self.levels.sound = level;
+        }
+        self.apply_levels();
+        if let Err(e) = self.save() {
+            self.warn(format!("Save audio settings: {e}"));
+        }
+    }
     pub fn controls(&mut self, ctx: &Context) {
         if !self.settings_open {
             return;

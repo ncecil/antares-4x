@@ -1,0 +1,324 @@
+use super::{art::*, audio::Audio, campaign::MenuAction};
+use antares_sim::*;
+use eframe::egui::*;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    Game,
+    Turn,
+    Colonies,
+    Planets,
+    Fleets,
+    ZoomIn,
+    ZoomOut,
+    Leaders,
+    Races,
+    Info,
+    Treasury,
+    Command,
+    Food,
+    Freighters,
+    Research,
+}
+impl Control {
+    pub fn help(self) -> &'static str {
+        match self {
+            Self::Game => "Game menu · Save, Load, New Game and settings",
+            Self::Turn => "Advance one turn (Space)",
+            Self::Colonies => "Colonies (C) · Visit a colony or manage its production",
+            Self::Planets => "Planets (P) · Survey worlds and send civilian ships",
+            Self::Fleets => "Fleets (F) · Inspect ships and manage refits",
+            Self::ZoomIn => "Zoom in · Click the map to center the preview, right-click to cancel",
+            Self::ZoomOut => {
+                "Zoom out · Click the map to center the preview, right-click to cancel"
+            }
+            Self::Leaders => "Leaders · Hire and assign officers",
+            Self::Races => "Races · Diplomacy and espionage",
+            Self::Info => "Empire information (I)",
+            Self::Treasury => "Treasury and industry tax",
+            Self::Command => "Command points · Remaining (total)",
+            Self::Food => "Food balance and deliveries",
+            Self::Freighters => "Freighters · Available (total)",
+            Self::Research => "Research (R) · Choose an application",
+        }
+    }
+}
+
+fn face(
+    ui: &mut Ui,
+    hit: Rect,
+    painted: Rect,
+    frames: &[TextureHandle; 2],
+    label: &str,
+) -> Response {
+    let response = ui.interact(hit, ui.id().with(label), Sense::click());
+    let held = response.is_pointer_button_down_on() && response.contains_pointer();
+    let tint = if ui.is_enabled() {
+        Color32::WHITE
+    } else {
+        Color32::from_gray(120)
+    };
+    ui.painter()
+        .image(frames[usize::from(held)].id(), painted, UV, tint);
+    if response.has_focus() {
+        ui.painter()
+            .rect_stroke(hit, 1., Stroke::new(1_f32, AMBER), StrokeKind::Inside);
+    }
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), label));
+    response.on_hover_text(label)
+}
+
+pub fn deck(ui: &mut Ui, a: &Art) -> Option<(Control, Response)> {
+    use Control::*;
+    let r = ui.max_rect();
+    // Extend the map's metal frame across the widescreen shoulders.
+    a.backdrop(ui.painter(), r, Vec2::ZERO);
+    a.bezel(ui.painter(), r);
+    let scale = (r.height() / 60.).min(r.width() / 537.);
+    let p = Panel::new(
+        Rect::from_center_size(r.center(), vec2(537., 60.) * scale),
+        vec2(537., 60.),
+    );
+    ui.painter().image(
+        a.console.id(),
+        p.rect,
+        console_uv([0., 420., 537., 480.]),
+        Color32::WHITE,
+    );
+    let mut result = None;
+    for (ctrl, entry, x, y, w, h, anchor) in [
+        (Colonies, 3, 17., 14., 63., 38., 0.),
+        (Planets, 4, 91., 14., 64., 38., 0.),
+        (Fleets, 5, 167., 14., 64., 38., 0.),
+        (ZoomIn, 6, 244., 8., 55., 16., 244.),
+        (ZoomOut, 7, 244., 35., 55., 19., 244.),
+        (Leaders, 8, 312., 15., 68., 37., 306.),
+        (Races, 9, 386., 15., 68., 37., 306.),
+        (Info, 10, 462., 15., 65., 37., 306.),
+    ] {
+        let hit = p.area(x, y, w, h);
+        let frames = &a.console_keys[entry - 1];
+        let size = frames[0].size_vec2();
+        // Each irregular key's held picture spans its complete three-key group.
+        let resp = ui
+            .interact(hit, ui.id().with(entry), Sense::click())
+            .on_hover_text(ctrl.help());
+        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), ctrl.help()));
+        let held = resp.is_pointer_button_down_on() && resp.contains_pointer();
+        if held || matches!(ctrl, ZoomIn | ZoomOut) {
+            picture(
+                ui,
+                &frames[usize::from(held)],
+                p.area(
+                    anchor,
+                    if matches!(ctrl, ZoomIn | ZoomOut) {
+                        y
+                    } else {
+                        5.
+                    },
+                    size.x,
+                    size.y,
+                ),
+            );
+        }
+        if resp.has_focus() {
+            ui.painter()
+                .rect_stroke(hit, 1., Stroke::new(1_f32, AMBER), StrokeKind::Inside);
+        }
+        if resp.clicked() || resp.secondary_clicked() {
+            result = Some((ctrl, resp));
+        }
+    }
+    if !ui.is_enabled() {
+        ui.painter()
+            .rect_filled(p.rect, 0., Color32::from_black_alpha(115));
+    }
+    result
+}
+
+pub fn game_key(ui: &mut Ui, a: &Art, r: Rect) -> Response {
+    let size = a.console_keys[0][0].size_vec2() * (r.height() / 420.).clamp(1., 2.);
+    let face_rect = Rect::from_center_size(r.center_top() + vec2(0., size.y * 0.5 + 2.), size);
+    face(
+        ui,
+        face_rect,
+        face_rect,
+        &a.console_keys[0],
+        Control::Game.help(),
+    )
+}
+
+pub fn rail(
+    ui: &mut Ui,
+    g: &GameState,
+    c: &ContentRegistry,
+    a: &Art,
+) -> Option<(Control, Response)> {
+    use Control::*;
+    let p = Panel::new(ui.max_rect(), vec2(111., 480.));
+    ui.painter().image(
+        a.console.id(),
+        p.rect,
+        console_uv([529., 0., 640., 480.]),
+        Color32::WHITE,
+    );
+    let line = |y, value: String, warn: bool| {
+        let rect = p.area(17., y, 67., 13.);
+        let color = if warn {
+            Color32::from_rgb(255, 104, 90)
+        } else {
+            Color32::from_gray(237)
+        };
+        a.fonts[1].paint(ui.painter(), rect, &value, rect.height(), color);
+    };
+    line(27., format!("{:.1}", g.stardate()), false);
+    let e = &g.empires()[&g.player_empire()];
+    if let Ok(s) = g.empire_summary(c, e.id) {
+        line(94., format!("{} BC", s.treasury), s.treasury < 0);
+        line(106., format!("{:+} BC", s.net_income), s.net_income < 0);
+        let cp = s.command_capacity - s.command_used;
+        line(179., format!("{cp:+} ({})", s.command_capacity), cp < 0);
+        line(
+            253.,
+            format!("{:+}", s.food_net),
+            s.unmet_food > 0 || s.food_net < 0,
+        );
+        line(
+            328.,
+            format!("{} ({})", s.freight_free, e.freight),
+            s.unmet_food > 0 && s.freight_free == 0,
+        );
+        if let Some(tech) = e.active_research.as_ref().and_then(|id| c.techs().get(id)) {
+            let chance = breakthrough_chance(
+                e.research_cost(c, tech),
+                e.research_progress,
+                s.research_per_turn,
+            );
+            let estimate = if chance > 0 {
+                format!("{chance}%")
+            } else {
+                super::campaign::turns(s.active_research_turns)
+            };
+            line(388., estimate, false);
+        }
+        line(
+            401.,
+            if e.active_research.is_some() {
+                format!("{} RP", s.research_per_turn)
+            } else {
+                "None".into()
+            },
+            false,
+        );
+        for (i, key) in [Treasury, Command, Food, Freighters, Research]
+            .into_iter()
+            .enumerate()
+        {
+            let hit = p.area(14., 47. + 74. * i as f32, 72., 72.);
+            let resp = plate(ui, hit, i, key.help()).on_hover_text(key.help());
+            if resp.clicked() || resp.secondary_clicked() {
+                return Some((key, resp));
+            }
+        }
+    }
+    let rect = p.area(15., 441., 65., 26.);
+    let resp = face(ui, rect, rect, &a.console_keys[1], Turn.help());
+    (resp.clicked() || resp.secondary_clicked()).then_some((Turn, resp))
+}
+
+#[derive(Default)]
+pub struct GameMenu {
+    pub open: bool,
+    quit: bool,
+}
+impl GameMenu {
+    pub fn show(&mut self, ctx: &Context, a: &Art, audio: &mut Audio) -> Option<MenuAction> {
+        let mut chosen = None;
+        if self.quit {
+            let modal = Modal::new("leave campaign".into()).show(ctx, |ui| {
+                ui.heading("Quit Antares?");
+                ui.label("Progress since your last save will be lost.");
+                ui.horizontal(|ui| {
+                    if ui.button("Quit").clicked() {
+                        ctx.send_viewport_cmd(ViewportCommand::Close);
+                    }
+                    if ui.button("Return").clicked() {
+                        self.quit = false;
+                    }
+                });
+            });
+            if modal.should_close() {
+                self.quit = false;
+            }
+            return None;
+        }
+        let modal = Modal::new("strategic game menu".into())
+            .frame(Frame::NONE)
+            .show(ctx, |ui| {
+                let size = a.game_menu.size_vec2();
+                let scale = (ctx.screen_rect().height() / 480.).clamp(1., 1.8);
+                let (rect, _) = ui.allocate_exact_size(size * scale, Sense::hover());
+                let p = Panel::new(rect, size);
+                picture(ui, &a.game_menu, rect);
+                for (i, (x, y, label)) in [
+                    (40., 43., "Save"),
+                    (147., 43., "Load"),
+                    (40., 88., "New Game"),
+                    (147., 88., "Quit"),
+                    (40., 307., "Settings · Audio"),
+                    (151., 307., "Return"),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let size = a.game_keys[i][0].size_vec2();
+                    let rect = p.area(x, y, size.x, size.y);
+                    if face(ui, rect, rect, &a.game_keys[i], label).clicked() {
+                        audio.cue(40);
+                        match i {
+                            0 => chosen = Some(MenuAction::Save),
+                            1 => chosen = Some(MenuAction::Load),
+                            2 => chosen = Some(MenuAction::Setup),
+                            3 => self.quit = true,
+                            4 => chosen = Some(MenuAction::Audio),
+                            _ => self.open = false,
+                        }
+                    }
+                }
+                for (music, y) in [(true, 194.), (false, 216.)] {
+                    let area = p.area(62., y, 155., 12.);
+                    let resp = ui
+                        .interact(area, ui.id().with(music), Sense::click_and_drag())
+                        .on_hover_text(if music {
+                            "Music volume"
+                        } else {
+                            "Sound volume"
+                        });
+                    let mut volume = audio.volume(music);
+                    if (resp.is_pointer_button_down_on() || resp.clicked())
+                        && let Some(pos) = resp.interact_pointer_pos()
+                    {
+                        volume = (100. * (pos.x - area.left()) / area.width())
+                            .round()
+                            .clamp(0., 100.) as u8;
+                        audio.set_volume(music, volume);
+                    }
+                    let mut fill = area;
+                    fill.set_width(fill.width() * f32::from(volume) / 100.);
+                    ui.painter().image(
+                        a.volume_bar.id(),
+                        fill,
+                        Rect::from_min_max(Pos2::ZERO, pos2(f32::from(volume) / 100., 1.)),
+                        Color32::WHITE,
+                    );
+                    if !music && (resp.drag_stopped() || resp.clicked()) {
+                        audio.cue(40);
+                    }
+                }
+            });
+        if modal.should_close() || chosen.is_some() {
+            self.open = false;
+        }
+        chosen
+    }
+}

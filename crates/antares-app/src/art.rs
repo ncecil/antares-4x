@@ -40,6 +40,12 @@ pub struct Art {
     fields: Vec<TextureHandle>,
     markers: Vec<TextureHandle>,
     pub console: TextureHandle,
+    pub fonts: Vec<super::lettering::Lettering>,
+    pub cursor: TextureHandle,
+    pub console_keys: Vec<[TextureHandle; 2]>,
+    pub game_menu: TextureHandle,
+    pub volume_bar: TextureHandle,
+    pub game_keys: Vec<[TextureHandle; 2]>,
 }
 impl Art {
     pub fn set_portraits(&mut self, ctx: &Context, images: BTreeMap<String, RgbaImage>) {
@@ -88,6 +94,7 @@ impl Art {
     }
 
     pub fn new(ctx: &Context, a: &AssetAtlas) -> Self {
+        super::lettering::install_fallback(ctx);
         let buffer = |i: &RgbaImage| {
             ColorImage::from_rgba_unmultiplied([i.width as usize, i.height as usize], &i.pixels)
         };
@@ -244,7 +251,37 @@ impl Art {
                 .enumerate()
                 .map(|(i, s)| upload(format!("fleet color {i}"), s))
                 .collect(),
-            console: upload("galaxy console".into(), a.galaxy_console()),
+            fonts: a
+                .fonts
+                .iter()
+                .enumerate()
+                .map(|(i, f)| {
+                    super::lettering::Lettering::new(
+                        f,
+                        pixel_art(format!("Installed lettering {i}"), &f.sheet),
+                    )
+                })
+                .collect(),
+            cursor: pixel_art("Strategic pointer".into(), &a.cursor),
+            volume_bar: pixel_art("Volume level".into(), &a.volume_bar),
+            game_menu: pixel_art("Game menu".into(), &a.game_menu),
+            console_keys: a
+                .console_keys
+                .iter()
+                .enumerate()
+                .map(|(i, pair)| {
+                    std::array::from_fn(|j| pixel_art(format!("Console {i}/{j}"), &pair[j]))
+                })
+                .collect(),
+            game_keys: a
+                .game_keys
+                .iter()
+                .enumerate()
+                .map(|(i, pair)| {
+                    std::array::from_fn(|j| pixel_art(format!("Game {i}/{j}"), &pair[j]))
+                })
+                .collect(),
+            console: pixel_art("galaxy console".into(), a.galaxy_console()),
             fields: a
                 .starfield_layers()
                 .iter()
@@ -267,46 +304,6 @@ impl Art {
             let uv = Rect::from_min_size(offset.to_pos2(), rect.size() / size);
             p.image(t.id(), rect, uv, Color32::from_gray(195));
         }
-    }
-    pub fn deck_button(&self, ui: &mut Ui, panel: Panel, rect: Rect, label: &str) -> Response {
-        // Reuse the beveled command key. Stretch the blank section of its face behind the new label.
-        let src = console_uv([163., 427., 233., 478.]);
-        ui.painter()
-            .image(self.console.id(), rect, src, Color32::WHITE);
-        let face = Rect::from_min_max(
-            rect.min + rect.size() * vec2(0.07, 0.23),
-            rect.min + rect.size() * vec2(0.94, 0.54),
-        );
-        ui.painter().image(
-            self.console.id(),
-            face,
-            console_uv([169., 439., 171., 455.]),
-            Color32::WHITE,
-        );
-        let face_label = if face.width() < 55. {
-            match label {
-                "New game" => "New",
-                "− Zoom" => "−",
-                "+ Zoom" => "+",
-                _ => label,
-            }
-        } else {
-            label
-        };
-        panel.text(
-            ui,
-            face.expand2(vec2(1., 4.)),
-            face_label,
-            11.,
-            Color32::WHITE,
-        );
-        plate(ui, rect, label, label).on_hover_text(match label {
-            "Research" => "Research (R)",
-            "Info" => "Empire information (I)",
-            "Fit" => "Fit the galaxy to the window (Home)",
-            "Audio" => "Audio settings (F10)",
-            _ => label,
-        })
     }
     pub fn ship(&self, hull: &Hull) -> &TextureHandle {
         let class = match hull.hull_class.as_str() {
@@ -448,7 +445,7 @@ impl Art {
     }
 }
 
-fn console_uv([x, y, right, bottom]: [f32; 4]) -> Rect {
+pub fn console_uv([x, y, right, bottom]: [f32; 4]) -> Rect {
     Rect::from_min_max(pos2(x / 640., y / 480.), pos2(right / 640., bottom / 480.))
 }
 
@@ -508,8 +505,12 @@ pub fn plate(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash, label: &str) -> 
     let response = ui
         .interact(rect, ui.id().with(id), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, label));
-    if response.hovered() {
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), label));
+    if !ui.is_enabled() || response.is_pointer_button_down_on() {
+        ui.painter()
+            .rect_filled(rect, 1., Color32::from_black_alpha(85));
+    }
+    if response.has_focus() {
         ui.painter()
             .rect_stroke(rect, 2., Stroke::new(1_f32, AMBER), StrokeKind::Inside);
     }
