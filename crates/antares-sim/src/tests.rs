@@ -4298,3 +4298,104 @@ fn named_landing_preserves_the_other_ships_and_the_first_visit_on_reload() {
     assert!(!g.colonies[&colony].establishment_notice);
     assert_ne!(g.missions.get(&ShipId(5)), Some(&target));
 }
+
+#[test]
+fn owned_gate_endpoints_and_departed_jump_lane_use_the_selected_trip() {
+    let c = pack();
+    let mut g = GameState::new_campaign(
+        c,
+        config("small", 3, 7),
+        Civilization::Advanced,
+        ShipRules::Strategic,
+    )
+    .unwrap();
+    let owner = g.player_empire();
+    let fleet = g
+        .fleets
+        .values()
+        .find(|f| f.owner == owner)
+        .unwrap()
+        .clone();
+    let (speed, _) = g.fleet_stats(c, &fleet).unwrap();
+    let target = g
+        .stars
+        .values()
+        .filter(|s| {
+            s.planets.len() >= 2
+                && s.planets.iter().all(|p| g.planets[p].colony_id.is_none())
+                && distance(fleet.position, s.position) > (speed + 3.) * PARSECS_TO_WORLD
+                && !g.galaxy_events.wormholes.contains_key(&s.id)
+        })
+        .max_by(|a, b| {
+            distance(a.position, fleet.position).total_cmp(&distance(b.position, fleet.position))
+        })
+        .unwrap()
+        .clone();
+    let pc = distance(fleet.position, target.position) / PARSECS_TO_WORLD;
+    let ordinary = (pc / speed).ceil() as u32;
+    let lane = (pc / (speed + 3.)).ceil() as u32;
+    g.empires
+        .get_mut(&owner)
+        .unwrap()
+        .known_techs
+        .insert("jump_gate".into());
+    let other = *g.empires.keys().find(|id| **id != owner).unwrap();
+    g.outposts.insert(target.planets[0], other);
+    assert_eq!(g.fleet_eta_turns(c, fleet.id, target.id), Some(ordinary));
+    g.outposts.insert(target.planets[1], owner);
+    let ship = fleet.ships[0];
+    let subset = BTreeSet::from([ship]);
+    assert_eq!(
+        g.selected_course(c, owner, fleet.id, &subset, target.id),
+        Ok(lane)
+    );
+    assert!(lane > 1 && lane < ordinary);
+    let mut gates = g.clone();
+    gates
+        .empires
+        .get_mut(&owner)
+        .unwrap()
+        .known_techs
+        .insert("star_gate".into());
+    assert_eq!(
+        gates.selected_course(c, owner, fleet.id, &subset, target.id),
+        Ok(1)
+    );
+    run(
+        &mut gates,
+        PlayerCommand::MoveFleet {
+            fleet_id: fleet.id,
+            destination: target.id,
+        },
+    );
+    gates.advance_fleets(c, &mut vec![]).unwrap();
+    assert_eq!(
+        gates.fleets[&fleet.id].location,
+        FleetLocation::Orbiting(target.id)
+    );
+    run(
+        &mut g,
+        PlayerCommand::MoveShips {
+            fleet: fleet.id,
+            ships: subset,
+            destination: target.id,
+        },
+    );
+    let moving = g.fleet_of(ship).unwrap().id;
+    g.advance_fleets(c, &mut vec![]).unwrap();
+    g.outposts.remove(&target.planets[1]);
+    let mut loaded = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+    for remaining in (1..lane).rev() {
+        assert_eq!(g.fleet_eta_turns(c, moving, target.id), Some(remaining));
+        for game in [&mut g, &mut loaded] {
+            game.advance_fleets(c, &mut vec![]).unwrap();
+        }
+        assert_eq!(loaded, g);
+    }
+    assert_eq!(
+        g.fleets[&moving].location,
+        FleetLocation::Orbiting(target.id)
+    );
+    assert!(!g.fleets[&moving].jump_lane);
+    assert_eq!(g.fleets[&fleet.id].location, fleet.location);
+}

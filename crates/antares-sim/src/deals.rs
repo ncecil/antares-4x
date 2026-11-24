@@ -718,6 +718,7 @@ impl GameState {
                             origin,
                             destination,
                         };
+                        f.jump_lane = false;
                         f.returning = true;
                         for s in &f.ships {
                             self.missions.remove(s);

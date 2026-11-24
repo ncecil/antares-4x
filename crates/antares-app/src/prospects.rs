@@ -333,12 +333,8 @@ impl Prospects {
                             })
                             .min_by_key(|v| {
                                 (
-                                    g.fleet_eta_turns(
-                                        c,
-                                        g.fleet_of(v.id).unwrap().id,
-                                        body.star_id,
-                                    )
-                                    .unwrap_or(u32::MAX),
+                                    g.settler_eta_turns(c, v.id, body.star_id)
+                                        .unwrap_or(u32::MAX),
                                     v.id,
                                 )
                             })
@@ -395,7 +391,7 @@ impl Prospects {
                             self.message = Some(hint);
                         } else if let Some(ship) = nearest {
                             let fleet = g.fleet_of(ship.id).unwrap();
-                            let eta = g.fleet_eta_turns(c, fleet.id, body.star_id).unwrap_or(0);
+                            let eta = g.settler_eta_turns(c, ship.id, body.star_id).unwrap_or(0);
                             let mut questions = std::collections::VecDeque::new();
                             if !orders.is_empty() {
                                 questions.push_back(vec![

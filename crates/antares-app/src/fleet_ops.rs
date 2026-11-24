@@ -513,18 +513,23 @@ impl FleetOps {
                 }
                 if let (Some(dest), Some(f)) =
                     (self.destination, self.focus.and_then(|id| g.fleet_of(id)))
-                    && action_key(
-                        ui,
-                        a,
-                        &format!("Send fleet {} to {}", f.id.0, g.stars()[&dest].name),
-                        true,
-                    )
-                    .clicked()
                 {
-                    *cmd = Some(PlayerCommand::MoveFleet {
-                        fleet_id: f.id,
-                        destination: dest,
-                    });
+                    let ships = f.ships.iter().copied().collect();
+                    let quote = g.selected_course(c, e.id, f.id, &ships, dest);
+                    let label = match &quote {
+                        Ok(eta) => format!(
+                            "Send fleet {} to {} · {eta}t",
+                            f.id.0,
+                            g.stars()[&dest].name
+                        ),
+                        Err(err) => err.to_string(),
+                    };
+                    if action_key(ui, a, &label, quote.is_ok()).clicked() {
+                        *cmd = Some(PlayerCommand::MoveFleet {
+                            fleet_id: f.id,
+                            destination: dest,
+                        });
+                    }
                 }
             });
         return_to_game

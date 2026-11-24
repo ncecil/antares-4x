@@ -352,6 +352,9 @@ pub enum FleetLocation {
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Fleet {
+    /// The current voyage departed through a Jump Gate lane.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub jump_lane: bool,
     #[serde(default)]
     pub returning: bool,
     pub id: FleetId,

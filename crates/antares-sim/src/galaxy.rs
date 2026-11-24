@@ -694,6 +694,7 @@ impl GameState {
         self.fleets.insert(
             id,
             Fleet {
+                jump_lane: false,
                 returning: false,
                 id,
                 owner,

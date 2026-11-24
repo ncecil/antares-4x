@@ -37,6 +37,7 @@ mod design;
 mod economy;
 mod strategic;
 mod tactical;
+mod travel;
 pub use design::*;
 pub use tactical::*;
 mod evolution;

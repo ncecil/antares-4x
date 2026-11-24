@@ -1452,13 +1452,6 @@ impl GameState {
             .map(|(_, range)| range)
     }
 
-    fn travel_turns(&self, group: &Fleet, star: &Star, speed: f32) -> u32 {
-        if self.wormhole_transit(group, star.id) {
-            return 1;
-        }
-        (distance(group.position, star.position) / (speed * PARSECS_TO_WORLD)).ceil() as u32
-    }
-
     /// Reach of the limiting ship, including its empire's researched range bonuses.
     pub fn fleet_fuel_range_pc(
         &self,
@@ -1528,17 +1521,15 @@ impl GameState {
             .collect();
         for (id, destination) in moving {
             let (speed, _) = self.fleet_stats(content, &self.fleets[&id])?;
-            let step = if self.wormhole_transit(&self.fleets[&id], destination) {
-                f32::INFINITY
-            } else {
-                speed * PARSECS_TO_WORLD
-            };
+            let drive = self.route_drive(&self.fleets[&id], destination);
+            let step = drive.step(speed);
             let dest = self.stars[&destination].position;
             let fleet = self.fleets.get_mut(&id).unwrap();
             let remaining = distance(fleet.position, dest);
             if remaining <= step {
                 self.arrive(content, id, destination, events)?;
             } else {
+                fleet.jump_lane = drive == crate::travel::RouteDrive::JumpLane;
                 for (pos, target) in fleet.position.iter_mut().zip(dest) {
                     *pos += (target - *pos) * (step / remaining);
                 }
@@ -1559,6 +1550,7 @@ impl GameState {
             .get_mut(&id)
             .ok_or(CommandError::UnknownFleet(id))?;
         fleet.returning = false;
+        fleet.jump_lane = false;
         fleet.position = dest;
         fleet.location = FleetLocation::Orbiting(destination);
         if self
