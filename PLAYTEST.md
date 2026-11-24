@@ -13,20 +13,20 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M5 — AI Opponents & Empire Management** | Independently reviewed at `ba626ef` | Race a rival settler, intercept an invasion and inspect the campaign in Info. |
 | **M6 — Diplomacy, Espionage & Leaders** | Independently reviewed at `3d8c6cc` | Answer an emissary, finance a freighter through trade, steal a technology, choose whom to implicate and post officers to a colony or ship. |
 | **M7 — Events, Antarans, Council & Audio** | Independently reviewed at `2639b3d` | Survive a crisis, defeat the Guardian, defend against a raid, take a fleet through the portal, vote or fight the Council and finish in the local Hall of Fame. |
-| **M8 — 1.0 Polish, Modding SDK & Playthrough** | Playable alpha. Placeholder UI blocks 1.0 review. | Found a custom empire, activate ordered data packs, play Heliograph and take a fresh campaign to a scored ending. |
-| **M9 — Galaxy, System and Fleet presentation** | Ready for independent review and human playtest | Inspect Sol, visit its colonies, select ships and send the group shown in the fleet panel. |
-| **M10 — Colony surface, construction and accounts** | Ready for independent review and human playtest | Reassign a group of residents, inspect and sell structures, edit the build queue and reconcile a purchase or tax change. |
-| **M11 — Empire management and information** | Ready for independent review and human playtest | Move a resident, direct a settlement ship, manage the fleet roster, find an application and respond to an approach report. |
-| **M12 — Title, setup, custom races and Game** | Ready for independent review and human playtest | Found a stock or custom empire, choose a banner, name two saves, resume a checkpoint and change session settings. |
-| **M13 — Research, design and refit** | Ready for independent review and human playtest | Inspect an application, make a mandatory research or Mutation choice, edit a blueprint and follow one veteran through refit and purchase. |
-| **M14 — Races, spies and officers** | Ready for independent review and human playtest | Negotiate a conditional pact, deploy spies between governments, resolve an accusation and hire or transfer an officer. |
-| **M15 — Turn Summary and news** | Ready for independent review and human playtest | Visit a completed colony, acknowledge discoveries, watch the GNN studio or read a crisis over the galaxy. |
-| **M16 — Tactical battle and occupation** | Ready for independent review and human playtest | Aim and inspect at Wazn, follow fire and shield damage, then decide the fate of Alderamin 2 and inspect the surviving fleet. |
-| **M17 — Council, ending films, Score and Hall** | Ready for independent review and human playtest | Hear each delegate, decide the ruling, play the films and follow a campaign score into the persistent Hall of Fame. |
-| **M18 — Save compatibility and secondary controls** | Ready for independent review and human playtest | Reopen historical campaigns, repair an ordered pack load, inspect shipyard orders and operate the tactical dialogs. |
-| **M19 — Colony founding and surface detail** | Ready for independent review and human playtest | Choose an orbit at arrival, name the system, enter the new colony and inspect or sell individual installations on developed terrain. |
-| **M20 — Strategic route previews and arrival** | Ready for independent review and human playtest | Compare gate and interdictor arrivals, correct a fleet order, redirect a single ship after research and confirm a guarded yard route. |
-| **M21 — Discovery, news and transition feedback** | Ready for independent review and human playtest | Follow an earned discovery into research, hear the report and film handoffs, and name a colony after touchdown. |
+| **M8 — 1.0 Polish, Modding SDK & Playthrough** | Engineering complete. Ready for Nick’s 1.0 playthrough. | Found a custom empire, activate ordered data packs, play Heliograph and take a fresh campaign to a scored ending. |
+| **M9 — Galaxy, System and Fleet presentation** | Independently reviewed. Ready for human playtest. | Inspect Sol, visit its colonies, select ships and send the group shown in the fleet panel. |
+| **M10 — Colony surface, construction and accounts** | Independently reviewed. Ready for human playtest. | Reassign a group of residents, inspect and sell structures, edit the build queue and reconcile a purchase or tax change. |
+| **M11 — Empire management and information** | Independently reviewed. Ready for human playtest. | Move a resident, direct a settlement ship, manage the fleet roster, find an application and respond to an approach report. |
+| **M12 — Title, setup, custom races and Game** | Independently reviewed. Ready for human playtest. | Found a stock or custom empire, choose a banner, name two saves, resume a checkpoint and change session settings. |
+| **M13 — Research, design and refit** | Independently reviewed. Ready for human playtest. | Inspect an application, make a mandatory research or Mutation choice, edit a blueprint and follow one veteran through refit and purchase. |
+| **M14 — Races, spies and officers** | Independently reviewed. Ready for human playtest. | Negotiate a conditional pact, deploy spies between governments, resolve an accusation and hire or transfer an officer. |
+| **M15 — Turn Summary and news** | Independently reviewed. Ready for human playtest. | Visit a completed colony, acknowledge discoveries, watch the GNN studio or read a crisis over the galaxy. |
+| **M16 — Tactical battle and occupation** | Independently reviewed. Ready for human playtest. | Aim and inspect at Wazn, follow fire and shield damage, then decide the fate of Alderamin 2 and inspect the surviving fleet. |
+| **M17 — Council, ending films, Score and Hall** | Independently reviewed. Ready for human playtest. | Hear each delegate, decide the ruling, play the films and follow a campaign score into the persistent Hall of Fame. |
+| **M18 — Save compatibility and secondary controls** | Independently reviewed. Ready for human playtest. | Reopen historical campaigns, repair an ordered pack load, inspect shipyard orders and operate the tactical dialogs. |
+| **M19 — Colony founding and surface detail** | Independently reviewed. Ready for human playtest. | Choose an orbit at arrival, name the system, enter the new colony and inspect or sell individual installations on developed terrain. |
+| **M20 — Strategic route previews and arrival** | Independently reviewed. Ready for human playtest. | Compare gate and interdictor arrivals, correct a fleet order, redirect a single ship after research and confirm a guarded yard route. |
+| **M21 — Discovery, news and transition feedback** | Independently reviewed. Ready for human playtest. | Follow an earned discovery into research, hear the report and film handoffs, and name a colony after touchdown. |
 
 ## Launch
 
@@ -360,7 +360,7 @@ The [local comparison gallery](.local/playtests/m9/index.html) pairs the origina
 
 ## Milestone 8 engineering playthrough
 
-The two agent routes below reproduce campaign results on `a431a4d`. Nick flagged widespread placeholder UI as a release blocker. The custom race editor, final score and reopened Hall of Fame are visible examples. Review the installed screens against the original gallery and finish their presentation before asking Nick for the full Turn 1 to victory acceptance playthrough. Nick owns the 1.0 decision.
+The two agent routes below reproduce campaign results on `a431a4d`. Nick flagged the presentation of the custom race editor, Score and reopened Hall on that build. M9–M21 addressed those screens and the wider interface. The presentation audit records the independent replay on the combined build. Nick owns the Turn 1 to victory acceptance playthrough and the 1.0 decision. [Final independent review](docs/presentation-audit.md#final-independent-review)
 
 ### Build and isolate the session
 
