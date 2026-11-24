@@ -67,6 +67,21 @@ impl Lettering {
         color: Color32,
         horizontal: Align,
     ) {
+        self.line(p, rect, text, height, (color, true), horizontal);
+    }
+    /// Dark ink on a light, metal key does not need an exterior black outline.
+    pub fn key_caption(&self, p: &Painter, rect: Rect, text: &str, height: f32, color: Color32) {
+        self.line(p, rect, text, height, (color, false), Align::Center);
+    }
+    fn line(
+        &self,
+        p: &Painter,
+        rect: Rect,
+        text: &str,
+        height: f32,
+        (color, outline): (Color32, bool),
+        horizontal: Align,
+    ) {
         if text.is_empty() {
             return;
         }
@@ -106,8 +121,10 @@ impl Lettering {
                 ((origin + size) / self.sheet.size_vec2()).to_pos2(),
             );
             let dst = Rect::from_min_size(at, size * scale);
-            for offset in [vec2(1., 0.), vec2(-1., 0.), vec2(0., 1.), vec2(0., -1.)] {
-                p.image(self.sheet.id(), dst.translate(offset), uv, Color32::BLACK);
+            if outline {
+                for offset in [vec2(1., 0.), vec2(-1., 0.), vec2(0., 1.), vec2(0., -1.)] {
+                    p.image(self.sheet.id(), dst.translate(offset), uv, Color32::BLACK);
+                }
             }
             p.image(self.sheet.id(), dst, uv, color);
             at.x += (f32::from(self.widths[n]) + self.spacing) * scale;

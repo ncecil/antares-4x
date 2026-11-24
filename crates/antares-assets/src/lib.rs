@@ -253,6 +253,8 @@ pub struct AssetAtlas {
     pub antares_planet: RgbaImage,
     pub monster_hulls: BTreeMap<usize, Vec<RgbaImage>>,
     pub battle_panel: RgbaImage,
+    pub battle_options: RgbaImage,
+    pub battle_light: [RgbaImage; 2],
     pub battle_detail: RgbaImage,
     pub battle_keys: Vec<[RgbaImage; 2]>,
     pub combat_hulls: Vec<Vec<RgbaImage>>,
@@ -602,6 +604,13 @@ impl AssetAtlas {
         let combat_ui = install.archive("COMBAT.LBX")?;
         let colors = combat_ui.decode(11, |e| lbx::sprite_palette(e, &combat_palette))?;
         let battle_panel = combat_ui.decode(0, |e| decode_sprite(e, &colors))?;
+        let battle_options = combat_ui.decode(9, |e| decode_sprite(e, &colors))?;
+        let battle_light = combat_ui.decode(2, |e| {
+            Ok([
+                lbx::decode_keyframe(e, &colors, 0)?,
+                lbx::decode_keyframe(e, &colors, 1)?,
+            ])
+        })?;
         let battle_detail = combat_ui.decode(5, |e| decode_sprite(e, &colors))?;
         let mut battle_keys = Vec::new();
         for entry in [7, 8, 50, 1, 51, 53, 52, 54, 10] {
@@ -760,6 +769,8 @@ impl AssetAtlas {
                 .map(|i| statements.decode(i, lbx::audience_greeting))
                 .collect::<Result<_, _>>()?,
             treaty_labels,
+            battle_options,
+            battle_light,
             battle_panel,
             battle_detail,
             battle_keys,

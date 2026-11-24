@@ -170,6 +170,13 @@ impl BattleShip {
     pub fn face_hit(&self, from: Cell) -> usize {
         usize::from((heading(self.position, from) + 9 - self.facing) % 8) / 2
     }
+    fn defenses_from(&self, from: Cell) -> [i32; 3] {
+        [
+            self.shields[self.face_hit(from)],
+            self.armor,
+            self.structure,
+        ]
+    }
     fn ready(&mut self) {
         self.systems.boarded = false;
         self.systems.displaced = false;
@@ -213,6 +220,10 @@ pub struct Projectile {
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BattleEffect {
+    #[serde(default)]
+    pub sequence: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hits: Option<u32>,
     pub from: Cell,
     pub to: Cell,
     pub text: String,
@@ -562,7 +573,44 @@ impl TacticalBattle {
         if self.effects.len() >= 30 {
             self.effects.pop_front();
         }
-        self.effects.push_back(BattleEffect { from, to, text });
+        let sequence = self
+            .effects
+            .back()
+            .map_or(1, |last| last.sequence.saturating_add(1));
+        self.effects.push_back(BattleEffect {
+            sequence,
+            hits: None,
+            from,
+            to,
+            text,
+        });
+    }
+    fn impact(&mut self, from: Cell, target: BattleId, weapon: &str, hits: u32, before: [i32; 3]) {
+        let ship = &self.ships[target.0];
+        let after = ship.defenses_from(from);
+        let face = ["front", "right", "aft", "left"][ship.face_hit(from)];
+        let mut result = format!(
+            "{} · {} · {}",
+            weapon.replace('_', " "),
+            ship.name,
+            if hits == 0 {
+                "Miss".into()
+            } else {
+                format!("{hits} hit{}", if hits == 1 { "" } else { "s" })
+            }
+        );
+        for (i, label) in [format!("{face} shield"), "armor".into(), "structure".into()]
+            .iter()
+            .enumerate()
+        {
+            if before[i] != after[i] {
+                result.push_str(&format!(" · {label} {} → {}", before[i], after[i]));
+            }
+        }
+        self.effect(from, ship.position, result);
+        if let Some(effect) = self.effects.back_mut() {
+            effect.hits = Some(hits);
+        }
     }
     pub fn inspect_fire(
         &self,
@@ -956,6 +1004,7 @@ impl TacticalBattle {
             return Ok(());
         }
         let to = self.ships[target.0].position;
+        let before = self.ships[target.0].defenses_from(from);
         let profile = BeamShot::new(
             c,
             w,
@@ -1000,11 +1049,7 @@ impl TacticalBattle {
                 t.owner = owner;
             }
         }
-        self.effect(
-            from,
-            to,
-            format!("{} · {hits} hits on {}", w.id, self.ships[target.0].name),
-        );
+        self.impact(from, target, &w.id, hits, before);
         Ok(())
     }
     fn beam_strike(
@@ -1379,6 +1424,7 @@ impl TacticalBattle {
                 - self.ships[p.source.0].systems.scan)
                 .max(0)
                 / (1 + i32::from(p.mods & 1024 != 0));
+            let before = t.defenses_from(from);
             let mut hit = 0;
             for _ in 0..u32::from(p.count) * (if p.mods & 512 != 0 { 4 } else { 1 }) {
                 if !self.ships[target.0].live() {
@@ -1397,7 +1443,7 @@ impl TacticalBattle {
                 self.strike(rng, target, from, damage, p.mods, w.flags);
                 hit += 1;
             }
-            self.effect(from, dest, format!("{} arrived · {hit} hits", p.weapon));
+            self.impact(from, target, &p.weapon, hit, before);
         }
         Ok(())
     }
@@ -2015,6 +2061,9 @@ mod tests {
         assert_eq!(b, loaded);
         assert_eq!(rng, replay_rng);
         assert_eq!(b.ships[enemy.0].shields, [6, 20, 20, 20]);
+        let impact = b.effects.back().unwrap();
+        assert!(impact.hits.is_some_and(|hits| hits > 0));
+        assert!(impact.text.contains("front shield 20 → 6"));
         assert!(b.projectiles.is_empty());
         assert_eq!(b.pilot(&c), loaded.pilot(&c));
         assert_eq!(b.active(), loaded.active());

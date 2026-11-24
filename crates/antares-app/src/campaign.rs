@@ -432,7 +432,9 @@ impl Campaign {
         }
         if let Some(Encounter::Tactical(b)) = self.game.encounter() {
             let before = self.game.turn();
-            let (cmd, menu) = self.battlefield.show(ctx, &self.game, c, a, b);
+            let (cmd, menu) = self
+                .battlefield
+                .show(ctx, &self.game, c, a, b, prefs.animations);
             if let Some(cmd) = cmd {
                 match self.game.apply_command(c, self.game.player_empire(), cmd) {
                     Err(e) => return Some(MenuAction::Notice(e.to_string())),
