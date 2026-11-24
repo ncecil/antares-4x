@@ -197,7 +197,7 @@ pub enum PanelArt {
     RefitBay,
     RefitTemplates,
     TurnSummary,
-    Broadcast,
+    RaidFrame,
     Council,
     Score,
 }
@@ -242,6 +242,13 @@ pub struct AssetAtlas {
     pub hull_images: Vec<RgbaImage>,
     pub fleet_hulls: BTreeMap<(usize, usize), Vec<RgbaImage>>,
     pub council_delegates: Vec<RgbaImage>,
+    pub newsroom: Vec<RgbaImage>,
+    pub news_pictures: Vec<RgbaImage>,
+    pub headlines: Vec<String>,
+    pub news_title: String,
+    pub antaran_threats: Vec<String>,
+    pub textbox: Vec<RgbaImage>,
+    pub textbox_pressed: RgbaImage,
     pub antaran_room: Vec<RgbaImage>,
     pub antares_planet: RgbaImage,
     pub monster_hulls: BTreeMap<usize, Vec<RgbaImage>>,
@@ -552,10 +559,24 @@ impl AssetAtlas {
             .decode(0, |e| lbx::sprite_palette(e, &colony_palette))?;
         let news = install.archive("EVENTS.LBX")?;
         let news_palette = news.decode(0, |e| lbx::sprite_palette(e, &base))?;
-        panels.insert(
-            Broadcast,
-            news.decode(1, |e| lbx::animation_still(e, &news_palette))?,
-        );
+        let newsroom = news.decode(1, |e| lbx::animation_frames(e, &news_palette))?;
+        let news_pictures = news.sprites(&news_palette, 2..news.archive.entry_count())?;
+        let scripts = install.archive("EVENTMSG.LBX")?;
+        let headlines = (0..8)
+            .map(|i| scripts.decode(i, lbx::single_label))
+            .collect::<Result<_, _>>()?;
+        let news_title = install
+            .archive("JIMTEXT.LBX")?
+            .decode(29 * 6, lbx::single_label)?;
+        let threats = install.archive("ANTARMSG.LBX")?;
+        let antaran_threats = (0..8)
+            .map(|i| threats.decode(i, lbx::single_label))
+            .collect::<Result<_, _>>()?;
+        let textbox = install.archive("TEXTBOX.LBX")?;
+        let box_palette = textbox.decode(0, |e| lbx::sprite_palette(e, &palette))?;
+        let textbox_pressed = textbox.decode(3, |e| lbx::decode_keyframe(e, &box_palette, 1))?;
+        let textbox = textbox.sprites(&box_palette, 0..4)?;
+        panels.insert(RaidFrame, picture("MAINPUPS.LBX", 83, &palette)?);
         let mut structures = BTreeMap::new();
         let orbitals = [(3, 16), (8, 10), (14, 12), (40, 11), (41, 9)];
         for product in 1..=48 {
@@ -730,6 +751,13 @@ impl AssetAtlas {
             treaty_labels,
             combat_hulls,
             council_delegates,
+            newsroom,
+            headlines,
+            news_title,
+            antaran_threats,
+            news_pictures,
+            textbox,
+            textbox_pressed,
             antaran_room,
             antares_planet,
             monster_hulls,

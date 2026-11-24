@@ -13,9 +13,20 @@ pub enum Destination {
     Research,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NewsScene {
+    Event(String),
+    Expansion,
+    AntaranVictory,
+    Orion,
+    RaidRoom { returning: bool, variant: u8 },
+    RaidMovie,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Report {
     #[serde(default)]
     pub incursion: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene: Option<NewsScene>,
     pub turn: u32,
     pub message: String,
     pub target: Destination,
@@ -261,6 +272,7 @@ impl Report {
         };
         Some(Self {
             incursion: false,
+            scene: None,
             turn: g.turn(),
             message,
             target,

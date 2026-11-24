@@ -68,6 +68,34 @@ pub fn face(
     response.on_hover_text(label)
 }
 
+pub fn panels(
+    ctx: &Context,
+    g: &GameState,
+    c: &ContentRegistry,
+    a: &Art,
+    active: bool,
+) -> Option<(Control, Response)> {
+    let w = ctx.screen_rect().width();
+    let h = ctx.screen_rect().height();
+    let mut control = None;
+    SidePanel::right("command rail")
+        .exact_width((h * 111. / 480.).clamp(110., w * 0.19))
+        .resizable(false)
+        .frame(Frame::NONE)
+        .show(ctx, |ui| {
+            control = ui.add_enabled_ui(active, |ui| rail(ui, g, c, a)).inner;
+        });
+    TopBottomPanel::bottom("command deck")
+        .exact_height(h / 8.)
+        .frame(Frame::NONE)
+        .show(ctx, |ui| {
+            if let Some(key) = ui.add_enabled_ui(active, |ui| deck(ui, a)).inner {
+                control = Some(key);
+            }
+        });
+    control
+}
+
 pub fn deck(ui: &mut Ui, a: &Art) -> Option<(Control, Response)> {
     use Control::*;
     let r = ui.max_rect();

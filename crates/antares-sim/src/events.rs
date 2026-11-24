@@ -111,7 +111,14 @@ impl GameState {
         &self.galaxy_events
     }
     pub fn pending_news(&self) -> Option<&Report> {
-        self.galaxy_events.news.front()
+        self.galaxy_events
+            .news
+            .iter()
+            .find(|r| r.incursion)
+            .or_else(|| self.galaxy_events.news.front())
+    }
+    pub fn queued_news(&self) -> &VecDeque<Report> {
+        &self.galaxy_events.news
     }
     pub fn flux(&self) -> bool {
         self.galaxy_events.active.contains_key("hyperspace_flux")
@@ -182,14 +189,14 @@ impl GameState {
         message: String,
         events: &mut Vec<TurnEvent>,
     ) {
-        self.broadcast(owner, star, message, false, events);
+        self.broadcast(owner, star, message, None, events);
     }
     pub(crate) fn broadcast(
         &mut self,
         owner: Option<EmpireId>,
         star: Option<StarId>,
         message: String,
-        incursion: bool,
+        scene: Option<NewsScene>,
         events: &mut Vec<TurnEvent>,
     ) {
         for (&id, empire) in &self.empires {
@@ -203,7 +210,21 @@ impl GameState {
                 .map(Destination::System)
                 .unwrap_or_else(|| Destination::Government(owner.unwrap_or(id)));
             let report = Report {
-                incursion,
+                incursion: matches!(
+                    scene,
+                    Some(NewsScene::RaidRoom { .. } | NewsScene::RaidMovie)
+                ),
+                scene: if matches!(scene, Some(NewsScene::RaidRoom { .. }))
+                    && owner != Some(id)
+                    && !self
+                        .colonies
+                        .values()
+                        .any(|col| col.owner == id && Some(col.star_id) == star)
+                {
+                    Some(NewsScene::RaidMovie)
+                } else {
+                    scene.clone()
+                },
                 turn: self.turn,
                 message: message.clone(),
                 target,
@@ -447,13 +468,14 @@ impl GameState {
             if n >= (usize::from(stage) + 2) * half / 4 || stage == 2 && n >= half.saturating_sub(2)
             {
                 self.galaxy_events.expansion_stage += 1;
-                self.dated_news(
+                self.broadcast(
                     Some(owner),
                     None,
                     format!(
                         "{} now controls {n} settled systems",
                         self.empires[&owner].name
                     ),
+                    Some(NewsScene::Expansion),
                     events,
                 );
             }
@@ -599,10 +621,11 @@ impl GameState {
         let location = star
             .map(|id| format!(" · {}", self.stars[&id].name))
             .unwrap_or_default();
-        self.dated_news(
+        self.broadcast(
             e.owner,
             star,
             format!("{name}{location} · {outcome}"),
+            Some(NewsScene::Event(e.id.clone())),
             events,
         );
         Ok(true)
@@ -1089,7 +1112,13 @@ impl GameState {
         } else {
             self.galaxy_events.completed.insert(r.id.clone());
         }
-        self.dated_news(owner, e.star, format!("{title} · {detail}"), events);
+        self.broadcast(
+            owner,
+            e.star,
+            format!("{title} · {detail}"),
+            Some(NewsScene::Event(r.id.clone())),
+            events,
+        );
         Ok(true)
     }
 }
@@ -1365,6 +1394,56 @@ mod tests {
         );
         assert_eq!(g, replay);
         assert_eq!(g.fleets[&fleet.id].location, FleetLocation::Orbiting(to));
+    }
+    #[test]
+    fn raid_precedes_a_batch_and_acknowledgment_only_consumes_reports() {
+        let c = ContentRegistry::vanilla().unwrap();
+        let mut g = world(&c, 8, CampaignOptions::default());
+        let a = g.player_empire;
+        let historic =
+            r#"{"incursion":false,"turn":10,"message":"Old story","target":{"Government":0}}"#;
+        g.galaxy_events
+            .news
+            .push_back(serde_json::from_str(historic).unwrap());
+        g.broadcast(
+            Some(a),
+            None,
+            "Second story".into(),
+            Some(NewsScene::Expansion),
+            &mut vec![],
+        );
+        g.broadcast(
+            Some(a),
+            None,
+            "Incoming".into(),
+            Some(NewsScene::RaidRoom {
+                returning: false,
+                variant: 0,
+            }),
+            &mut vec![],
+        );
+        let mut expected = g.clone();
+        assert!(g.pending_news().unwrap().incursion);
+        assert!(
+            g.apply_command(&c, a, PlayerCommand::AcknowledgeBroadcast)
+                .is_err()
+        );
+        assert_eq!(g, expected);
+        g.apply_command(&c, a, PlayerCommand::AcknowledgeNews)
+            .unwrap();
+        assert_eq!(g.pending_news().unwrap().message, "Old story");
+        let mut loaded = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+        assert_eq!(loaded.queued_news(), g.queued_news());
+        loaded
+            .apply_command(&c, a, PlayerCommand::AcknowledgeBroadcast)
+            .unwrap();
+        expected.galaxy_events.news.clear();
+        assert_eq!(loaded, expected);
+        assert!(
+            loaded
+                .apply_command(&c, a, PlayerCommand::AcknowledgeBroadcast)
+                .is_err()
+        );
     }
     #[test]
     fn simultaneous_crises_and_news_survive_ack_and_lost_recipient() {

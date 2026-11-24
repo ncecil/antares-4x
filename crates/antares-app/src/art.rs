@@ -38,6 +38,13 @@ pub struct Art {
     pub treaty_labels: Vec<String>,
     fleet_hulls: BTreeMap<(usize, usize), Vec<TextureHandle>>,
     pub council_delegates: Vec<TextureHandle>,
+    pub newsroom: Vec<TextureHandle>,
+    pub news_pictures: Vec<TextureHandle>,
+    pub headlines: Vec<String>,
+    pub news_title: String,
+    pub antaran_threats: Vec<String>,
+    pub textbox: Vec<TextureHandle>,
+    pub textbox_pressed: TextureHandle,
     pub antaran_room: Vec<TextureHandle>,
     pub antares_planet: TextureHandle,
     pub monster_hulls: std::collections::BTreeMap<usize, Vec<TextureHandle>>,
@@ -197,6 +204,13 @@ impl Art {
                 })
                 .collect()
         };
+        let textures = |name: &str, images: &[RgbaImage]| {
+            images
+                .iter()
+                .enumerate()
+                .map(|(i, im)| pixel_art(format!("{name} {i}"), im))
+                .collect()
+        };
         Self {
             help_titles: a.help_titles.clone(),
             reference_index: a.reference_index.clone(),
@@ -314,6 +328,13 @@ impl Art {
                 .enumerate()
                 .map(|(i, f)| upload(format!("Council delegate {i}"), f))
                 .collect(),
+            newsroom: textures("GNN studio", &a.newsroom),
+            news_pictures: textures("GNN story", &a.news_pictures),
+            headlines: a.headlines.clone(),
+            news_title: a.news_title.clone(),
+            antaran_threats: a.antaran_threats.clone(),
+            textbox: textures("News message box", &a.textbox),
+            textbox_pressed: pixel_art("News message OK".into(), &a.textbox_pressed),
             antaran_room: a
                 .antaran_room
                 .iter()

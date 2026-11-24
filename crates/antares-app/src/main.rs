@@ -25,6 +25,7 @@ mod launch;
 mod lettering;
 mod management;
 mod map;
+mod news;
 mod officers;
 mod packs;
 mod preferences;
@@ -303,7 +304,7 @@ impl eframe::App for Client {
             self.audio.update(
                 self.campaign
                     .as_ref()
-                    .and_then(|c| c.track(self.preferences.gnn)),
+                    .and_then(|c| c.track(&self.preferences)),
             );
             self.audio.controls(ctx);
             return;
@@ -516,7 +517,7 @@ impl eframe::App for Client {
         self.audio.update(
             self.campaign
                 .as_ref()
-                .and_then(|c| c.track(self.preferences.gnn)),
+                .and_then(|c| c.track(&self.preferences)),
         );
         self.audio.controls(ctx);
         if self.notice.as_ref().is_some_and(|n| n.save_success)

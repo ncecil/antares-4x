@@ -12,6 +12,7 @@ pub enum PlayerCommand {
         destination: StarId,
     },
     AcknowledgeNews,
+    AcknowledgeBroadcast,
     Officer {
         id: LeaderId,
         order: OfficerOrder,
@@ -476,11 +477,23 @@ impl GameState {
             .empires
             .get(&empire)
             .ok_or(CommandError::UnknownEmpire(empire))?;
-        if matches!(cmd, PlayerCommand::AcknowledgeNews) {
+        if matches!(
+            cmd,
+            PlayerCommand::AcknowledgeNews | PlayerCommand::AcknowledgeBroadcast
+        ) {
             if empire != self.player_empire || self.galaxy_events.news.is_empty() {
                 return Err(CommandError::Order("No pending broadcast"));
             }
-            self.galaxy_events.news.pop_front();
+            let queue = &mut self.galaxy_events.news;
+            let raid = queue.iter().position(|r| r.incursion);
+            if matches!(cmd, PlayerCommand::AcknowledgeBroadcast) {
+                if raid.is_some() {
+                    return Err(CommandError::Order("Acknowledge the Antaran warning first"));
+                }
+                queue.clear();
+            } else {
+                queue.remove(raid.unwrap_or(0));
+            }
             return Ok(vec![]);
         }
         if matches!(
@@ -548,7 +561,7 @@ impl GameState {
         }
         let mut events = vec![];
         match cmd {
-            PlayerCommand::AcknowledgeNews => unreachable!(),
+            PlayerCommand::AcknowledgeNews | PlayerCommand::AcknowledgeBroadcast => unreachable!(),
             PlayerCommand::Tactical(_)
             | PlayerCommand::ShipInitiative(_)
             | PlayerCommand::BribeDragon { .. }

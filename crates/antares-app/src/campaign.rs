@@ -23,7 +23,7 @@ enum Screen {
 }
 pub struct Campaign {
     ending: super::endgame::Presentation,
-    incursion_start: Option<(u32, f64)>,
+    news: super::news::News,
     pub game: GameState,
     battlefield: super::battlefield::Battlefield,
     map: StarMap,
@@ -128,7 +128,7 @@ impl Campaign {
         }
         let mut campaign = Self {
             ending: Default::default(),
-            incursion_start: None,
+            news: Default::default(),
             battlefield: Default::default(),
             game,
             map,
@@ -277,13 +277,17 @@ impl Campaign {
                 .extend(summary.rows);
         }
     }
-    pub fn track(&self, gnn: bool) -> Option<super::audio::Track> {
-        if matches!(self.game.encounter(), Some(Encounter::Tactical(_))) {
+    pub fn track(&self, prefs: &super::preferences::Preferences) -> Option<super::audio::Track> {
+        if let Some(news) = self.game.pending_news() {
+            if news.scene == Some(NewsScene::RaidMovie) {
+                Some(super::audio::Track::Movie)
+            } else if news.incursion {
+                Some(super::audio::Track::Incursion)
+            } else {
+                prefs.gnn.then_some(super::audio::Track::News)
+            }
+        } else if matches!(self.game.encounter(), Some(Encounter::Tactical(_))) {
             Some(super::audio::Track::Battle)
-        } else if self.game.pending_news().is_some_and(|r| r.incursion) {
-            Some(super::audio::Track::Incursion)
-        } else if gnn && self.game.pending_news().is_some() {
-            Some(super::audio::Track::News)
         } else if self.game.council().meeting.is_some() {
             Some(super::audio::Track::Council)
         } else if self.ending.playing(&self.game) {
@@ -403,98 +407,28 @@ impl Campaign {
             ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Space));
         }
         self.map.prefs = *prefs;
-        if let Some(news) = self.game.pending_news().cloned() {
-            let mut acknowledge = false;
-            let mut inspect = None;
-            let mut menu = None;
-            CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
-                a.backdrop(ui.painter(), ui.max_rect(), Vec2::ZERO);
-                let full = ui.max_rect();
-                let h = full.height().min(full.width() * 0.75);
-                let rect = Rect::from_center_size(full.center(), vec2(h * 4. / 3., h));
-                if news.incursion && !a.antaran_room.is_empty() {
-                    let now = ui.input(|i| i.time);
-                    let (turn, start) = self.incursion_start.get_or_insert((news.turn, now));
-                    if *turn != news.turn {
-                        *turn = news.turn;
-                        *start = now;
-                    }
-                    let tick = if prefs.animations {
-                        ((now - *start) * 12.) as usize
-                    } else {
-                        0
-                    };
-                    let count = a.antaran_room.len();
-                    let repeat = 25.min(count - 1);
-                    let frame = if tick < count {
-                        tick
-                    } else {
-                        repeat + (tick - count) % (count - repeat)
-                    };
-                    picture(ui, &a.antaran_room[frame], rect);
-                    if prefs.animations {
-                        ctx.request_repaint_after(std::time::Duration::from_millis(80));
-                    }
-                } else if prefs.gnn {
-                    picture(ui, &a.panels[&PanelArt::Broadcast], rect);
-                }
-                let card = Rect::from_min_max(
-                    pos2(rect.left() + 16., rect.bottom() - h * 0.33),
-                    rect.right_bottom() - vec2(16., 10.),
-                );
-                ui.scope_builder(UiBuilder::new().max_rect(card), |ui| {
-                    Frame::window(ui.style())
-                        .fill(Color32::from_rgb(13, 22, 37))
-                        .show(ui, |ui| {
-                            ui.set_min_width(card.width() - 35.);
-                            ui.heading(if news.incursion {
-                                "Antaran incursion"
-                            } else {
-                                if prefs.gnn {
-                                    "Galactic News Network"
-                                } else {
-                                    "News report"
-                                }
-                            });
-                            ui.label(format!(
-                                "Stardate {:.1}  ·  Turn {}",
-                                self.game.stardate(),
-                                news.turn
-                            ));
-                            ui.label(RichText::new(&news.message).size(17.));
-                            ui.horizontal(|ui| {
-                                acknowledge = ui.button("Continue").clicked();
-                                if let Destination::System(star) = news.target
-                                    && let Some(col) = self.game.colonies().values().find(|v| {
-                                        v.star_id == star && v.owner == self.game.player_empire()
-                                    })
-                                    && ui.button("Inspect colony").clicked()
-                                {
-                                    inspect = Some(col.id);
-                                    acknowledge = true;
-                                }
-                                if ui.button("Save").clicked() {
-                                    menu = Some(MenuAction::Save);
-                                }
-                            });
-                        });
+        if let Some(first) = self.game.pending_news() {
+            let on_map =
+                (!first.incursion && !prefs.gnn) || first.scene == Some(NewsScene::RaidMovie);
+            if on_map {
+                console::panels(ctx, &self.game, c, a, false);
+                CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                    ui.add_enabled_ui(false, |ui| {
+                        self.map.show(ui, &self.game, c, a, &mut None, false);
+                        console::game_key(ui, a, ui.max_rect());
+                    });
                 });
-            });
-            if acknowledge {
-                match self.game.apply_command(
-                    c,
-                    self.game.player_empire(),
-                    PlayerCommand::AcknowledgeNews,
-                ) {
-                    Ok(_) => {
-                        if let Some(id) = inspect {
-                            self.visit(Destination::Colony(id));
-                        }
-                    }
-                    Err(e) => return Some(MenuAction::Notice(e.to_string())),
-                }
             }
-            return menu;
+            if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::S)) {
+                return Some(MenuAction::Save);
+            }
+            let command = self.news.show(ctx, &self.game, c, a, audio, prefs);
+            if let Some(cmd) = command
+                && let Err(e) = self.game.apply_command(c, self.game.player_empire(), cmd)
+            {
+                return Some(MenuAction::Notice(e.to_string()));
+            }
+            return None;
         }
         if let Some(Encounter::Tactical(b)) = self.game.encounter() {
             let before = self.game.turn();
@@ -827,8 +761,7 @@ impl Campaign {
                     && self.accounts.is_none()
                     && self.help.is_none()
                     && arrived.is_none();
-                let (w, h) = (ctx.screen_rect().width(), ctx.screen_rect().height());
-                let mut control = None;
+                let h = ctx.screen_rect().height();
                 if let Some(start) = self.quiet_since.take()
                     && active
                     && !prefs.wait
@@ -840,25 +773,7 @@ impl Campaign {
                         ctx.request_repaint_after(std::time::Duration::from_millis(50));
                     }
                 }
-                SidePanel::right("command rail")
-                    .exact_width((h * 111. / 480.).clamp(110., w * 0.19))
-                    .resizable(false)
-                    .frame(Frame::NONE)
-                    .show(ctx, |ui| {
-                        control = ui
-                            .add_enabled_ui(active, |ui| console::rail(ui, &self.game, c, a))
-                            .inner;
-                    });
-                TopBottomPanel::bottom("command deck")
-                    .exact_height(h / 8.)
-                    .frame(Frame::NONE)
-                    .show(ctx, |ui| {
-                        if let Some(key) =
-                            ui.add_enabled_ui(active, |ui| console::deck(ui, a)).inner
-                        {
-                            control = Some(key);
-                        }
-                    });
+                let mut control = console::panels(ctx, &self.game, c, a, active);
                 CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
                     ui.add_enabled_ui(active, |ui| {
                         if let Some(cue) = self.map.show(ui, &self.game, c, a, &mut command, active)

@@ -284,8 +284,18 @@ impl GameState {
                 launched: self.turn,
             },
         );
-        self.antarans.last_launch = Some(self.turn);
-        self.broadcast(Some(victim), Some(star), message, true, events);
+        let returning = self.antarans.last_launch.replace(self.turn).is_some();
+        // Presentation uses a copy of the random state so it cannot alter the raid.
+        let mut presentation = self.rng;
+        let scene = if presentation.index(10) < 4 {
+            NewsScene::RaidRoom {
+                returning,
+                variant: presentation.index(4) as u8,
+            }
+        } else {
+            NewsScene::RaidMovie
+        };
+        self.broadcast(Some(victim), Some(star), message, Some(scene), events);
         Ok(())
     }
     fn antaran_fleet(
@@ -579,7 +589,13 @@ impl GameState {
             "Antares held. Surviving expedition ships returned through a Dimensional Portal."
         };
         self.close_expedition();
-        self.dated_news(Some(owner), Some(report.target.star), result.into(), events);
+        self.broadcast(
+            Some(owner),
+            Some(report.target.star),
+            result.into(),
+            report.attacker_won.then_some(NewsScene::AntaranVictory),
+            events,
+        );
         Ok(())
     }
 }

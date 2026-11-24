@@ -395,6 +395,19 @@ pub(crate) fn officer_names(mut entry: &[u8]) -> Result<Vec<(String, String)>> {
         .map(|r| Ok((label(&r[..15])?, label(&r[15..35])?)))
         .collect()
 }
+pub(crate) fn single_label(mut entry: &[u8]) -> Result<String> {
+    if word(&mut entry)? != 1 {
+        return Err(DecodeError("invalid message bank"));
+    }
+    let width = word(&mut entry)?;
+    let record = take(&mut entry, width)?;
+    let end = record
+        .iter()
+        .position(|&b| b == 0)
+        .filter(|&n| n != 0)
+        .ok_or(DecodeError("missing message text"))?;
+    Ok(String::from_utf8_lossy(&record[..end]).into_owned())
+}
 pub(crate) fn indexed_labels(mut entry: &[u8]) -> Result<Vec<String>> {
     if word(&mut entry)? != 1 {
         return Err(DecodeError("invalid string bank"));
@@ -408,6 +421,12 @@ pub(crate) fn indexed_labels(mut entry: &[u8]) -> Result<Vec<String>> {
 #[cfg(test)]
 mod officer_assets {
     use super::*;
+    #[test]
+    fn message_requires_one_complete_terminated_record() {
+        assert_eq!(single_label(&[1, 0, 4, 0, b'A', 0, b'X', 0]).unwrap(), "A");
+        assert!(single_label(&[1, 0, 4, 0, b'A', 0]).is_err());
+        assert!(single_label(&[1, 0, 1, 0, b'A']).is_err());
+    }
     #[test]
     fn reference_index_checks_the_physical_topic_and_complete_row() {
         let mut table = vec![1, 0, 84, 0];

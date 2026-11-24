@@ -18,6 +18,42 @@ impl Lettering {
             spacing: font.spacing as f32,
         }
     }
+    /// Wrap installed glyphs at their painted width; let the client lay out Unicode with its fallback face.
+    pub fn wrap(&self, text: &str, height: f32, width: f32) -> Option<Vec<String>> {
+        let limit = width * self.height / height;
+        let gap = f32::from(self.widths[0]) + self.spacing;
+        let mut lines = Vec::new();
+        for paragraph in text.split('\n') {
+            let mut line = String::new();
+            let mut used = 0.;
+            for word in paragraph.split_whitespace() {
+                let mut size = 0.;
+                for ch in word.bytes() {
+                    let glyph = *self.widths.get(usize::from(ch.checked_sub(32)?))?;
+                    if glyph == 0 {
+                        return None;
+                    }
+                    size += f32::from(glyph) + self.spacing;
+                }
+                if size > limit {
+                    return None;
+                }
+                if !line.is_empty() {
+                    if used + gap + size > limit {
+                        lines.push(std::mem::take(&mut line));
+                        used = 0.;
+                    } else {
+                        line.push(' ');
+                        used += gap;
+                    }
+                }
+                line.push_str(word);
+                used += size;
+            }
+            lines.push(line);
+        }
+        Some(lines)
+    }
     /// Fit a centered single line. Switch the entire line to native type for Unicode.
     pub fn paint(&self, p: &Painter, rect: Rect, text: &str, height: f32, color: Color32) {
         self.paint_aligned(p, rect, text, height, color, Align::Center);

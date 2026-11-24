@@ -35,8 +35,10 @@ impl Movie {
         let size = [word(4) as usize, word(8) as usize];
         let count = word(12);
         let speed = word(16) as i32;
-        if &header[..4] != b"SMK2" || size != [480, 160] || count == 0 || speed == 0 {
-            return Err(io::Error::other("Invalid MOO2 ending movie header"));
+        let raid = file.eq_ignore_ascii_case("ANATKFIN.LBX");
+        let expected = if raid { [288, 208] } else { [480, 160] };
+        if &header[..4] != b"SMK2" || size != expected || count == 0 || speed == 0 {
+            return Err(io::Error::other("Invalid MOO2 movie header"));
         }
         let period = Duration::from_micros(
             u64::from(speed.unsigned_abs()) * if speed < 0 { 10 } else { 1000 },
@@ -66,7 +68,11 @@ impl Movie {
         Ok((
             Self {
                 child,
-                count,
+                count: if raid {
+                    count.saturating_sub(1).max(1)
+                } else {
+                    count
+                },
                 size,
                 period,
                 pixels: vec![0; size[0] * size[1] * 4],

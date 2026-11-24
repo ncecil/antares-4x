@@ -201,6 +201,13 @@ impl Film {
         })
     }
     pub(super) fn draw(&mut self, ui: &mut Ui) -> io::Result<bool> {
+        let width = ui
+            .available_width()
+            .min((ui.available_height() - 55.).max(1.) * 3.);
+        let (rect, _) = ui.allocate_exact_size(vec2(width, width / 3.), Sense::hover());
+        self.draw_in(ui, rect)
+    }
+    pub(super) fn draw_in(&mut self, ui: &Ui, rect: Rect) -> io::Result<bool> {
         let elapsed = self.start.elapsed();
         if self.decoder.finished(elapsed) {
             return Ok(true);
@@ -217,10 +224,7 @@ impl Film {
             }
         }
         if let Some(t) = &self.texture {
-            let width = ui
-                .available_width()
-                .min((ui.available_height() - 55.).max(1.) * 3.);
-            ui.image((t.id(), vec2(width, width / 3.)));
+            super::art::picture(ui, t, rect);
         }
         ui.ctx().request_repaint_after(self.decoder.period);
         Ok(false)

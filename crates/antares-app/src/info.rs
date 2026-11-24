@@ -182,6 +182,13 @@ impl Info {
                                             crisis.star.map_or("Galaxy", |s| &g.stars()[&s].name)
                                         ));
                                         ui.label(terms);
+                                        for col in g.colonies().values().filter(|col| {
+                                            col.owner == actor && Some(col.star_id) == crisis.star
+                                        }) {
+                                            if ui.link(format!("Inspect {}", col.name)).clicked() {
+                                                jump = Some(Destination::Colony(col.id));
+                                            }
+                                        }
                                     }
                                 }
                                 if reports.is_empty() {

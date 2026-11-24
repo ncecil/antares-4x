@@ -854,7 +854,7 @@ impl GameState {
         } else {
             "Captain roster full"
         };
-        self.dated_news(
+        self.broadcast(
             Some(a),
             Some(star),
             format!(
@@ -866,6 +866,7 @@ impl GameState {
                     grants.join(", ")
                 }
             ),
+            Some(NewsScene::Orion),
             events,
         );
         Ok(())

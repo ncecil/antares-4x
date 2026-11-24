@@ -418,6 +418,7 @@ mod tests {
         let other = EmpireId(1);
         let report = Report {
             incursion: false,
+            scene: None,
             turn: 9,
             message: "Status".into(),
             target: Destination::Colony(ColonyId(7)),
