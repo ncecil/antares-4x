@@ -173,6 +173,11 @@ pub struct AssetAtlas {
     data_dir: PathBuf,
     pub fonts: Vec<BitmapFont>,
     pub cursor: RgbaImage,
+    pub rings: Vec<RgbaImage>,
+    pub belts: Vec<RgbaImage>,
+    pub system_flags: Vec<RgbaImage>,
+    pub system_close: [RgbaImage; 2],
+    pub gas_giant: RgbaImage,
     pub console_keys: Vec<[RgbaImage; 2]>,
     pub game_menu: RgbaImage,
     pub volume_bar: RgbaImage,
@@ -451,6 +456,16 @@ impl AssetAtlas {
             console,
             fonts: lettering,
             cursor,
+            rings: buffer.sprites(&palette, 77..82)?,
+            belts: (0..5)
+                .map(|i| buffer.decode(91, |e| lbx::decode_keyframe(e, &palette, i)))
+                .collect::<Result<_, _>>()?,
+            system_flags: buffer.sprites(&palette, 35..51)?,
+            system_close: [
+                buffer.decode(82, |e| decode_sprite(e, &palette))?,
+                buffer.decode(82, |e| lbx::decode_keyframe(e, &palette, 1))?,
+            ],
+            gas_giant: buffer.decode(142, |e| decode_sprite(e, &palette))?,
             console_keys,
             game_menu,
             volume_bar: game.decode(7, |e| decode_sprite(e, &palette))?,

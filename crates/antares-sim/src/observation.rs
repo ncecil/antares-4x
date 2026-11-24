@@ -16,6 +16,25 @@ impl Survey {
     }
 }
 impl GameState {
+    /// Exploration, galactic lore and contact with a local owner disclose a name.
+    /// Knowing the name alone does not supply a planet survey.
+    pub fn star_name(&self, c: &ContentRegistry, observer: EmpireId, id: StarId) -> Option<&str> {
+        let star = self.stars.get(&id)?;
+        let empire = self.empires.get(&observer)?;
+        (self.charted(observer, id)
+            || self.lore(c, observer)
+            || star.planets.iter().any(|pid| {
+                self.planets[pid]
+                    .colony_id
+                    .and_then(|cid| self.colonies.get(&cid))
+                    .map(|col| col.owner)
+                    .or_else(|| self.outposts.get(pid).copied())
+                    .is_some_and(|owner| {
+                        owner == observer || empire.visible_empires.contains(&owner)
+                    })
+            }))
+        .then_some(star.name.as_str())
+    }
     pub fn observes_system(&self, owner: EmpireId, star: StarId) -> bool {
         self.colonies
             .values()

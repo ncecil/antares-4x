@@ -3,6 +3,7 @@ use antares_sim::*;
 use eframe::egui::*;
 
 pub enum ColonyAction {
+    Sister(ColonyId),
     Return,
     Change,
     Transport,
@@ -175,31 +176,63 @@ pub fn surface(
             });
         }
     }
-    let globe = &a.colony_planets[planet.climate as usize * 5 + planet.size as usize];
-    let size = globe.size_vec2();
-    fitted(
-        ui,
-        globe,
-        p.area(23. - size.x / 2., 43. - size.y / 2., size.x, size.y),
-    );
+    // An occupied orbit in the system strip opens that sister colony directly.
+    let strip = p.area(5., 22., 106., 62.);
+    let pending = ui
+        .scope_builder(UiBuilder::new().max_rect(strip), |ui| {
+            ScrollArea::horizontal()
+                .id_salt(("sister worlds", colony.star_id))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let mut target = None;
+                        for id in &g.stars()[&colony.star_id].planets {
+                            let world = &g.planets()[id];
+                            let Some(col) = world
+                                .colony_id
+                                .and_then(|id| g.colonies().get(&id))
+                                .filter(|col| col.owner == colony.owner && !col.outpost)
+                            else {
+                                continue;
+                            };
+                            let (area, resp) = ui.allocate_exact_size(
+                                vec2(30., 44.) * (p.rect.height() / 480.),
+                                Sense::click(),
+                            );
+                            let tex = &a.planets[world.climate as usize * 5 + world.size as usize];
+                            fitted(
+                                ui,
+                                tex,
+                                Rect::from_min_size(area.min, vec2(area.width(), area.width())),
+                            );
+                            let label = Rect::from_min_max(
+                                pos2(area.left(), area.top() + area.width()),
+                                area.max,
+                            );
+                            a.fonts[1].paint(
+                                ui.painter(),
+                                label,
+                                &format!("{}", world.orbit + 1),
+                                label.height(),
+                                if col.id == colony.id { AMBER } else { MUTED },
+                            );
+                            if resp.on_hover_text(&col.name).clicked() && col.id != colony.id {
+                                target = Some(ColonyAction::Sister(col.id));
+                            }
+                        }
+                        target
+                    })
+                    .inner
+                })
+                .inner
+        })
+        .inner;
+    if pending.is_some() {
+        return pending;
+    }
     p.text(
         ui,
-        p.area(37., 28., 72., 27.),
-        format!("Orbit {}", planet.orbit + 1),
-        13.,
-        MUTED,
-    );
-    p.text(
-        ui,
-        p.area(7., 57., 106., 23.),
-        format!("{:?}", planet.climate),
-        15.,
-        AMBER,
-    );
-    p.text(
-        ui,
-        p.area(6., 85., 107., 19.),
-        format!("{:?} · {:?}", planet.size, planet.richness),
+        p.area(5., 85., 107., 19.),
+        format!("{:?} · {:?}", planet.climate, planet.richness),
         10.,
         MUTED,
     );

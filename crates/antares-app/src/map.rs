@@ -5,6 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub struct StarMap {
     pub star: Option<StarId>,
+    pub remembered: BTreeMap<StarId, PlanetId>,
+    pub system_window: Option<(StarId, Pos2)>,
+    pub star_screen: Pos2,
     pub fleet: Option<FleetId>,
     pub ship: Option<ShipId>,
     pub course_fleet: Option<FleetId>,
@@ -27,6 +30,9 @@ impl StarMap {
             .collect();
         Self {
             star: None,
+            remembered: Default::default(),
+            system_window: None,
+            star_screen: Pos2::ZERO,
             fleet: None,
             ship: None,
             course_fleet: None,
@@ -301,12 +307,7 @@ impl StarMap {
                     Stroke::new(1_f32, Color32::from_rgb(64, 118, 124)),
                 );
             }
-            let name = if known {
-                s.name.clone()
-            } else {
-                format!("{} ?", s.name)
-            };
-            if known || self.zoom >= 1.15 || cursor.is_some_and(|pos| pos.distance(at) < 28.) {
+            if let Some(name) = g.star_name(c, human.id, s.id) {
                 let height = (rect.height() * 0.023).clamp(14., 23.);
                 let area = Rect::from_center_size(
                     at + vec2(0., (diameter * 0.5).max(16.) + height * 0.5),
@@ -315,7 +316,7 @@ impl StarMap {
                 a.fonts[0].paint(
                     &p,
                     area,
-                    &name,
+                    name,
                     height,
                     if !in_range {
                         Color32::GRAY
@@ -332,6 +333,12 @@ impl StarMap {
             if cursor.is_some_and(|pos| pos.distance(at) < (diameter * 0.55).max(15.)) {
                 hit_star = Some(s.id);
             }
+        }
+        if let Some(star) = hit_star {
+            r.clone().on_hover_text(
+                g.star_name(c, human.id, star)
+                    .unwrap_or("Unexplored system"),
+            );
         }
         let mut hit_fleet = None;
         let mut stacks: BTreeMap<StarId, Vec<FleetId>> = BTreeMap::new();
@@ -453,38 +460,45 @@ impl StarMap {
         }
         if let Some(star) = self.fleet_list {
             let mut open = true;
-            Window::new(format!("Fleets at {}", g.stars()[&star].name))
-                .open(&mut open)
-                .show(ui.ctx(), |ui| {
-                    ScrollArea::vertical().max_height(320.).show(ui, |ui| {
-                        for f in g
-                            .fleets()
-                            .values()
-                            .filter(|f| f.location == FleetLocation::Orbiting(star))
+            Window::new(format!(
+                "Fleets at {}",
+                g.star_name(c, human.id, star)
+                    .unwrap_or("unexplored system")
+            ))
+            .open(&mut open)
+            .show(ui.ctx(), |ui| {
+                ScrollArea::vertical().max_height(320.).show(ui, |ui| {
+                    for f in g
+                        .fleets()
+                        .values()
+                        .filter(|f| f.location == FleetLocation::Orbiting(star))
+                    {
+                        let n = g.detected_ships(c, human.id, f).len();
+                        if n > 0
+                            && ui
+                                .button(format!(
+                                    "{} fleet {} · {} visible ships",
+                                    g.combatant_name(f.owner),
+                                    f.id.0,
+                                    n
+                                ))
+                                .clicked()
                         {
-                            let n = g.detected_ships(c, human.id, f).len();
-                            if n > 0
-                                && ui
-                                    .button(format!(
-                                        "{} fleet {} · {} visible ships",
-                                        g.combatant_name(f.owner),
-                                        f.id.0,
-                                        n
-                                    ))
-                                    .clicked()
-                            {
-                                self.fleet = Some(f.id);
-                                self.star = Some(star);
-                                self.ship = None;
-                                self.course_fleet = None;
-                                self.fleet_list = None;
-                            }
+                            self.fleet = Some(f.id);
+                            self.star = Some(star);
+                            self.ship = None;
+                            self.course_fleet = None;
+                            self.fleet_list = None;
                         }
-                    });
+                    }
                 });
+            });
             if !open {
                 self.fleet_list = None;
             }
+        }
+        if let Some(id) = self.star {
+            self.star_screen = project(g.stars()[&id].position);
         }
         if let Some(level) = self.preview {
             if let Some(pos) = r.hover_pos() {
@@ -532,6 +546,8 @@ impl StarMap {
                     .map(|f| f.id);
                 self.fleet = None;
                 self.star = Some(id);
+                self.star_screen = project(g.stars()[&id].position);
+                self.system_window = None;
             } else {
                 self.fleet = None;
                 self.star = None;

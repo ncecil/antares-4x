@@ -30,7 +30,6 @@ pub struct Campaign {
     accounts: Option<super::accounts::Account>,
     from_list: bool,
     queue_from_list: bool,
-    planet: Option<PlanetId>,
     screen: Screen,
     prospects: Option<super::prospects::Prospects>,
     detail: Option<ShipId>,
@@ -75,7 +74,6 @@ impl Campaign {
             accounts: None,
             from_list: false,
             queue_from_list: false,
-            planet: None,
             screen: Screen::Galaxy,
             prospects: None,
             detail: None,
@@ -162,7 +160,7 @@ impl Campaign {
                     return;
                 };
                 self.map.focus(&self.game.stars()[&col.star_id]);
-                self.planet = Some(col.planet_id);
+                self.map.remembered.insert(col.star_id, col.planet_id);
                 self.screen = Screen::Colony(id);
             }
         }
@@ -393,6 +391,33 @@ impl Campaign {
                         }
                     };
                 }
+            } else if let Screen::Colony(current) = self.screen
+                && let Some(forward) = ctx.input(|i| {
+                    i.events.iter().find_map(|ev| match ev {
+                        Event::Text(text) if text == "<" => Some(true),
+                        Event::Text(text) if text == ">" => Some(false),
+                        _ => None,
+                    })
+                })
+            {
+                let owned = self
+                    .game
+                    .colonies()
+                    .values()
+                    .filter(|c| c.owner == self.game.player_empire() && !c.outpost)
+                    .map(|c| c.id)
+                    .collect::<Vec<_>>();
+                if let Some(i) = owned.iter().position(|id| *id == current) {
+                    let n = owned.len();
+                    let col = &self.game.colonies()[&owned[if forward {
+                        (i + 1) % n
+                    } else {
+                        (i + n - 1) % n
+                    }]];
+                    self.map.remembered.insert(col.star_id, col.planet_id);
+                    self.resident = None;
+                    self.screen = Screen::Colony(col.id);
+                }
             } else if self.summary.is_none() && key(Key::I) {
                 self.info.enter();
             } else if self.summary.is_none() && key(Key::R) {
@@ -498,16 +523,33 @@ impl Campaign {
                                 &mut command,
                                 &mut self.detail,
                             );
-                        } else if let Some(id) = inspector::system(
-                            ui,
-                            (&self.game, c),
-                            a,
-                            &mut self.map,
-                            &mut self.planet,
-                            &mut self.prospects,
-                            &mut command,
-                        ) {
-                            visit = Some(Destination::Colony(id));
+                        } else if let Some(world) =
+                            inspector::system(ui, &self.game, c, a, &mut self.map)
+                        {
+                            match world {
+                                inspector::WorldAction::Enter(id) => {
+                                    self.resident = None;
+                                    self.screen = Screen::Colony(id);
+                                    audio.cue(41);
+                                }
+                                inspector::WorldAction::Inspect(text) => {
+                                    self.help = Some(text);
+                                    audio.cue(41);
+                                }
+                                inspector::WorldAction::Close => audio.cue(40),
+                                inspector::WorldAction::Move(fleet_id, destination) => {
+                                    command = Some(PlayerCommand::MoveFleet {
+                                        fleet_id,
+                                        destination,
+                                    })
+                                }
+                                inspector::WorldAction::Prospects(pid) => {
+                                    let mut list = super::prospects::Prospects::default();
+                                    list.target = Some(pid);
+                                    self.prospects = Some(list);
+                                    audio.cue(41);
+                                }
+                            }
                         }
                     });
                 });
@@ -632,13 +674,19 @@ impl Campaign {
                     }
                     Some(colony::ColonyAction::Return) => {
                         self.resident = None;
-                        self.map.star = None;
-                        self.map.course_fleet = None;
+                        audio.cue(40);
                         self.screen = if self.from_list {
                             Screen::Colonies
                         } else {
                             Screen::Galaxy
                         };
+                    }
+                    Some(colony::ColonyAction::Sister(target)) => {
+                        let col = &self.game.colonies()[&target];
+                        self.map.remembered.insert(col.star_id, col.planet_id);
+                        self.resident = None;
+                        self.screen = Screen::Colony(target);
+                        audio.cue(41);
                     }
                     Some(colony::ColonyAction::Change) => {
                         self.queue_from_list = false;

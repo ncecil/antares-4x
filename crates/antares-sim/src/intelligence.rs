@@ -272,7 +272,7 @@ pub struct Intelligence {
 }
 
 impl GameState {
-    pub(crate) fn lore(&self, c: &ContentRegistry, owner: EmpireId) -> bool {
+    pub fn lore(&self, c: &ContentRegistry, owner: EmpireId) -> bool {
         let e = &self.empires[&owner];
         self.officers.lore.contains(&owner)
             || e.race(c).trait_levels[27] > 0
@@ -523,6 +523,43 @@ mod tests {
             ShipRules::Strategic,
         )
         .unwrap()
+    }
+    #[test]
+    fn star_name_disclosure_does_not_grant_a_survey() {
+        let c = ContentRegistry::vanilla().unwrap();
+        let mut g = galaxy(&c);
+        let a = g.player_empire();
+        let orion = g.monsters.orion.unwrap();
+        let name = g.stars[&orion].name.clone();
+        assert_eq!(g.star_name(&c, a, orion), None);
+        g.empires
+            .get_mut(&a)
+            .unwrap()
+            .known_techs
+            .insert("galactic_lore".into());
+        assert_eq!(g.star_name(&c, a, orion), Some(name.as_str()));
+        g.empires
+            .get_mut(&a)
+            .unwrap()
+            .known_techs
+            .remove("galactic_lore");
+        g.empires.get_mut(&a).unwrap().explored_stars.insert(orion);
+        assert_eq!(g.star_name(&c, a, orion), Some(name.as_str()));
+        let other = EmpireId(1);
+        let at = g
+            .colonies
+            .values()
+            .find(|col| col.owner == other)
+            .unwrap()
+            .star_id;
+        let e = g.empires.get_mut(&a).unwrap();
+        e.explored_stars.remove(&at);
+        e.surveys.retain(|_, s| s.planet.star_id != at);
+        e.visible_empires.clear();
+        assert_eq!(g.star_name(&c, a, at), None);
+        g.empires.get_mut(&a).unwrap().visible_empires.insert(other);
+        assert_eq!(g.star_name(&c, a, at), Some(g.stars[&at].name.as_str()));
+        assert!(!g.charted(a, at));
     }
     #[test]
     fn filtered_routes_and_stale_reports_never_resolve_an_unseen_ship() {

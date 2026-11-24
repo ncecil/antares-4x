@@ -42,6 +42,11 @@ pub struct Art {
     pub console: TextureHandle,
     pub fonts: Vec<super::lettering::Lettering>,
     pub cursor: TextureHandle,
+    pub rings: Vec<TextureHandle>,
+    pub belts: Vec<TextureHandle>,
+    pub system_flags: Vec<TextureHandle>,
+    pub system_close: [TextureHandle; 2],
+    pub gas_giant: TextureHandle,
     pub console_keys: Vec<[TextureHandle; 2]>,
     pub game_menu: TextureHandle,
     pub volume_bar: TextureHandle,
@@ -262,6 +267,28 @@ impl Art {
                     )
                 })
                 .collect(),
+            rings: a
+                .rings
+                .iter()
+                .enumerate()
+                .map(|(i, v)| pixel_art(format!("Orbit {i}"), v))
+                .collect(),
+            belts: a
+                .belts
+                .iter()
+                .enumerate()
+                .map(|(i, v)| pixel_art(format!("Asteroids {i}"), v))
+                .collect(),
+            system_flags: a
+                .system_flags
+                .iter()
+                .enumerate()
+                .map(|(i, v)| pixel_art(format!("Settlement marker {i}"), v))
+                .collect(),
+            system_close: std::array::from_fn(|i| {
+                pixel_art(format!("System close {i}"), &a.system_close[i])
+            }),
+            gas_giant: cropped("System gas giant".into(), &a.gas_giant),
             cursor: pixel_art("Strategic pointer".into(), &a.cursor),
             volume_bar: pixel_art("Volume level".into(), &a.volume_bar),
             game_menu: pixel_art("Game menu".into(), &a.game_menu),
@@ -420,6 +447,9 @@ impl Art {
         }
     }
     pub fn fleet_icon(&self, rgb: [u8; 3]) -> TextureId {
+        self.markers[Self::livery(rgb)].id()
+    }
+    pub fn livery(rgb: [u8; 3]) -> usize {
         // Pick the closest installed livery to the campaign RGB, including modded colors.
         let liveries = [
             [210, 45, 40],
@@ -441,7 +471,7 @@ impl Art {
                     .sum::<i32>()
             })
             .expect("eight fleet liveries");
-        self.markers[index].id()
+        index
     }
 }
 

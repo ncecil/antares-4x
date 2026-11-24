@@ -44,7 +44,7 @@ impl Control {
     }
 }
 
-fn face(
+pub fn face(
     ui: &mut Ui,
     hit: Rect,
     painted: Rect,

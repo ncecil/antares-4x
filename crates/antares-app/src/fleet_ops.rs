@@ -166,7 +166,10 @@ impl FleetOps {
                         for f in contacts {
                             let location = match f.location {
                                 FleetLocation::Orbiting(s) => {
-                                    format!("Orbiting {}", g.stars()[&s].name)
+                                    format!(
+                                        "Orbiting {}",
+                                        g.star_name(c, owner, s).unwrap_or("unexplored system")
+                                    )
                                 }
                                 FleetLocation::InTransit { .. } => {
                                     g.known_route(c, owner, f).map_or_else(
@@ -174,7 +177,8 @@ impl FleetOps {
                                         |s| {
                                             format!(
                                                 "To {} · ETA {}t",
-                                                g.stars()[&s].name,
+                                                g.star_name(c, owner, s)
+                                                    .unwrap_or("unexplored system"),
                                                 g.observed_eta(c, owner, f, s).unwrap_or(0)
                                             )
                                         },
@@ -228,9 +232,16 @@ impl FleetOps {
                 for s in ships {
                     let f = g.fleet_of(s.id).unwrap();
                     let place = match f.location {
-                        FleetLocation::Orbiting(at) => g.stars()[&at].name.clone(),
+                        FleetLocation::Orbiting(at) => g
+                            .star_name(c, owner, at)
+                            .unwrap_or("Unexplored system")
+                            .into(),
                         FleetLocation::InTransit { destination, .. } => {
-                            format!("To {}", g.stars()[&destination].name)
+                            format!(
+                                "To {}",
+                                g.star_name(c, owner, destination)
+                                    .unwrap_or("unexplored system")
+                            )
                         }
                     };
                     ui.horizontal(|ui| {

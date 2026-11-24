@@ -130,13 +130,18 @@ pub fn fleet(
         map.ship = None;
     }
     let status = match f.location {
-        FleetLocation::Orbiting(id) => format!("Orbiting {}", g.stars()[&id].name),
+        FleetLocation::Orbiting(id) => format!(
+            "Orbiting {}",
+            g.star_name(c, g.player_empire(), id)
+                .unwrap_or("unexplored system")
+        ),
         FleetLocation::InTransit { .. } => g.known_route(c, g.player_empire(), f).map_or_else(
             || "Destination unknown".into(),
             |dest| {
                 format!(
                     "{} · {}",
-                    g.stars()[&dest].name,
+                    g.star_name(c, g.player_empire(), dest)
+                        .unwrap_or("unexplored system"),
                     turns(g.observed_eta(c, g.player_empire(), f, dest))
                 )
             },
@@ -253,229 +258,323 @@ pub fn fleet(
     }
 }
 
+pub enum WorldAction {
+    Enter(ColonyId),
+    Inspect(String),
+    Prospects(PlanetId),
+    Move(FleetId, StarId),
+    Close,
+}
+
+fn world_lines(g: &GameState, c: &ContentRegistry, survey: &Survey) -> Vec<String> {
+    let p = &survey.planet;
+    let viewer = g.player_empire();
+    let system = g
+        .star_name(c, viewer, p.star_id)
+        .unwrap_or("Unexplored system");
+    let owner = survey
+        .owner
+        .map(|o| format!(" ({})", g.combatant_name(o)))
+        .unwrap_or_default();
+    let mut lines = vec![format!("{system} {}{owner}", p.orbit + 1)];
+    if survey.outpost {
+        lines.push("Outpost · supply base".into());
+    }
+    if p.body != Body::Planet {
+        lines.push(
+            if p.body == Body::GasGiant {
+                "Gas giant"
+            } else {
+                "Asteroid belt"
+            }
+            .into(),
+        );
+        return lines;
+    }
+    let colony = p
+        .colony_id
+        .and_then(|id| g.colonies().get(&id))
+        .filter(|col| {
+            Some(col.owner) == survey.owner
+                && !col.outpost
+                && (col.owner == viewer
+                    || g.observes_system(viewer, p.star_id)
+                    || g.lore(c, viewer))
+        });
+    let climate = colony.map_or(p.climate, |col| g.effective_climate(col));
+    lines.push(format!("{:?}, {:?}", p.size, climate));
+    if let Some(col) = colony {
+        if let Ok(y) = g.colony_yields(c, col.id) {
+            lines.push(format!("{} / {} pop", col.population(), y.max_population));
+        }
+    } else if survey.owner.is_none() || survey.outpost {
+        let race = g.empires()[&viewer].race(c);
+        let pop = p.capacity(race.aquatic, race.tolerant, race.subterranean, p.climate)
+            + 5 * u32::from(
+                g.empires()[&viewer]
+                    .known_techs
+                    .contains("advanced_city_planning"),
+            );
+        lines.push(format!("Capacity {pop} M"));
+    }
+    lines.push(format!("{:?} minerals", p.richness));
+    if p.gravity != Gravity::Normal {
+        lines.push(format!("{:?} gravity", p.gravity));
+    }
+    if p.special != Special::None {
+        lines.push(format!("{:?}", p.special));
+    }
+    if let Some(col) = colony {
+        for product in [41, 40, 8, 26, 27, 42, 47] {
+            if let Some(building) = col
+                .buildings
+                .iter()
+                .filter_map(|key| c.buildings().get(key))
+                .find(|b| b.original_product == Some(product))
+            {
+                lines.push(building.name.clone());
+            }
+        }
+    }
+    if survey.turn < g.turn() {
+        lines.push(format!("Observed T{}", survey.turn));
+    }
+    lines
+}
+
+fn survey_card(ui: &Ui, a: &Art, bounds: Rect, body: Rect, lines: &[String], scale: f32) {
+    let line_height = 12. * scale;
+    let width = lines.iter().map(|s| s.chars().count()).max().unwrap_or(1) as f32 * 6.3 * scale
+        + 10. * scale;
+    let size = vec2(
+        width.min(bounds.width()),
+        line_height * lines.len() as f32 + 8. * scale,
+    );
+    let x = if body.center().x < bounds.center().x {
+        body.right() + 4. * scale
+    } else {
+        body.left() - size.x - 4. * scale
+    };
+    let origin =
+        pos2(x, body.top() - size.y * 0.5).clamp(bounds.min, (bounds.max - size).max(bounds.min));
+    let card = Rect::from_min_size(origin, size);
+    ui.painter()
+        .rect_filled(card, 0., Color32::from_black_alpha(225));
+    ui.painter().rect_stroke(
+        card,
+        0.,
+        Stroke::new(scale, Color32::from_rgb(75, 97, 143)),
+        StrokeKind::Inside,
+    );
+    for (row, line) in lines.iter().enumerate() {
+        let area = Rect::from_min_size(
+            origin + vec2(4. * scale, 4. * scale + line_height * row as f32),
+            vec2(size.x - 8. * scale, line_height),
+        );
+        a.fonts[1].paint(
+            ui.painter(),
+            area,
+            line,
+            line_height,
+            Color32::from_rgb(163, 192, 232),
+        );
+    }
+}
+
 pub fn system(
     ui: &mut Ui,
-    (g, c): (&GameState, &ContentRegistry),
+    g: &GameState,
+    c: &ContentRegistry,
     a: &Art,
     map: &mut StarMap,
-    selected: &mut Option<PlanetId>,
-    prospects: &mut Option<super::prospects::Prospects>,
-    cmd: &mut Option<PlayerCommand>,
-) -> Option<ColonyId> {
+) -> Option<WorldAction> {
     let id = map.star?;
+    let viewer = g.player_empire();
     let star = &g.stars()[&id];
-    let space = ui.max_rect();
-    let scale = ((space.width() - 32.) / 347.)
-        .min((space.height() - 42.) / 273.)
-        .clamp(0.8, 1.75);
-    let rect = Rect::from_min_size(space.min + vec2(18., 18.), vec2(347., 273.) * scale);
-    ui.interact(rect, ui.id().with("system panel"), Sense::click_and_drag());
-    let p = Panel::new(rect, vec2(347., 273.));
-    picture(ui, &a.panels[&PanelArt::System], rect);
+    let space = ui.max_rect().shrink(14.);
+    let scale = (ui.max_rect().height() / 420.).min(space.width() / 347.);
+    let size = vec2(347., 273.) * scale;
+    let maximum = (space.max - size).max(space.min);
+    let default = pos2(
+        if map.star_screen.x < space.center().x {
+            maximum.x
+        } else {
+            space.left()
+        },
+        if map.star_screen.y < space.center().y {
+            maximum.y
+        } else {
+            space.top()
+        },
+    );
+    let origin = map
+        .system_window
+        .filter(|(s, _)| *s == id)
+        .map_or(default, |(_, pos)| pos)
+        .clamp(space.min, maximum);
+    let mut p = Panel::new(Rect::from_min_size(origin, size), vec2(347., 273.));
+    ui.interact(
+        p.rect,
+        ui.id().with("system panel"),
+        Sense::click_and_drag(),
+    );
+    let title = ui.interact(
+        p.area(9., 5., 329., 32.),
+        ui.id().with("system title"),
+        Sense::drag(),
+    );
+    let origin = (origin + title.drag_delta()).clamp(space.min, maximum);
+    map.system_window = Some((id, origin));
+    p.rect = Rect::from_min_size(origin, size);
+    picture(ui, &a.panels[&PanelArt::System], p.rect);
+    let title = g.star_name(c, viewer, id).map_or_else(
+        || "Unexplored system".into(),
+        |s| format!("Star System {s}"),
+    );
     a.fonts[3].paint(
         ui.painter(),
-        p.area(11., 5., 325., 32.),
-        &format!("Star System {}", star.name),
+        p.area(12., 8., 323., 25.),
+        &title,
         17. * scale,
-        Color32::from_rgb(150, 190, 241),
+        Color32::from_rgb(158, 185, 225),
     );
-    if plate(
-        ui,
-        p.area(267., 239., 74., 28.),
-        "close system",
-        "Close system",
-    )
-    .clicked()
-    {
+    let close = p.area(263., 236., 67., 23.);
+    if super::console::face(ui, close, close, &a.system_close, "Close system").clicked() {
         map.star = None;
         map.course_fleet = None;
+        return Some(WorldAction::Close);
     }
-    let action_text = |label| RichText::new(label).size((12. * scale).max(12.));
-    if let Some(fleet_id) = map.course_fleet {
-        let button = p.area(8., 239., 245., 25.);
-        let label = format!(
-            "Move fleet {} here   ·   {}",
-            fleet_id.0,
-            turns(g.fleet_eta_turns(c, fleet_id, id))
-        );
-        if ui.put(button, Button::new(action_text(label))).clicked() {
-            *cmd = Some(PlayerCommand::MoveFleet {
-                fleet_id,
-                destination: id,
-            });
-        }
-    }
-    let known = g.charted(g.player_empire(), id);
-    if !known {
-        p.text(
-            ui,
-            p.area(8., 77., 330., 74.),
-            "Unexplored system",
-            18.,
-            MUTED,
-        );
-        return None;
-    }
-    if !selected.is_some_and(|pid| star.planets.contains(&pid)) {
-        *selected = star.planets.first().copied();
-    }
-    let center = p.area(171., 125., 0., 0.).min;
-    let radii = |orbit: usize| vec2(46. + 22. * orbit as f32, 23. + 9. * orbit as f32) * scale;
-    for orbit in 0..star.planets.len().max(5) {
-        ui.painter().add(Shape::ellipse_stroke(
-            center,
-            radii(orbit),
-            Stroke::new(1_f32, Color32::from_rgb(79, 77, 128)),
-        ));
-    }
-    fitted(
-        ui,
-        &a.suns[star.class as usize],
-        Rect::from_center_size(center, Vec2::splat(38. * scale)),
-    );
-    for (i, pid) in star.planets.iter().enumerate() {
-        let Some(survey) = g.planet_survey(g.player_empire(), *pid) else {
-            continue;
-        };
-        let planet = &survey.planet;
-        let radii = radii(i);
-        let phase = 0.7 + 2.22 * i as f32 + id.0 as f32 * 0.65;
-        let point = center + Vec2::angled(phase) * radii;
-        let size = (13. + planet.size as u8 as f32 * 2.7) * scale;
-        let area = Rect::from_center_size(point, Vec2::splat(size));
-        fitted(
-            ui,
-            match planet.body {
-                Body::Planet => &a.planets[planet.climate as usize * 5 + planet.size as usize],
-                Body::GasGiant => &a.colony_planets[50],
-                Body::AsteroidBelt => &a.colony_planets[51],
-            },
-            area,
-        );
-        if star.planets.len() > 1 && *selected == Some(*pid) {
-            fitted(
-                ui,
-                &a.panels[&PanelArt::OrbitSelector],
-                area.expand(3. * scale),
-            );
-        }
-        let label = if planet.body != Body::Planet {
-            format!(
-                "Orbit {} · {:?} · Future Artificial Planet site",
-                planet.orbit + 1,
-                planet.body
+    if let Some(fleet) = map.course_fleet {
+        let eta = turns(g.fleet_eta_turns(c, fleet, id));
+        if ui
+            .put(
+                p.area(9., 238., 240., 23.),
+                Button::new(format!("Move fleet here · {eta}")),
             )
-        } else {
-            format!(
-                "Orbit {} · {:?} · {:?} · {:?}",
-                planet.orbit + 1,
-                planet.climate,
-                planet.size,
-                planet.richness
-            )
-        };
-        if plate(ui, area.expand(2.), pid, &label)
-            .on_hover_text(&label)
             .clicked()
         {
-            *selected = Some(*pid);
+            return Some(WorldAction::Move(fleet, id));
         }
     }
-    let pid = (*selected)?;
-    let Some(survey) = g.planet_survey(g.player_empire(), pid) else {
-        p.text(
+    let ring = p.area(29., 59., 288., 154.);
+    if g.charted(viewer, id) {
+        for image in &a.rings {
+            picture(ui, image, ring);
+        }
+        let center = ring.center();
+        fitted(
             ui,
-            p.area(6., 208., 334., 22.),
-            "Survey details unavailable",
-            13.,
-            MUTED,
+            &a.suns[star.class as usize],
+            Rect::from_center_size(center, a.suns[star.class as usize].size_vec2() * scale),
         );
-        return None;
-    };
-    let planet = &survey.planet;
-    p.text(
-        ui,
-        p.area(4., 188., 339., 18.),
-        match planet.body {
-            Body::Planet => format!(
-                "{} · {:?} {:?} · {:?} · {:?} G · {} M{}",
-                planet.orbit + 1,
-                planet.size,
-                planet.climate,
-                planet.richness,
-                planet.gravity,
-                {
-                    let r = g.empires()[&g.player_empire()].race(c);
-                    if survey.owner == Some(g.player_empire()) {
-                        g.species_limit(c, planet, g.player_empire(), &Species::Stock(r.id.clone()))
-                            .unwrap_or_default()
-                    } else {
-                        planet.capacity(r.aquatic, r.tolerant, r.subterranean, planet.climate)
-                            + 5 * u32::from(
-                                g.empires()[&g.player_empire()]
-                                    .known_techs
-                                    .contains("advanced_city_planning"),
-                            )
-                    }
-                },
-                if planet.special != Special::None {
-                    format!(" · {:?}", planet.special)
-                } else {
-                    String::new()
-                }
-            ),
-            body => format!(
-                "Orbit {} · {}",
-                planet.orbit + 1,
-                if body == Body::GasGiant {
-                    "Gas giant"
-                } else {
-                    "Asteroid belt"
-                }
-            ),
-        },
-        11.,
-        Color32::WHITE,
-    );
-    let info = p.area(6., 208., 334., 22.);
-    if let Some(owner) = survey.owner.filter(|_| !survey.outpost) {
-        if let Some(colony) = planet
-            .colony_id
-            .and_then(|id| g.colonies().get(&id))
-            .filter(|col| col.owner == g.player_empire())
-        {
-            if ui
-                .put(
-                    info,
-                    Button::new(action_text(format!("Enter {}   ›", colony.name))),
-                )
-                .clicked()
+        let radii = [
+            (46.4, 24.2),
+            (70.4, 37.2),
+            (94.9, 50.2),
+            (119.9, 63.2),
+            (142.3, 75.1),
+        ];
+        let mut bodies = Vec::new();
+        for pid in &star.planets {
+            let Some(survey) = g.planet_survey(viewer, *pid) else {
+                continue;
+            };
+            let planet = &survey.planet;
+            let slot = usize::from(planet.orbit);
+            if planet.body == Body::AsteroidBelt
+                && let Some(belt) = a.belts.get(slot)
             {
-                return Some(colony.id);
+                picture(ui, belt, ring);
+                continue;
             }
-        } else {
-            p.text(
-                ui,
-                info,
-                format!(
-                    "{} colony · observed T{}",
-                    g.empires()[&owner].name,
-                    survey.turn
-                ),
-                13.,
-                AMBER,
-            );
+            let (rx, ry) = radii.get(slot).copied().unwrap_or((142.3, 75.1));
+            let phase = (u64::from(g.turn()) + 34999 + u64::from(id.0) * 7) * 5311;
+            let angle = ((phase / (150 + 100 * slot as u64 + u64::from(id.0))) % 360) as f32;
+            let point = center
+                + vec2(
+                    rx * angle.to_radians().cos(),
+                    -ry * angle.to_radians().sin(),
+                ) * scale;
+            let tex = match planet.body {
+                Body::Planet => &a.planets[planet.climate as usize * 5 + planet.size as usize],
+                Body::GasGiant => &a.gas_giant,
+                Body::AsteroidBelt => &a.colony_planets[51],
+            };
+            let area = Rect::from_center_size(point, tex.size_vec2() * scale);
+            bodies.push((area, tex, survey));
+        }
+        bodies.sort_by(|l, r| l.0.top().total_cmp(&r.0.top()));
+        let mut hover = None;
+        let mut action = None;
+        for (area, tex, survey) in &bodies {
+            let planet = &survey.planet;
+            picture(ui, tex, *area);
+            if let Some(owner) = survey.owner {
+                let flag = &a.system_flags
+                    [Art::livery(g.empires()[&owner].color_rgb) + 8 * usize::from(survey.outpost)];
+                picture(
+                    ui,
+                    flag,
+                    Rect::from_min_size(
+                        area.min - vec2(flag.size_vec2().x - 2., 0.) * scale,
+                        flag.size_vec2() * scale,
+                    ),
+                );
+            }
+            let resp = ui.interact(*area, ui.id().with(("world", planet.id)), Sense::click());
+            let hovering = resp.hovered()
+                && resp.hover_pos().is_some_and(|pos| {
+                    ((pos - area.center()) / (area.size() * 0.5)).length_sq() <= 1.
+                });
+            if hovering || map.remembered.get(&id) == Some(&planet.id) {
+                fitted(
+                    ui,
+                    &a.panels[&PanelArt::OrbitSelector],
+                    area.expand(4. * scale),
+                );
+            }
+            if hovering || resp.has_focus() {
+                hover = Some((*area, world_lines(g, c, survey)));
+            }
+            if (hovering || resp.has_focus() && resp.interact_pointer_pos().is_none())
+                && (resp.clicked() || resp.secondary_clicked())
+            {
+                let lines = world_lines(g, c, survey);
+                map.remembered.insert(id, planet.id);
+                action = Some(if resp.secondary_clicked() {
+                    WorldAction::Inspect(lines.join("\n"))
+                } else if let Some(col) = planet
+                    .colony_id
+                    .filter(|_| survey.owner == Some(viewer) && !survey.outpost)
+                {
+                    WorldAction::Enter(col)
+                } else if (survey.owner.is_none() || survey.outpost && survey.owner == Some(viewer))
+                    && g.ships().values().any(|s| {
+                        s.owner == viewer
+                            && survey.eligible(viewer, s.hull_id == "outpost_ship")
+                            && (s.hull_id == "outpost_ship" || c.hulls()[&s.hull_id].can_colonize)
+                    })
+                {
+                    WorldAction::Prospects(planet.id)
+                } else {
+                    WorldAction::Inspect(lines.join("\n"))
+                });
+            }
+        }
+        if let Some((area, lines)) = hover {
+            survey_card(ui, a, p.area(13., 47., 321., 181.), area, &lines, scale);
+        }
+        if action.is_some() {
+            return action;
         }
     } else {
-        let caption = survey.owner.as_ref().map_or_else(
-            || "Send settlement ship".to_owned(),
-            |id| format!("{} outpost · 0 population · Supply", g.empires()[id].name),
+        a.fonts[2].paint(
+            ui.painter(),
+            ring,
+            "No planetary survey",
+            17. * scale,
+            MUTED,
         );
-        if ui.put(info, Button::new(caption)).clicked() {
-            let mut list = super::prospects::Prospects::default();
-            list.target = Some(pid);
-            *prospects = Some(list);
-        }
     }
     if map.course_fleet.is_some() {
         return None;
@@ -488,10 +587,7 @@ pub fn system(
                     f.location == FleetLocation::Orbiting(id)
                         && !g.detected_ships(c, g.player_empire(), f).is_empty()
                 }) {
-                    if ui
-                        .button(action_text(format!("Fleet {}", f.id.0)))
-                        .clicked()
-                    {
+                    if ui.button(format!("Fleet {}", f.id.0)).clicked() {
                         map.fleet = Some(f.id);
                     }
                 }
