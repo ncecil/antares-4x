@@ -32,6 +32,7 @@ pub struct Art {
     pub help_topics: Vec<String>,
     pub garrison_icons: Vec<TextureHandle>,
     pub colony_icons: Vec<TextureHandle>,
+    pub yard_keys: Vec<[TextureHandle; 2]>,
     pub surface_keys: Vec<[TextureHandle; 2]>,
     pub answer_keys: Vec<[TextureHandle; 2]>,
     pub citizens: Vec<TextureHandle>,
@@ -155,6 +156,7 @@ impl Art {
                 .enumerate()
                 .map(|(i, v)| pixel_art(format!("Colony icon {i}"), v))
                 .collect(),
+            yard_keys: button_textures("Yard", &a.yard_keys),
             surface_keys: button_textures("Colony key", &a.surface_keys),
             answer_keys: button_textures("Answer", &a.answer_keys),
             data_dir: a.data_dir().to_owned(),
@@ -413,7 +415,7 @@ impl Art {
                     self.ships.get(ShipIconKind::Freighter as usize)
                 }
                 antares_sim::ProjectKind::Housing => self.housing.get(1),
-                _ => None,
+                antares_sim::ProjectKind::TradeGoods => self.colony_icons.get(7),
             },
             BuildItem::Building(id) | BuildItem::Site(id, _) => self
                 .structures

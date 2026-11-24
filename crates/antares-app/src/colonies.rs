@@ -1,4 +1,4 @@
-use super::{art::*, colony::details};
+use super::art::*;
 use antares_sim::*;
 use eframe::egui::*;
 
@@ -244,15 +244,21 @@ impl Colonies {
                                         action = Some(Action::Surface(id));
                                     }
                                     let head =
-                                        col.build_queue.first().map_or("Idle", |i| details(c, i).0);
+                                        col.build_queue.first().map_or("Idle", |i| i.label(c));
                                     let eta = y
                                         .turns_to_build_front
                                         .map_or(String::new(), |t| format!(" · {t}t"));
-                                    if ui.button(format!("Queue · {head}{eta}")).clicked() {
+                                    if ui
+                                        .button(format!(
+                                            "Queue · {}{head}{eta}",
+                                            if col.paid_work > 0 { "Paid · " } else { "" }
+                                        ))
+                                        .clicked()
+                                    {
                                         self.selected = Some(id);
                                         action = Some(Action::Queue(id));
                                     }
-                                    if ui.button("Buy / sell…").clicked() {
+                                    if ui.button("Buy…").clicked() {
                                         self.selected = Some(id);
                                         action = Some(Action::Accounts(id));
                                     }

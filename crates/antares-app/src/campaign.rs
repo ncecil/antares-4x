@@ -366,7 +366,7 @@ impl Campaign {
             && self.help.is_none()
             && !ctx.wants_keyboard_input()
             && self.accounts.is_none()
-            && !matches!(&self.screen,Screen::Build(b) if b.designer.is_some())
+            && !matches!(&self.screen,Screen::Build(b) if b.designer.is_some() || b.confirming)
             && !self.info.open
             && self.defense.is_none()
             && self.ops.is_none()
@@ -382,6 +382,11 @@ impl Campaign {
             if key(Key::Escape) {
                 if self.map.preview.take().is_some()
                     || !std::mem::take(&mut self.resident).is_empty()
+                {
+                    return None;
+                }
+                if let Screen::Build(draft) = &mut self.screen
+                    && !draft.cancel()
                 {
                     return None;
                 }
@@ -454,7 +459,7 @@ impl Campaign {
                     .inner;
                 match nav {
                     Some(colonies::Action::Accounts(id)) => {
-                        self.accounts = Some(super::accounts::Account::Colony(id))
+                        self.accounts = Some(super::accounts::Account::Buy(id))
                     }
                     Some(colonies::Action::Back) => {
                         self.from_list = false;
@@ -683,7 +688,7 @@ impl Campaign {
                     .inner;
                 match next {
                     Some(colony::ColonyAction::Accounts) => {
-                        self.accounts = Some(super::accounts::Account::Colony(id))
+                        self.accounts = Some(super::accounts::Account::Buy(id))
                     }
                     Some(colony::ColonyAction::Help(message)) => self.help = Some(message),
                     Some(colony::ColonyAction::Sale(key)) => {
@@ -723,7 +728,12 @@ impl Campaign {
             Screen::Build(draft) => {
                 let done = CentralPanel::default()
                     .frame(Frame::NONE)
-                    .show(ctx, |ui| draft.show(ui, &self.game, c, a, &mut command))
+                    .show(ctx, |ui| {
+                        if self.ops.is_some() {
+                            ui.disable();
+                        }
+                        draft.show(ui, &self.game, c, a, &mut command)
+                    })
                     .inner;
                 if std::mem::take(&mut draft.show_fleet_ops) {
                     self.ops = Some(super::fleet_ops::FleetOps::at(

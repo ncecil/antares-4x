@@ -12,19 +12,6 @@ pub enum ColonyAction {
     Help(String),
     Leaders,
 }
-pub fn details<'a>(c: &'a ContentRegistry, item: &'a BuildItem) -> (&'a str, i32) {
-    match item {
-        BuildItem::Project(id) => c.projects().get(id).map(|p| (p.name.as_str(), p.cost)),
-        BuildItem::Building(id) | BuildItem::Site(id, _) => {
-            c.buildings().get(id).map(|b| (b.name.as_str(), b.cost))
-        }
-        BuildItem::Design(o) => Some((o.name.as_str(), o.price)),
-        BuildItem::Reserved(r) => Some((r.name.as_str(), r.price)),
-        BuildItem::Ship(id) => c.hulls().get(id).map(|h| (h.name.as_str(), h.cost)),
-    }
-    .unwrap_or(("Unknown project", 0))
-}
-
 pub fn surface(
     ui: &mut Ui,
     g: &GameState,
@@ -533,23 +520,58 @@ pub fn surface(
             selected.clear();
         }
     }
+    let policy = p.area(525., 24., 105., 15.);
+    a.fonts[1].paint(
+        ui.painter(),
+        policy,
+        if colony.auto_build {
+            "Auto Build"
+        } else {
+            "Manual"
+        },
+        policy.height(),
+        AMBER,
+    );
+    if plate(ui, policy, "surface policy", "Toggle automatic production")
+        .on_hover_text("Toggle Auto Build")
+        .clicked()
+    {
+        *command = Some(PlayerCommand::Policy {
+            colony_id: colony.id,
+            auto_build: !colony.auto_build,
+            repeat: colony.repeat,
+        });
+    }
     if let Some(item) = colony.build_queue.first() {
         if let Some(tex) = a.project(c, item, g.empires()[&colony.owner].race(c).original_index) {
-            fitted(ui, tex, p.area(538., 32., 78., 42.));
+            fitted(ui, tex, p.area(538., 41., 78., 34.));
         }
         let name = item.label(c);
         let cost = g.project_cost(c, colony, item).unwrap_or(0);
-        p.text(ui, p.area(524., 75., 105., 15.), name, 10., AMBER);
-        let eta = y
-            .turns_to_build_front
-            .map_or_else(|| "Assign industry".into(), |n| format!("{n}t"));
+        let title = if colony.paid_work > 0 {
+            format!("Paid · {name}")
+        } else {
+            name.to_owned()
+        };
+        p.text(ui, p.area(524., 75., 105., 15.), title, 10., AMBER);
+        let eta = if matches!(item,BuildItem::Project(k) if matches!(c.projects()[k].kind,ProjectKind::Housing|ProjectKind::TradeGoods))
+        {
+            "Ongoing".into()
+        } else {
+            y.turns_to_build_front
+                .map_or_else(|| "Assign industry".into(), |n| format!("{n}t"))
+        };
         p.text(
             ui,
             p.area(523., 94., 107., 16.),
-            format!(
-                "{}/{cost} · {eta}",
-                colony.production_stored + colony.paid_work
-            ),
+            if cost == 0 {
+                eta
+            } else {
+                format!(
+                    "{}/{cost} · {eta}",
+                    colony.production_stored + colony.paid_work
+                )
+            },
             10.,
             Color32::WHITE,
         );

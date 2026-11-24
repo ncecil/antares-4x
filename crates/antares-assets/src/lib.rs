@@ -210,6 +210,7 @@ pub struct AssetAtlas {
     pub help_topics: Vec<String>,
     pub garrison_icons: Vec<RgbaImage>,
     pub colony_icons: Vec<RgbaImage>,
+    pub yard_keys: Vec<[RgbaImage; 2]>,
     pub surface_keys: Vec<[RgbaImage; 2]>,
     pub answer_keys: Vec<[RgbaImage; 2]>,
     pub workers: Vec<RgbaImage>,
@@ -486,6 +487,7 @@ impl AssetAtlas {
             colony_icons: install
                 .archive("COLONY2.LBX")?
                 .sprites(&colony_palette, 0..27)?,
+            yard_keys: keys(&install.archive("COLBLDG.LBX")?, 1..=6, &colony_palette)?,
             surface_keys: [1, 2, 4, 21]
                 .into_iter()
                 .map(|i| {

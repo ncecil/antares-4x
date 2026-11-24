@@ -1,4 +1,4 @@
-use super::{art::*, colony::details};
+use super::art::*;
 use antares_sim::*;
 use eframe::egui::*;
 
@@ -13,6 +13,8 @@ pub struct Construction {
     queue: Vec<BuildItem>,
     selected: Option<BuildItem>,
     row: Option<usize>,
+    warning: Option<String>,
+    pub confirming: bool,
 }
 impl Construction {
     pub fn new(colony: &Colony) -> Self {
@@ -26,13 +28,96 @@ impl Construction {
             selected: colony.build_queue.first().cloned(),
             original_queue: colony.build_queue.clone(),
             queue: colony.build_queue.clone(),
-            row: (!colony.build_queue.is_empty()).then_some(0),
+            row: None,
+            warning: None,
+            confirming: false,
         }
     }
     pub fn refresh_after_fleet_order(&mut self, colony: &Colony) {
         if self.original_queue != colony.build_queue {
             *self = Self::new(colony);
         }
+    }
+    pub fn cancel(&mut self) -> bool {
+        self.warning = None;
+        self.row.take().is_none()
+    }
+    fn remove(&mut self, index: usize, paid: bool) {
+        if paid && index == 0 {
+            self.warning = Some("The purchased project must stay at the head.".into());
+        } else if let BuildItem::Reserved(r) = &self.queue[index]
+            && r.veteran.is_some()
+        {
+            self.remove_refit = Some(r.ship);
+            self.show_fleet_ops = true;
+        } else {
+            self.queue.remove(index);
+            self.row = None;
+        }
+    }
+    fn offer(&mut self, item: BuildItem, c: &ContentRegistry, paid: bool) {
+        self.warning = None;
+        self.selected = Some(item.clone());
+        let toggle = match &item {
+            BuildItem::Building(_) | BuildItem::Site(..) => true,
+            BuildItem::Project(id) => matches!(
+                c.projects()[id].kind,
+                ProjectKind::Housing | ProjectKind::TradeGoods
+            ),
+            _ => false,
+        };
+        if let Some(i) = self
+            .queue
+            .iter()
+            .position(|v| v == &item)
+            .filter(|_| toggle)
+        {
+            self.remove(i, paid);
+        } else {
+            let at = self.row.unwrap_or(self.queue.len());
+            if paid && at == 0 {
+                self.warning = Some("Insert after the purchased head.".into());
+                return;
+            }
+            self.queue.insert(at, item);
+            self.row = None;
+        }
+    }
+    fn slot(&mut self, index: usize, paid: bool) {
+        self.warning = None;
+        if paid && index == 0 {
+            self.warning = Some("The purchased project must stay at the head.".into());
+            return;
+        }
+        if let Some(from) = self.row {
+            if from == index {
+                self.remove(index, paid);
+            } else {
+                let item = self.queue.remove(from);
+                // The original inserts at the destination's pre-removal index.
+                self.queue.insert(index, item);
+                self.row = None;
+            }
+        } else {
+            self.selected = Some(self.queue[index].clone());
+            self.row = Some(index);
+        }
+    }
+    fn blocking(&self, c: &ContentRegistry) -> Option<&BuildItem> {
+        self.queue
+            .iter()
+            .take(self.queue.len().saturating_sub(1))
+            .find(|item| ongoing(c, item))
+    }
+    fn remove_blocking_pass(&mut self, c: &ContentRegistry) {
+        let mut index = 0;
+        while index < self.queue.len() && self.blocking(c).is_some() {
+            if ongoing(c, &self.queue[index]) {
+                self.queue.remove(index);
+            }
+            index += 1;
+        }
+        self.row = None;
     }
     pub fn show(
         &mut self,
@@ -61,76 +146,97 @@ impl Construction {
         ui.painter()
             .rect_filled(p.rect, 0., Color32::from_rgba_unmultiplied(12, 14, 31, 227));
         picture(ui, &a.panels[&PanelArt::Construction], p.rect);
-        let (ships, buildings): (Vec<_>, Vec<_>) = g
-            .offers(c, colony)
-            .into_iter()
-            .partition(|item| matches!(item, BuildItem::Ship(_) | BuildItem::Design(_)));
-        for (x, width, height, title, list) in [
-            (7., 178., 447., "Buildings", buildings),
-            (480., 150., 283., "Ships", ships),
-        ] {
-            p.text(ui, p.area(x, 6., width, 22.), title, 15., AMBER);
-            let area = p.area(x, 32., width, height - 28.);
-            ui.scope_builder(UiBuilder::new().id_salt(title).max_rect(area), |ui| {
-                ScrollArea::vertical().show(ui, |ui| {
-                    if list.is_empty() {
-                        ui.weak("No available projects");
-                    }
-                    for item in list {
-                        let name = match &item {
-                            BuildItem::Site(_, site) => {
-                                format!("{} · orbit {}", item.label(c), g.planets()[site].orbit + 1)
-                            }
-                            _ => item.label(c).to_owned(),
-                        };
-                        if ui
-                            .selectable_label(
-                                self.selected.as_ref() == Some(&item),
-                                RichText::new(name)
-                                    .color(AMBER)
-                                    .size((p.rect.height() / 35.).clamp(15., 25.)),
-                            )
-                            .clicked()
-                        {
-                            self.selected = Some(item);
-                            self.row = None;
-                        }
-                    }
+        let (ships, mut buildings): (Vec<_>, Vec<_>) =
+            g.offers(c, colony)
+                .into_iter()
+                .partition(|item| match item {
+                    BuildItem::Ship(_) | BuildItem::Design(_) => true,
+                    BuildItem::Project(k) => matches!(
+                        c.projects()[k].kind,
+                        ProjectKind::Freight | ProjectKind::Spy
+                    ),
+                    _ => false,
                 });
+        buildings.sort_by_key(|item| match item {
+            BuildItem::Project(k) if c.projects()[k].kind == ProjectKind::TradeGoods => 0,
+            BuildItem::Project(k) if c.projects()[k].kind == ProjectKind::Housing => 1,
+            _ => 2,
+        });
+        let paid = colony.paid_work > 0;
+        let row_height = p.area(0., 0., 1., 19.).height();
+        let mut hovered = None;
+        for (x, width, height, title, list) in [
+            (12., 173., 449., "Buildings", buildings),
+            (485., 139., 303., "Ships", ships),
+        ] {
+            let area = p.area(x, 18., width, height);
+            ui.scope_builder(UiBuilder::new().id_salt(title).max_rect(area), |ui| {
+                ScrollArea::vertical()
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.;
+                        for item in list {
+                            let name = match &item {
+                                BuildItem::Site(_, site) => format!(
+                                    "{} · orbit {}",
+                                    item.label(c),
+                                    g.planets()[site].orbit + 1
+                                ),
+                                _ => item.label(c).to_owned(),
+                            };
+                            let (rect, resp) = ui.allocate_exact_size(
+                                vec2(ui.available_width(), row_height),
+                                Sense::click(),
+                            );
+                            resp.widget_info(|| {
+                                WidgetInfo::labeled(WidgetType::Button, true, &name)
+                            });
+                            if resp.hovered() || resp.has_focus() {
+                                hovered = Some(item.clone());
+                                ui.painter()
+                                    .rect_filled(rect, 2., Color32::from_white_alpha(30));
+                            }
+                            a.fonts[2].paint_aligned(
+                                ui.painter(),
+                                rect,
+                                &name,
+                                row_height * 0.83,
+                                if self.queue.contains(&item) {
+                                    Color32::LIGHT_YELLOW
+                                } else {
+                                    AMBER
+                                },
+                                Align::Min,
+                            );
+                            if resp.secondary_clicked()
+                                && let BuildItem::Design(o) = &item
+                            {
+                                self.selected = Some(item.clone());
+                                self.designer =
+                                    Some(super::designer::Designer::new(c, e, Some(o.id)));
+                            } else if resp.clicked() {
+                                self.offer(item, c, paid);
+                            }
+                        }
+                    });
             });
         }
         let design = match &self.selected {
             Some(BuildItem::Design(o)) => Some(o.id),
             Some(BuildItem::Reserved(r)) => r.fitted.as_ref().and_then(|f| f.origin.map(|v| v.0)),
             _ => None,
-        };
-        if ui
-            .put(
-                p.area(482., 288., 145., 24.),
-                Button::new(if e.ship_rules == ShipRules::Strategic {
-                    "Inspect standard design"
-                } else {
-                    "Design ship"
-                }),
-            )
-            .clicked()
-        {
-            self.designer = Some(super::designer::Designer::new(
-                c,
-                e,
-                design.or_else(|| e.library.keys().next().copied()),
-            ));
         }
+        .filter(|id| e.library.contains_key(id));
         if e.ship_rules == ShipRules::Tactical {
             if ui
-                .put(p.area(482., 313., 68., 22.), Button::new("New"))
+                .put(p.area(204., 265., 113., 23.), Button::new("New design"))
                 .clicked()
             {
                 self.designer = Some(super::designer::Designer::new(c, e, None));
             }
             if let Some(id) = design
                 && ui
-                    .put(p.area(554., 313., 74., 22.), Button::new("Retire"))
+                    .put(p.area(343., 265., 115., 23.), Button::new("Retire design"))
                     .clicked()
             {
                 *command = Some(PlayerCommand::RetireDesign {
@@ -140,7 +246,6 @@ impl Construction {
                 });
             }
         }
-        let control_size = (p.rect.height() / 54.).clamp(13., 23.);
         let yields = match g.colony_yields(c, colony.id) {
             Ok(yields) => yields,
             Err(error) => {
@@ -149,7 +254,7 @@ impl Construction {
             }
         };
         let production = yields.production;
-        if let Some(item) = self.selected.clone() {
+        if let Some(item) = hovered.or_else(|| self.selected.clone()) {
             let name = item.label(c);
             let cost = g.project_cost(c, colony, &item).unwrap_or(0);
             if let Some(tex) =
@@ -165,10 +270,10 @@ impl Construction {
                 13.,
                 Color32::WHITE,
             );
-            let queued_row = self.row.or_else(|| match &item {
-                BuildItem::Building(_) => self.queue.iter().position(|entry| entry == &item),
-                _ => None,
-            });
+            let queued_row = self
+                .row
+                .filter(|&i| self.queue.get(i) == Some(&item))
+                .or_else(|| self.queue.iter().position(|entry| entry == &item));
             let before = queued_row.unwrap_or(self.queue.len());
             let costs_ahead = self
                 .queue
@@ -178,7 +283,14 @@ impl Construction {
             let cost_ahead: i64 = costs_ahead.clone().map(i64::from).sum();
             let credited = (i64::from(colony.production_stored + colony.paid_work) - cost_ahead)
                 .clamp(0, i64::from(cost));
-            let eta = if cost == 0 {
+            let eta = if self
+                .queue
+                .iter()
+                .take(before)
+                .any(|entry| ongoing(c, entry))
+            {
+                "Behind ongoing project".into()
+            } else if ongoing(c, &item) {
                 "Ongoing".into()
             } else {
                 match construction_turns(
@@ -216,7 +328,7 @@ impl Construction {
                     .map(|b| {
                         format!(
                             "Added upkeep   {} BC / turn",
-                            yields.added_upkeep(planet.climate, b)
+                            yields.added_upkeep(g.effective_climate(colony), b)
                         )
                     })
                     .unwrap_or_default(),
@@ -253,35 +365,38 @@ impl Construction {
                     MUTED,
                 );
             }
-            let duplicate = matches!(&item, BuildItem::Building(_)) && self.queue.contains(&item);
-            if !duplicate
-                && ui
-                    .put(
-                        p.area(233., 212., 196., 32.),
-                        Button::new(RichText::new("Add to build list").size(control_size)),
-                    )
-                    .clicked()
+            if let Some(text) = &self.warning {
+                p.text(
+                    ui,
+                    p.area(202., 217., 261., 38.),
+                    text,
+                    12.,
+                    Color32::LIGHT_RED,
+                );
+            } else if self.row.is_some() {
+                p.text(
+                    ui,
+                    p.area(202., 217., 261., 38.),
+                    "Choose an offer to insert, or a slot to move.",
+                    11.,
+                    MUTED,
+                );
+            } else if let BuildItem::Building(key) | BuildItem::Site(key, _) = &item
+                && let Some(body) = c.buildings()[key]
+                    .requires_tech
+                    .as_ref()
+                    .and_then(|k| c.techs().get(k))
+                    .and_then(|t| t.application)
+                    .and_then(|i| a.help_topics.get(i as usize))
             {
-                self.queue.push(item);
-                self.row = Some(self.queue.len() - 1);
-            }
-            if let Some(i) = queued_row
-                && ui
-                    .put(
-                        p.area(233., 254., 196., 28.),
-                        Button::new(RichText::new("Remove from build list").size(control_size)),
-                    )
-                    .clicked()
-            {
-                if let BuildItem::Reserved(r) = &self.queue[i]
-                    && r.veteran.is_some()
-                {
-                    self.remove_refit = Some(r.ship);
-                    self.show_fleet_ops = true;
-                } else {
-                    self.queue.remove(i);
-                    self.row = None;
-                }
+                let rect = p.area(205., 215., 254., 45.);
+                ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+                    ScrollArea::vertical()
+                        .id_salt(("project description", key))
+                        .show(ui, |ui| {
+                            ui.label(body);
+                        });
+                });
             }
         } else {
             p.text(
@@ -299,54 +414,134 @@ impl Construction {
             13.,
             AMBER,
         );
+        let mut chosen = None;
         ui.scope_builder(
             UiBuilder::new()
                 .id_salt("draft queue")
-                .max_rect(p.area(209., 333., 249., 130.)),
+                .max_rect(p.area(207., 329., 251., 140.)),
             |ui| {
-                ScrollArea::vertical().show(ui, |ui| {
-                    for (i, item) in self.queue.iter().enumerate() {
-                        if ui
-                            .selectable_label(
-                                self.row == Some(i),
-                                RichText::new(format!("{}.  {}", i + 1, details(c, item).0))
-                                    .size(control_size),
-                            )
-                            .clicked()
-                        {
-                            self.row = Some(i);
-                            self.selected = Some(item.clone());
+                ui.spacing_mut().item_spacing.y = 0.;
+                ScrollArea::vertical()
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        for (i, item) in self.queue.iter().enumerate() {
+                            let label = if paid && i == 0 {
+                                format!("Paid · {}", item.label(c))
+                            } else {
+                                item.label(c).to_owned()
+                            };
+                            let (rect, resp) = ui.allocate_exact_size(
+                                vec2(ui.available_width(), p.area(0., 0., 1., 20.).height()),
+                                Sense::click(),
+                            );
+                            resp.widget_info(|| {
+                                WidgetInfo::labeled(WidgetType::Button, true, &label)
+                            });
+                            if self.row == Some(i) || resp.has_focus() {
+                                ui.painter().rect_stroke(
+                                    rect,
+                                    2.,
+                                    Stroke::new(1_f32, AMBER),
+                                    StrokeKind::Inside,
+                                );
+                            }
+                            a.fonts[2].paint(
+                                ui.painter(),
+                                rect,
+                                &label,
+                                rect.height() * 0.76,
+                                AMBER,
+                            );
+                            if resp.clicked() {
+                                chosen = Some(i);
+                            }
                         }
-                    }
-                });
+                    });
             },
         );
-        ui.painter().rect_filled(
-            p.area(482., 338., 145., 96.),
-            1.,
-            Color32::from_black_alpha(170),
-        );
-        ui.put(
-            p.area(490., 350., 130., 26.),
-            Checkbox::new(&mut self.auto_build, "Auto Build"),
-        );
-        ui.put(
-            p.area(490., 381., 130., 26.),
-            Checkbox::new(&mut self.repeat, "Repeat"),
-        );
-        if ui
-            .put(
-                p.area(482., 410., 145., 22.),
-                Button::new("Refit / fleet operations"),
-            )
-            .clicked()
+        if let Some(i) = chosen {
+            self.slot(i, paid);
+        }
+        let keyboard = ui.is_enabled() && !self.confirming && !ui.ctx().wants_keyboard_input();
+        let mut accept = keyboard
+            && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter))
+            && !ui.memory(|m| m.focused().is_some());
+        if keyboard && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::E)) {
+            self.repeat = !self.repeat;
+        }
+        for (i, (x, y, label)) in [
+            (493., 447., "Cancel"),
+            (490., 342., "Auto Build"),
+            (560., 447., "Accept"),
+            (492., 379., "Refit"),
+            (561., 379., "Design"),
+            (503., 411., "Repeat Build"),
+        ]
+        .into_iter()
+        .enumerate()
         {
-            self.show_fleet_ops = true;
+            let frames = &a.yard_keys[i];
+            let size = frames[0].size_vec2();
+            let rect = p.area(x, y, size.x, size.y);
+            if i == 3 && e.ship_rules == ShipRules::Strategic {
+                ui.painter()
+                    .rect_filled(rect, 0., Color32::from_rgb(19, 20, 29));
+                continue;
+            }
+            let active = (i == 1 && self.auto_build) || (i == 5 && self.repeat);
+            let resp = super::console::face(ui, rect, rect, frames, label);
+            if active {
+                picture(ui, &frames[1], rect);
+                ui.painter()
+                    .rect_stroke(rect, 1., Stroke::new(2_f32, AMBER), StrokeKind::Inside);
+            }
+            if resp.clicked() {
+                match i {
+                    0 => return self.cancel(),
+                    1 => self.auto_build = !self.auto_build,
+                    2 => accept = true,
+                    3 => self.show_fleet_ops = true,
+                    4 => {
+                        self.designer = Some(super::designer::Designer::new(
+                            c,
+                            e,
+                            design.or_else(|| {
+                                e.library
+                                    .values()
+                                    .find(|d| !d.retired)
+                                    .map(|d| d.current.id)
+                            }),
+                        ))
+                    }
+                    _ => self.repeat = !self.repeat,
+                }
+            }
         }
-        if plate(ui, p.area(491., 443., 65., 25.), "cancel", "Cancel").clicked() {
-            return true;
+        if accept && self.blocking(c).is_some() {
+            self.confirming = true;
+            accept = false;
         }
-        if plate(ui, p.area(560., 443., 65., 25.), "ok", "Confirm build list").clicked() {
+        if self.confirming
+            && let Some(project) = self.blocking(c)
+        {
+            let lines = vec![
+                project.label(c).to_owned(),
+                "Later projects will wait indefinitely.".into(),
+                "Remove blocking projects?".into(),
+                "No keeps this queue.".into(),
+            ];
+            let (answer, dismissed) = super::accounts::quote(ui.ctx(), a, &lines, true);
+            if let Some(remove) = answer {
+                if remove {
+                    self.remove_blocking_pass(c);
+                }
+                self.confirming = remove && self.blocking(c).is_some();
+                accept = !self.confirming;
+            } else if dismissed {
+                self.confirming = false;
+            }
+        }
+        if accept {
             *command = Some(PlayerCommand::ConfigureQueue {
                 auto_build: self.auto_build,
                 repeat: self.repeat,
@@ -356,5 +551,54 @@ impl Construction {
             // The caller leaves this screen only after simulation validation succeeds.
         }
         false
+    }
+}
+
+fn ongoing(c: &ContentRegistry, item: &BuildItem) -> bool {
+    matches!(item,BuildItem::Project(id) if matches!(c.projects()[id].kind,ProjectKind::Housing|ProjectKind::TradeGoods))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn destination_and_paid_head_survive_real_queue_gestures() {
+        let c = ContentRegistry::load(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/vanilla"))
+            .unwrap();
+        let g = GameState::new_game(
+            &c,
+            GalaxyConfig {
+                seed: 9,
+                size_id: "small".into(),
+                empire_count: 2,
+                player_race_id: "human".into(),
+            },
+        )
+        .unwrap();
+        let mut draft = Construction::new(&g.colonies()[&ColonyId(0)]);
+        draft.queue.clear();
+        let farm = BuildItem::Building("hydroponic_farm".into());
+        let lab = BuildItem::Building("research_lab".into());
+        let factory = BuildItem::Building("automated_factory".into());
+        draft.offer(farm.clone(), &c, false);
+        draft.offer(lab.clone(), &c, false);
+        draft.slot(1, false);
+        draft.offer(factory.clone(), &c, false);
+        assert_eq!(draft.queue, [farm.clone(), factory.clone(), lab.clone()]);
+        draft.slot(0, false);
+        draft.slot(2, false);
+        assert_eq!(draft.queue, [factory.clone(), lab.clone(), farm.clone()]);
+        draft.slot(1, true);
+        assert!(!draft.cancel());
+        draft.offer(factory.clone(), &c, true);
+        assert!(draft.warning.is_some());
+        assert_eq!(draft.queue, [factory.clone(), lab.clone(), farm.clone()]);
+        draft.offer(lab, &c, true);
+        draft.offer(BuildItem::Project("housing".into()), &c, true);
+        draft.slot(1, true);
+        draft.slot(2, true);
+        assert!(draft.blocking(&c).is_some());
+        draft.remove_blocking_pass(&c);
+        assert_eq!(draft.queue, [factory, farm]);
     }
 }

@@ -20,6 +20,17 @@ impl Lettering {
     }
     /// Fit a centered single line. Switch the entire line to native type for Unicode.
     pub fn paint(&self, p: &Painter, rect: Rect, text: &str, height: f32, color: Color32) {
+        self.paint_aligned(p, rect, text, height, color, Align::Center);
+    }
+    pub fn paint_aligned(
+        &self,
+        p: &Painter,
+        rect: Rect,
+        text: &str,
+        height: f32,
+        color: Color32,
+        horizontal: Align,
+    ) {
         if text.is_empty() {
             return;
         }
@@ -33,8 +44,8 @@ impl Lettering {
             let galley = p.layout_no_wrap(text.to_owned(), font, color);
             let height = height * (rect.width() / galley.size().x).min(1.);
             p.text(
-                rect.center(),
-                Align2::CENTER_CENTER,
+                Align2([horizontal, Align::Center]).pos_in_rect(&rect),
+                Align2([horizontal, Align::Center]),
                 text,
                 FontId::proportional(height.max(10.)),
                 color,
@@ -47,7 +58,9 @@ impl Lettering {
             .sum::<f32>()
             - self.spacing;
         let scale = (height.min(rect.height()) / self.height).min(rect.width() / width.max(1.));
-        let mut at = rect.center() - vec2(width, self.height) * (scale * 0.5);
+        let dst = Align2([horizontal, Align::Center])
+            .align_size_within_rect(vec2(width, self.height) * scale, rect);
+        let mut at = dst.min;
         for ch in text.bytes() {
             let n = index(ch);
             let origin = vec2((n % 16) as f32 * self.cell, (n / 16) as f32 * self.height);
