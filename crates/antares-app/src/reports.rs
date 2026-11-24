@@ -266,25 +266,14 @@ pub fn acknowledge(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash, label: &st
 }
 
 pub struct Discovery {
-    start: f64,
+    start: std::time::Instant,
+    projection_start: f64,
+    closing: Option<(f64, usize)>,
     portrait: Option<antares_assets::ScienceSequence<TextureHandle>>,
     film: Option<antares_assets::ScienceSequence<TextureHandle>>,
 }
 impl Discovery {
     pub fn new(ctx: &Context, a: &Art, tech: &Tech, race: &Race) -> Self {
-        let textures =
-            |name, frames: antares_assets::ScienceSequence<antares_assets::RgbaImage>| {
-                frames.map(|img| {
-                    ctx.load_texture(
-                        name,
-                        ColorImage::from_rgba_unmultiplied(
-                            [img.width as usize, img.height as usize],
-                            &img.pixels,
-                        ),
-                        TextureOptions::NEAREST,
-                    )
-                })
-            };
         let portrait = race
             .original_index
             .filter(|_| !a.mod_portraits.contains_key(&race.id))
@@ -293,21 +282,59 @@ impl Discovery {
                     .inspect_err(|e| eprintln!("Discovery scientist: {e}"))
                     .ok()
             })
-            .map(|frames| textures("Discovery scientist", frames));
-        let film = tech
-            .application
+            .map(|frames| Self::textures(ctx, "Discovery scientist", frames));
+        let film = Self::load_film(ctx, a, tech);
+        Self {
+            start: std::time::Instant::now(),
+            projection_start: 7. / 12.,
+            closing: None,
+            portrait,
+            film,
+        }
+    }
+    fn textures(
+        ctx: &Context,
+        name: &str,
+        frames: antares_assets::ScienceSequence<antares_assets::RgbaImage>,
+    ) -> antares_assets::ScienceSequence<TextureHandle> {
+        frames.map(|img| {
+            ctx.load_texture(
+                name,
+                ColorImage::from_rgba_unmultiplied(
+                    [img.width as usize, img.height as usize],
+                    &img.pixels,
+                ),
+                TextureOptions::NEAREST,
+            )
+        })
+    }
+    fn load_film(
+        ctx: &Context,
+        a: &Art,
+        tech: &Tech,
+    ) -> Option<antares_assets::ScienceSequence<TextureHandle>> {
+        tech.application
             .and_then(|n| {
                 antares_assets::AssetAtlas::discovery_film(&a.data_dir, n)
                     .inspect_err(|e| eprintln!("Discovery illustration: {e}"))
                     .ok()
                     .flatten()
             })
-            .map(|frames| textures("Discovery projection", frames));
-        Self {
-            start: ctx.input(|i| i.time),
-            portrait,
-            film,
+            .map(|frames| Self::textures(ctx, "Discovery projection", frames))
+    }
+    pub fn next_application(&mut self, ctx: &Context, a: &Art, tech: &Tech) {
+        self.film = Self::load_film(ctx, a, tech);
+        self.projection_start = self.start.elapsed().as_secs_f64() + 1. / 12.;
+    }
+    pub fn finish(&mut self, ctx: &Context, a: &Art, animations: bool) -> bool {
+        if !animations || self.closing.is_some() {
+            return true;
         }
+        let now = self.start.elapsed().as_secs_f64();
+        let tick = (now * 12.) as usize;
+        self.closing = Some((now, a.science_cover.frame_index(tick.saturating_sub(5))));
+        ctx.request_repaint();
+        false
     }
     pub fn show(
         &self,
@@ -324,7 +351,11 @@ impl Discovery {
                 let p = Panel::scene(ui);
                 ui.painter().rect_filled(ui.max_rect(), 0., Color32::BLACK);
                 let race = g.empires()[&g.player_empire()].race(c);
-                let tick = ((ui.input(|i| i.time) - self.start) * 12.) as usize;
+                let now = self.start.elapsed().as_secs_f64();
+                let tick = (now * 12.) as usize;
+                let closing_cover = self
+                    .closing
+                    .map(|(start, initial)| initial.checked_sub(((now - start) * 30.) as usize));
                 // Five entry lighting steps and one preparation frame precede the
                 // opening cover. Each installed layer then follows its own restart.
                 let open = tick.saturating_sub(6);
@@ -343,58 +374,94 @@ impl Discovery {
                 } else if let Some(img) = race.original_index.and_then(|n| a.scientists.get(n)) {
                     picture(ui, img, p.rect);
                 }
+                if closing_cover == Some(None) {
+                    return true;
+                }
                 picture(
                     ui,
                     a.science_machine.frame(if animations { tick } else { 0 }),
                     p.area(0., 0., 572., 372.),
                 );
-                if (!animations || open >= 1)
+                if self.closing.is_none()
+                    && (!animations || now >= self.projection_start)
                     && let Some(film) = &self.film
                 {
                     picture(
                         ui,
-                        film.frame(if animations { open - 1 } else { 0 }),
+                        film.frame(if animations {
+                            ((now - self.projection_start) * 12.) as usize
+                        } else {
+                            0
+                        }),
                         p.rect,
                     );
                 }
                 if animations {
                     ctx.request_repaint_after(std::time::Duration::from_millis(60));
                 }
+                let cover = if animations {
+                    tick.saturating_sub(5)
+                } else {
+                    5
+                };
+                let (cover_image, bounds) = a
+                    .science_cover
+                    .frame(closing_cover.flatten().unwrap_or(cover));
                 if !animations || tick >= 5 {
-                    let cover = if animations {
-                        tick.saturating_sub(5)
-                    } else {
-                        5
-                    };
-                    picture(ui, a.science_cover.frame(cover), p.area(0., 0., 407., 254.));
+                    picture(ui, cover_image, p.area(0., 0., 407., 254.));
                 }
-                if !animations || open >= 4 {
-                    let area = p.area(221., 45., 175., 195.);
-                    let mut child = ui.new_child(UiBuilder::new().max_rect(area));
-                    ScrollArea::vertical()
-                        .id_salt(&tech.id)
-                        .show(&mut child, |ui| {
-                            ui.vertical_centered(|ui| {
-                                ui.label(
-                                    RichText::new(&tech.name)
-                                        .strong()
-                                        .size(16. * p.rect.height() / 480.)
-                                        .color(Color32::LIGHT_GREEN),
-                                );
-                                let desc = tech.description.as_deref().or_else(|| {
-                                    tech.application.and_then(|n| {
-                                        a.help_topics.get(usize::from(n)).map(String::as_str)
-                                    })
-                                });
-                                if let Some(desc) = desc {
-                                    ui.label(
-                                        RichText::new(desc)
-                                            .size(13. * p.rect.height() / 480.)
-                                            .color(Color32::LIGHT_GREEN),
-                                    );
-                                }
-                            });
+                let text_ready = now >= self.projection_start && open >= 4;
+                if (!animations || text_ready) && bounds.is_positive() {
+                    let open_bounds = a.science_cover.frame(5).1;
+                    if open_bounds.is_positive() {
+                        let native = Rect::from_min_size(pos2(221., 45.), vec2(175., 195.));
+                        let rect = emath::RectTransform::from_to(open_bounds, *bounds)
+                            .transform_rect(native);
+                        let area = p.area(rect.left(), rect.top(), rect.width(), rect.height());
+                        let scale = area.height() / 195.;
+                        let desc = tech.description.as_deref().or_else(|| {
+                            tech.application
+                                .and_then(|n| a.help_topics.get(usize::from(n)).map(String::as_str))
                         });
+                        // Five settling pages precede the readable projection. Carry the room
+                        // between discoveries, restarting just the new application's scan.
+                        let reveal = self.projection_start.max(10. / 12.);
+                        let stage = ((now - reveal) * 12.) as usize;
+                        if animations && stage < 5 && self.closing.is_none() {
+                            scanning_text(ui, area, scale, stage, &tech.name, desc);
+                        } else {
+                            let mut child = ui.new_child(UiBuilder::new().max_rect(area));
+                            child.set_clip_rect(area);
+                            ScrollArea::vertical()
+                                .id_salt(&tech.id)
+                                .show(&mut child, |ui| {
+                                    ui.vertical_centered(|ui| {
+                                        ui.label(
+                                            RichText::new(&tech.name)
+                                                .strong()
+                                                .size(16. * scale)
+                                                .color(Color32::LIGHT_GREEN),
+                                        );
+                                        if let Some(desc) = desc {
+                                            ui.label(
+                                                RichText::new(desc)
+                                                    .size(13. * scale)
+                                                    .color(Color32::LIGHT_GREEN),
+                                            );
+                                        }
+                                    });
+                                });
+                        }
+                    }
+                }
+                if self.closing.is_some() {
+                    return false;
+                }
+                if animations && tick < 6 {
+                    let alpha = (4usize.saturating_sub(tick) * 51) as u8;
+                    ui.painter()
+                        .rect_filled(p.rect, 0., Color32::from_black_alpha(alpha));
+                    return acknowledge(ui, ui.max_rect(), &tech.id, "Acknowledge discovery");
                 }
                 let title = c.research_field(&tech.id).map_or(&tech.name, |f| &f.name);
                 let caption = format!("Research completed in {title}");
@@ -408,6 +475,44 @@ impl Discovery {
                 acknowledge(ui, ui.max_rect(), &tech.id, "Acknowledge discovery")
             })
             .inner
+    }
+}
+
+/// Break the projected text into displaced scan lines which settle over five pages.
+/// Only the displayed lettering moves. The steady readout keeps its scroll controls.
+fn scanning_text(ui: &Ui, area: Rect, scale: f32, stage: usize, title: &str, body: Option<&str>) {
+    let mut job = text::LayoutJob {
+        halign: Align::Center,
+        ..Default::default()
+    };
+    job.wrap.max_width = area.width();
+    let color = Color32::LIGHT_GREEN;
+    job.append(
+        title,
+        0.,
+        TextFormat::simple(FontId::proportional(16. * scale), color),
+    );
+    if let Some(body) = body {
+        job.append(
+            &format!("\n{body}"),
+            0.,
+            TextFormat::simple(FontId::proportional(13. * scale), color),
+        );
+    }
+    let text = ui.fonts(|f| f.layout_job(job));
+    let origin = area.center_top();
+    let line = (3. * scale).max(1.);
+    let rows = (text.size().y.min(area.height()) / line).ceil() as usize;
+    for row in 0..rows {
+        let strip = Rect::from_min_size(
+            area.min + vec2(0., row as f32 * line),
+            vec2(area.width(), line),
+        );
+        let offset = ((row * 7 + stage * 3) % 11) as f32 - 5.;
+        let pos = origin + vec2(offset * (5 - stage) as f32 * scale, 0.);
+        ui.painter()
+            .with_clip_rect(strip.intersect(area))
+            .galley(pos, text.clone(), color);
     }
 }
 

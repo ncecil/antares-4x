@@ -187,6 +187,7 @@ impl Film {
 }
 #[derive(Default)]
 pub struct Presentation {
+    fade: super::art::SceneFade,
     index: usize,
     film: Option<Film>,
     diagnostic: Option<String>,
@@ -224,16 +225,22 @@ impl Presentation {
                     let mut next = false;
                     if let Some(f) = &mut self.film {
                         let size = vec2(f.decoder.size[0] as f32, f.decoder.size[1] as f32);
-                        match f.draw_in(
-                            ui,
-                            Rect::from_center_size(
-                                stage.rect.center(),
-                                size * stage.rect.height() / 480.,
-                            ),
-                        ) {
+                        let rect = Rect::from_center_size(
+                            stage.rect.center(),
+                            size * stage.rect.height() / 480.,
+                        );
+                        let draw = if self.fade.leaving() {
+                            if let Some(t) = &f.texture {
+                                super::art::picture(ui, t, rect);
+                            }
+                            Ok(false)
+                        } else {
+                            f.draw_in(ui, rect)
+                        };
+                        match draw {
                             Ok(done) => next = done,
                             Err(e) => {
-                                audio.movie_audio(vec![]);
+                                audio.stop_movie();
                                 self.film = None;
                                 self.diagnostic = Some(format!("Decode {file}: {e}"));
                             }
@@ -295,11 +302,14 @@ impl Presentation {
                             movies.len()
                         ),
                     );
-                    if next {
+                    if next && !self.fade.leaving() {
+                        audio.stop_movie();
+                    }
+                    if self.fade.paint(ui, ui.max_rect(), next, animations) {
+                        self.fade = Default::default();
                         self.index += 1;
                         self.film = None;
                         self.diagnostic = None;
-                        audio.movie_audio(vec![]);
                         ctx.request_repaint();
                     }
                 });

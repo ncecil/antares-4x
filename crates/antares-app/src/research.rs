@@ -50,6 +50,21 @@ fn app_name(c: &ContentRegistry, e: &Empire, t: &Tech) -> String {
     }
 }
 
+/// The mandatory choice owns the room even during the selector's initial layout pass.
+pub fn scientist_room(ctx: &Context, g: &GameState, c: &ContentRegistry, a: &Art) {
+    let race = g.empires()[&g.player_empire()].race(c);
+    CentralPanel::default()
+        .frame(Frame::NONE.fill(Color32::BLACK))
+        .show(ctx, |ui| {
+            let p = Panel::scene(ui);
+            if let Some(img) = a.mod_portraits.get(&race.id) {
+                fitted(ui, img, p.area(0., 40., 161., 400.));
+            } else if let Some(img) = race.original_index.and_then(|i| a.scientists.get(i)) {
+                picture(ui, img, p.rect);
+            }
+        });
+}
+
 impl Selector {
     pub fn show(
         &mut self,
@@ -57,6 +72,7 @@ impl Selector {
         g: &GameState,
         c: &ContentRegistry,
         a: &Art,
+        audio: &mut super::audio::Audio,
         cmd: &mut Option<PlayerCommand>,
     ) -> bool {
         let e = &g.empires()[&g.player_empire()];
@@ -95,8 +111,11 @@ impl Selector {
             self.evolution = Some(Vec::new());
         }
         let child = self.help.is_some() || self.category.is_some();
-        page_modal("research selector")
-            .frame(Frame::NONE)
+        let mut page = page_modal("research selector");
+        if self.mandatory {
+            page = page.backdrop_color(Color32::TRANSPARENT);
+        }
+        page.frame(Frame::NONE)
             .show(ctx, |ui| {
                 let (rect, _) = ui.allocate_exact_size(ctx.screen_rect().size(), Sense::hover());
                 let p = Panel::scene_rect(rect);
@@ -109,15 +128,6 @@ impl Selector {
                 }
                 let origin = if self.mandatory { 161. } else { 80. };
                 let base = if self.mandatory { 0 } else { 14 };
-                if self.mandatory {
-                    ui.painter().rect_filled(rect, 0., Color32::BLACK);
-                    if let Some(img) = a.mod_portraits.get(&race.id) {
-                        fitted(ui, img, p.area(0., 40., 161., 400.));
-                    } else if let Some(img) = race.original_index.and_then(|i| a.scientists.get(i))
-                    {
-                        picture(ui, img, p.rect);
-                    }
-                }
                 picture(
                     ui,
                     &a.panels[&if self.mandatory {
@@ -160,6 +170,7 @@ impl Selector {
                         metal_action(parent, a, p.area(x + 6., y, 118., 15.), discipline, true)
                     };
                     if hit.activated() {
+                        if cell.is_some() {audio.cue(40);}
                         self.category = Some((Some(discipline.to_owned()), 0, i % 2 == 0));
                     }
                     let Some((_, f, techs)) = cell else { continue };
@@ -292,6 +303,7 @@ impl Selector {
                     )
                     .activated()
                 {
+                    audio.cue(40);
                     close = true;
                 }
                 if e.can_evolve()

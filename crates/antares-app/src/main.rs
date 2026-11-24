@@ -313,7 +313,7 @@ impl eframe::App for Client {
                 })
             {
                 self.intro = None;
-                self.audio.movie_audio(vec![]);
+                self.audio.stop_movie();
                 if let Err(e) = result {
                     self.notify(format!("Play INTRO.LBX: {e}"));
                 }
@@ -329,6 +329,7 @@ impl eframe::App for Client {
                 self.art.backdrop(ui.painter(), ui.max_rect(), Vec2::ZERO);
             });
             self.audio.update(
+                ctx,
                 self.campaign
                     .as_ref()
                     .and_then(|c| c.track(&self.preferences)),
@@ -580,6 +581,7 @@ impl eframe::App for Client {
             return;
         }
         self.audio.update(
+            ctx,
             self.campaign
                 .as_ref()
                 .and_then(|c| c.track(&self.preferences)),

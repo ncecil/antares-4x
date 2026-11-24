@@ -24,6 +24,9 @@ enum Phase {
 
 #[derive(Default)]
 pub struct Chamber {
+    fade: crate::art::SceneFade,
+    decision: Option<PlayerCommand>,
+    start: Option<f64>,
     phase: Option<Phase>,
     speaker: Option<(usize, Result<Vec<TextureHandle>, String>)>,
 }
@@ -284,9 +287,14 @@ impl Chamber {
             .show(ctx, |ui| {
                 let (panel, rail) = stage(ui, a);
                 let s = Session { g, c, a, m, panel };
+                let now = ui.input(|i| i.time);
+                let elapsed = now - *self.start.get_or_insert(now);
+                if self.fade.leaving() {
+                    ui.disable();
+                }
                 let tick = if animations {
                     ctx.request_repaint_after(Duration::from_millis(110));
-                    (ui.input(|i| i.time) / 0.11) as usize
+                    (elapsed / 0.11) as usize
                 } else {
                     0
                 };
@@ -463,6 +471,22 @@ impl Chamber {
                         hint
                     },
                 );
+                if matches!(command, Some(PlayerCommand::CouncilRuling(_)))
+                    && self.decision.is_none()
+                {
+                    self.decision = command.take();
+                }
+                if self.decision.is_some() {
+                    command = None;
+                    menu = None;
+                }
+                if self
+                    .fade
+                    .paint(ui, ui.max_rect(), self.decision.is_some(), animations)
+                {
+                    command = self.decision.take();
+                    self.fade = Default::default();
+                }
                 if self.phase != Some(phase) {
                     ctx.request_repaint();
                 }

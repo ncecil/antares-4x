@@ -71,7 +71,7 @@ pub struct Art {
     pub refit_keys: Vec<[TextureHandle; 2]>,
     pub research_keys: BTreeMap<usize, [TextureHandle; 2]>,
     pub science_machine: antares_assets::ScienceSequence<TextureHandle>,
-    pub science_cover: antares_assets::ScienceSequence<TextureHandle>,
+    pub science_cover: antares_assets::ScienceSequence<(TextureHandle, Rect)>,
     pub scientists: Vec<TextureHandle>,
     pub panels: BTreeMap<PanelArt, TextureHandle>,
     pub landscapes: Vec<TextureHandle>,
@@ -194,7 +194,7 @@ impl Art {
             |name: String, i: &RgbaImage| ctx.load_texture(name, buffer(i), TextureOptions::LINEAR);
         let pixel_art =
             |name, i: &RgbaImage| ctx.load_texture(name, buffer(i), TextureOptions::NEAREST);
-        let cropped = |name: String, image: &RgbaImage| {
+        let visible_bounds = |image: &RgbaImage| {
             let mut bounds = Rect::NOTHING;
             for (i, pixel) in image.pixels.as_chunks::<4>().0.iter().enumerate() {
                 if pixel[3] != 0 {
@@ -206,6 +206,10 @@ impl Art {
                     bounds.extend_with(corner + Vec2::splat(1.));
                 }
             }
+            bounds
+        };
+        let cropped = |name: String, image: &RgbaImage| {
+            let bounds = visible_bounds(image);
             let full = buffer(image);
             let image = if bounds.is_positive() {
                 full.region(&bounds, Some(1.))
@@ -502,7 +506,7 @@ impl Art {
                 .map(|f| pixel_art("Science machine".into(), f)),
             science_cover: a
                 .science_cover
-                .map(|f| pixel_art("Science cover".into(), f)),
+                .map(|f| (pixel_art("Science cover".into(), f), visible_bounds(f))),
             scientists: a
                 .scientists
                 .iter()
@@ -880,6 +884,41 @@ impl Panel {
         painter.text(rect.center(), Align2::CENTER_CENTER, text, font, color);
     }
 }
+/// Short palette transitions use the scene's elapsed time and never consume input.
+#[derive(Default)]
+pub struct SceneFade {
+    entered: Option<f64>,
+    leaving: Option<f64>,
+}
+impl SceneFade {
+    pub fn leaving(&self) -> bool {
+        self.leaving.is_some()
+    }
+    pub fn paint(&mut self, ui: &Ui, rect: Rect, exit: bool, animations: bool) -> bool {
+        if !animations {
+            return exit || self.leaving();
+        }
+        let now = ui.input(|i| i.time);
+        let entry = *self.entered.get_or_insert(now);
+        if exit {
+            self.leaving.get_or_insert(now);
+        }
+        let darkness = match self.leaving {
+            Some(start) => ((now - start) / 0.18).clamp(0., 1.),
+            None => (1. - (now - entry) / 0.18).clamp(0., 1.),
+        };
+        if darkness > 0. {
+            ui.painter()
+                .rect_filled(rect, 0., Color32::from_black_alpha((255. * darkness) as u8));
+        }
+        if self.leaving() || darkness > 0. {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(16));
+        }
+        self.leaving() && darkness >= 1.
+    }
+}
+
 pub fn picture(ui: &Ui, texture: &TextureHandle, rect: Rect) {
     ui.painter().image(texture.id(), rect, UV, Color32::WHITE);
 }

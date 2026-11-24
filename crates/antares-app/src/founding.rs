@@ -26,7 +26,8 @@ struct Landing {
     target: PlanetId,
     frames: Vec<(u32, TextureHandle)>,
     frame: usize,
-    last: f64,
+    start: Option<f64>,
+    fade: SceneFade,
 }
 impl Founding {
     pub fn new(g: &GameState, ship: ShipId) -> Option<Self> {
@@ -236,11 +237,16 @@ impl Founding {
                             );
                             let mut stats = vec![format!("Use {}", g.ships()[&self.ship].name)];
                             if !self.outpost {
-                                stats.push(format!(
-                                    "Base food / farmer {}    Base PP / worker {}",
-                                    survey.planet.climate.food_per_farmer(),
-                                    survey.planet.richness.production_per_worker()
-                                ));
+                                stats.extend([
+                                    format!(
+                                        "Base food / farmer   {}",
+                                        survey.planet.climate.food_per_farmer()
+                                    ),
+                                    format!(
+                                        "Base PP / worker   {}",
+                                        survey.planet.richness.production_per_worker()
+                                    ),
+                                ]);
                             }
                             stats.extend_from_slice(&lines[1..lines.len() - 1]);
                             let mut child = ui
@@ -279,6 +285,9 @@ impl Founding {
                     );
                     (m.inner || m.should_close()).then_some(false)
                 };
+                if answer.is_some() && legal {
+                    audio.cue(41);
+                }
                 match answer {
                     Some(false) if self.reserved => {
                         g.apply_command(
@@ -337,12 +346,22 @@ impl Founding {
                             19. * scale,
                             Color32::WHITE,
                         );
+                        // A held skip key can otherwise repeat into the focused text edit.
+                        let waiting = self.focus_name
+                            && ui.input(|i| {
+                                [Key::Enter, Key::Escape, Key::Space, Key::Y]
+                                    .into_iter()
+                                    .any(|key| i.key_down(key))
+                            });
+                        let accept = super::endgame::fresh_key(ui, Key::Enter);
+                        let cancel = super::endgame::fresh_key(ui, Key::Escape);
                         let field = ui.put(
                             p.area(27., 52., 234., 29.),
                             TextEdit::singleline(&mut self.name)
                                 .font(FontId::proportional(15. * scale)),
                         );
-                        if std::mem::take(&mut self.focus_name) {
+                        if self.focus_name && !waiting {
+                            self.focus_name = false;
                             field.request_focus();
                             if let Some(mut state) = TextEdit::load_state(ctx, field.id) {
                                 state.cursor.set_char_range(Some(text::CCursorRange::two(
@@ -353,11 +372,15 @@ impl Founding {
                             }
                         }
                         let ok = p.area(96., 103., 98., 28.);
-                        console::face(ui, ok, ok, &a.name_key, "Accept system name").clicked()
-                            || ui.input(|i| i.key_pressed(Key::Enter))
+                        (
+                            console::face(ui, ok, ok, &a.name_key, "Accept system name").clicked()
+                                || accept,
+                            cancel,
+                        )
                     });
-                let cancel = ctx.input(|i| i.key_pressed(Key::Escape)) || m.should_close();
-                if m.inner || cancel {
+                let (accept, escape) = m.inner;
+                let cancel = escape || m.backdrop_response.clicked();
+                if accept || cancel {
                     if !cancel && self.name.chars().any(char::is_control) {
                         return Err("Enter a single-line name".into());
                     }
@@ -420,7 +443,8 @@ impl Landing {
             frames,
             target: p.id,
             frame: 0,
-            last: 0.,
+            start: None,
+            fade: Default::default(),
         })
     }
     fn show(
@@ -444,6 +468,21 @@ impl Landing {
                     &a.landscapes[planet.climate as usize * 3 + usize::from(planet.variant) % 3],
                     p.rect,
                 );
+                if play && !self.fade.leaving() {
+                    let now = ui.input(|i| i.time);
+                    let first_draw = self.start.is_none();
+                    let due = (((now - *self.start.get_or_insert(now)) / 0.055) as usize)
+                        .min(self.frames.len() - 1);
+                    for (slot, frame) in [0, 1, 56, 61].into_iter().enumerate() {
+                        if (first_draw || self.frame < frame) && frame <= due {
+                            audio.landing_cue(slot);
+                        }
+                    }
+                    self.frame = due;
+                    if due + 1 < self.frames.len() {
+                        ctx.request_repaint_after(std::time::Duration::from_millis(55));
+                    }
+                }
                 let (top, img) = &self.frames[self.frame];
                 picture(ui, img, p.area(0., *top as f32, 640., img.size_vec2().y));
                 management::label(
@@ -472,26 +511,19 @@ impl Landing {
                         );
                     }
                 }
-                if play {
-                    let now = ui.input(|i| i.time);
-                    if now - self.last >= 0.055 && self.frame + 1 < self.frames.len() {
-                        match self.frame {
-                            0 | 1 => audio.cue(58),
-                            56 | 61 => audio.cue(57),
-                            _ => {}
-                        }
-                        self.last = now;
-                        self.frame += 1;
-                    }
-                    ctx.request_repaint_after(std::time::Duration::from_millis(55));
+                if !play {
+                    return false;
                 }
-                ui.interact(p.rect, ui.id().with("ack landing"), Sense::click())
+                let done = ui
+                    .interact(p.rect, ui.id().with("ack landing"), Sense::click())
                     .clicked()
-                    || ui.input(|i| {
-                        i.key_pressed(Key::Enter)
-                            || i.key_pressed(Key::Space)
-                            || i.key_pressed(Key::Escape)
-                    })
+                    || [Key::Enter, Key::Space, Key::Escape]
+                        .into_iter()
+                        .any(|key| super::endgame::fresh_key(ui, key));
+                if done && !self.fade.leaving() {
+                    audio.finish_landing();
+                }
+                self.fade.paint(ui, p.rect, done, true)
             })
             .inner
     }

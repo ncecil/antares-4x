@@ -212,14 +212,16 @@ pub struct ScienceSequence<T> {
     restart: usize,
 }
 impl<T> ScienceSequence<T> {
-    pub fn frame(&self, step: usize) -> &T {
+    pub fn frame_index(&self, step: usize) -> usize {
         let count = self.frames.len();
-        let index = if step < count {
+        if step < count {
             step
         } else {
             self.restart + (step - count) % (count - self.restart)
-        };
-        &self.frames[index]
+        }
+    }
+    pub fn frame(&self, step: usize) -> &T {
+        &self.frames[self.frame_index(step)]
     }
     pub fn map<U>(&self, f: impl FnMut(&T) -> U) -> ScienceSequence<U> {
         ScienceSequence {

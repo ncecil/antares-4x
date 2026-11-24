@@ -1,6 +1,6 @@
 //! Retained news cards. Only the last ordinary story acknowledges a GNN batch.
 use super::{
-    art::{Art, PanelArt, picture},
+    art::{Art, PanelArt, SceneFade, picture},
     audio::Audio,
     endgame::Film,
     preferences::Preferences,
@@ -181,7 +181,8 @@ pub fn established(ui: &mut Ui, a: &Art, name: &str) -> bool {
     let key = text_box(ui, &stage, a, &caption, 0, "Colony established");
     ui.interact(key, ui.id().with("acknowledge settlement"), Sense::click())
         .clicked()
-        || ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape))
+        || super::endgame::fresh_key(ui, Key::Enter)
+        || super::endgame::fresh_key(ui, Key::Escape)
 }
 
 fn studio(ui: &Ui, s: &Stage, frames: &[TextureHandle], raid: bool, tick: usize) {
@@ -196,6 +197,7 @@ fn studio(ui: &Ui, s: &Stage, frames: &[TextureHandle], raid: bool, tick: usize)
 
 #[derive(Default)]
 pub struct News {
+    fade: SceneFade,
     story: usize,
     showing_story: bool,
     page: usize,
@@ -223,7 +225,10 @@ impl News {
             match f.draw_in(ui, stage.at(176., 136., 288., 208.)) {
                 Ok(true) => return true,
                 Ok(false) => (),
-                Err(e) => *film = Err(e.to_string()),
+                Err(e) => {
+                    audio.stop_movie();
+                    *film = Err(e.to_string());
+                }
             }
         }
         if let Err(reason) = film {
@@ -356,7 +361,22 @@ impl News {
                         "Acknowledge broadcast"
                     },
                 ) || silent
-                    && ui.input(|i| i.key_pressed(Key::Escape) || i.pointer.secondary_released());
+                    && (super::endgame::fresh_key(ui, Key::Escape)
+                        || ui.input(|i| i.pointer.secondary_released()));
+                if silent && done {
+                    audio.cue(41);
+                }
+                let last_card = !headline
+                    && self.page + 1 == caption.pages()
+                    && (report.incursion || self.story + 1 == g.queued_news().len());
+                let done = if silent {
+                    done
+                } else {
+                    let finished = self
+                        .fade
+                        .paint(ui, full, last_card && done, prefs.animations);
+                    if last_card { finished } else { done }
+                };
                 (done, caption.pages())
             })
             .inner;
@@ -377,6 +397,9 @@ impl News {
             self.story += 1;
             self.showing_story = false;
             return None;
+        }
+        if report.scene == Some(NewsScene::RaidMovie) {
+            audio.stop_movie();
         }
         *self = Self::default();
         Some(if report.incursion {

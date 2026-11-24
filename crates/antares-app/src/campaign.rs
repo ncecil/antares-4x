@@ -317,11 +317,13 @@ impl Campaign {
             }
         } else if matches!(self.game.encounter(), Some(Encounter::Tactical(_))) {
             Some(super::audio::Track::Battle)
+        } else if self.game.ending().is_some() {
+            self.ending
+                .playing(&self.game)
+                .then_some(super::audio::Track::Movie)
         } else if self.game.council().meeting.is_some() {
             Some(super::audio::Track::Council)
-        } else if self.ending.playing(&self.game) {
-            Some(super::audio::Track::Movie)
-        } else if self.research || !self.discoveries.is_empty() {
+        } else if self.research || self.breakthrough || !self.discoveries.is_empty() {
             Some(super::audio::Track::Science)
         } else if matches!(&self.screen, Screen::Build(d) if d.designer.is_some()) {
             Some(super::audio::Track::Design)
@@ -655,6 +657,9 @@ impl Campaign {
                     super::news::established(ui, a, &self.game.colonies()[&id].name)
                 })
                 .inner;
+            if acknowledged {
+                audio.cue(41);
+            }
             if acknowledged
                 && let Err(e) = self.game.apply_command(
                     c,
@@ -685,8 +690,14 @@ impl Campaign {
                     )
                 });
                 if scene.show(ctx, a, &self.game, c, tech, prefs.animations) {
-                    self.discoveries.pop_front();
-                    self.science = None;
+                    if let Some(next) = self.discoveries.get(1).and_then(|id| c.techs().get(id)) {
+                        scene.next_application(ctx, a, next);
+                        self.discoveries.pop_front();
+                    } else if scene.finish(ctx, a, prefs.animations) {
+                        self.discoveries.pop_front();
+                        self.science = None;
+                    }
+                    ctx.request_repaint();
                 }
                 return None;
             }
@@ -823,6 +834,7 @@ impl Campaign {
             } else if self.summary.is_none() && key(Key::I) {
                 self.info.enter();
             } else if self.summary.is_none() && key(Key::R) {
+                audio.cue(41);
                 self.research = true;
             } else if self.summary.is_none()
                 && matches!(self.screen, Screen::Galaxy)
@@ -847,6 +859,9 @@ impl Campaign {
         let mut visit = None;
         let mut open_list = false;
         match &mut self.screen {
+            _ if self.research && self.selector.mandatory => {
+                research::scientist_room(ctx, &self.game, c, a)
+            }
             Screen::Colonies => {
                 self.from_list = true;
                 let nav = CentralPanel::default()
@@ -1267,7 +1282,9 @@ impl Campaign {
             }
         }
         if self.research {
-            self.research = self.selector.show(ctx, &self.game, c, a, &mut command);
+            self.research = self
+                .selector
+                .show(ctx, &self.game, c, a, audio, &mut command);
             if !self.research {
                 self.selector = Default::default();
             }

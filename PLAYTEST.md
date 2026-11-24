@@ -26,6 +26,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M18 — Save compatibility and secondary controls** | Ready for independent review and human playtest | Reopen historical campaigns, repair an ordered pack load, inspect shipyard orders and operate the tactical dialogs. |
 | **M19 — Colony founding and surface detail** | Ready for independent review and human playtest | Choose an orbit at arrival, name the system, enter the new colony and inspect or sell individual installations on developed terrain. |
 | **M20 — Strategic route previews and arrival** | Ready for independent review and human playtest | Compare gate and interdictor arrivals, correct a fleet order, redirect a single ship after research and confirm a guarded yard route. |
+| **M21 — Discovery, news and transition feedback** | Ready for independent review and human playtest | Follow an earned discovery into research, hear the report and film handoffs, and name a colony after touchdown. |
 
 ## Launch
 
@@ -43,6 +44,33 @@ cargo run -p antares-app -- --save saves/quicksave.json
 ```
 
 **Game → Save** and **Load Game** show nine named manual slots and a reserved **Continue** checkpoint in the active profile. For older playtests that refer to `saves/quicksave.json`, select **Quicksave** and then **Save** or **Load**. That path is relative to the working directory. The CLI accepts either kind of save.
+
+## Milestone 21 discovery, news and transition feedback
+
+Allow ten minutes. Start in the checkout on this workstation. Each save below opens read-only for the replay. The disposable working directory receives the profile and quicksave. Resize the client to **820×560** for Xami and Sadalsuud, then **1600×900** for the Council, films and Psilon replay.
+
+```bash
+repo="$PWD"
+cargo build -p antares-app
+run=$(mktemp -d)
+export ANTARES_PROFILE_DIR="$run/profile"
+mkdir -p "$ANTARES_PROFILE_DIR"
+app="$repo/target/debug/antares-app"
+xami="$repo/saves/m3/modernization.json"
+jq '.state.empires["0"].active_research="ion_drive" | .state.empires["0"].research_progress=2000' "$xami" > "$run/human.json"
+jq '.state.empires["0"].race_id="meklar"' "$run/human.json" > "$run/meklar.json"
+jq '.state.empires["0"].race_id="psilon"' "$run/human.json" > "$run/psilon.json"
+cd "$run"
+"$app" --save "$run/human.json"
+```
+
+1. At Xami press **Space** once. Click the GNN headline, then the expansion story. Watch the Human scientist, the machine above the application and the opening text panel. Space leaves Ion Drive on screen. At compact size, put the pointer at **(272, 86)** and hold **Enter** through the closing cover. Mandatory research stays open on Advanced Damage Control. Release Enter and click the application. Close the Turn Summary. The date is still **3504.6**. With music set to zero under **F10**, the turn key sounds once and the Summary closes quietly.
+2. Relaunch with `"$app" --save "$run/meklar.json"` for the mechanical scientist. Use `"$app" --save "$run/psilon.json"` for a three-application breakthrough. Acknowledge the two GNN cards and advance through **Ion Drive**, **Ion Pulse Cannon** and **Shield Capacitors**. The projection changes in the same room. On the selector, wait about 16 seconds from the start of the discovery music. Galaxy music takes over and continues through the next choice. For the pack portrait, run `"$app" --pack "$repo/mods/heliograph" --save "$repo/.local/playtests/m21/aerial.json"`. Space completes **Solar Film** for Aerial.
+3. Launch `"$app" --save "$repo/saves/m7/human-ballot.json"`. With the pointer in the chamber, press Enter four times to reach the ballot. Escape abstains. Acknowledge your abstention, then the **4–4** result. The chamber fades and Draxx’s offer opens with galaxy music. For the films launch `"$app" --save "$repo/saves/m7/portal-victory.json"`. Acknowledge the two news cards. Hold the primary button during film one, then release during film two. Its soundtrack continues until its own skip or end. Press Escape once. The Score total is **1,173**. For natural playback, let `"$app" --save "$repo/saves/m7/surrender-ending.json"` play for about 30 seconds. Its Score total is **78**.
+4. Launch `"$app" --save "$repo/.local/playtests/m19/checkpoints/before-arrival.json"`. Press Space, then click the small gray planet immediately left of the sun at **(355, 281)** in the compact window. The confirmation gives **0 base food per farmer** and **1 base PP per worker**, each on its own line. Press **Y**. Listen to descent and touchdown. Hold Enter until the name editor appears, release it, type **Aerie** and press Enter. The system panel reads **Aerie**. On a separate wide replay with Animations off, **Y** opens the name editor directly. Escape keeps **Sadalsuud**.
+5. In **Game → Settings**, switch **Animations** and **Galactic News Network** off. Under **F10** choose **Mute**. Relaunch the Human checkpoint with the same profile. The expansion notice opens over the galaxy, Escape closes it, and Ion Drive stays fully open and still. Choose research and close Summary with sound muted. Restore the settings in this disposable profile for another replay.
+
+[Installed scenes and audio comparisons](docs/presentation-audit.md#m21-report-and-film-transitions)
 
 ## Milestone 20 strategic route previews and arrival
 

@@ -6,7 +6,7 @@ use std::{
     env, fs, io,
     path::{Path, PathBuf},
     sync::mpsc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -79,7 +79,19 @@ pub fn profile_dir() -> PathBuf {
                 .join("antares")
         })
 }
+struct LandingVoice {
+    player: Player,
+    fade: Option<(Instant, Duration)>,
+}
+impl LandingVoice {
+    fn gain(&self) -> f32 {
+        self.fade.map_or(1., |(start, duration)| {
+            (1. - start.elapsed().as_secs_f32() / duration.as_secs_f32()).max(0.)
+        })
+    }
+}
 struct Output {
+    landing: [Option<LandingVoice>; 4],
     music: Player,
     sound: Player,
     device: MixerDeviceSink,
@@ -88,7 +100,21 @@ struct Output {
 impl Output {
     fn open() -> Result<Self, String> {
         let (tx, errors) = mpsc::channel();
-        let device = DeviceSinkBuilder::from_default_device()
+        // CPAL's default_host() assumes ALSA initialization succeeds, including
+        // when the configuration is unavailable. Open that same host fallibly.
+        #[cfg(target_os = "linux")]
+        let builder = {
+            use rodio::cpal::{HostId, host_from_id, traits::HostTrait};
+            let host = host_from_id(HostId::Alsa)
+                .map_err(|e| format!("Check ALSA configuration and retry: {e}"))?;
+            let device = host
+                .default_output_device()
+                .ok_or("Select an audio output device and retry")?;
+            DeviceSinkBuilder::from_device(device)
+        };
+        #[cfg(not(target_os = "linux"))]
+        let builder = DeviceSinkBuilder::from_default_device();
+        let device = builder
             .and_then(|b| {
                 b.with_error_callback(move |e| {
                     let _ = tx.send(e.to_string());
@@ -97,6 +123,7 @@ impl Output {
             })
             .map_err(|e| format!("Select an audio output device and retry: {e}"))?;
         Ok(Self {
+            landing: Default::default(),
             music: Player::connect_new(device.mixer()),
             sound: Player::connect_new(device.mixer()),
             device,
@@ -112,6 +139,7 @@ pub struct Audio {
     levels: Levels,
     path: PathBuf,
     playing: Option<Track>,
+    fade_start: Option<f64>,
     background: Track,
     cues: std::collections::BTreeMap<usize, SamplesBuffer>,
 }
@@ -135,6 +163,7 @@ impl Audio {
             levels: prefs.unwrap_or_default(),
             path,
             playing: None,
+            fade_start: None,
             background: Track::Galaxy(
                 1 + (std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -153,6 +182,7 @@ impl Audio {
     }
     fn reopen(&mut self) {
         self.playing = None;
+        self.fade_start = None;
         match Output::open() {
             Ok(o) => self.output = Some(o),
             Err(e) => {
@@ -166,6 +196,11 @@ impl Audio {
         if let Some(o) = &self.output {
             o.music.set_volume(self.levels.gain(self.levels.music));
             o.sound.set_volume(self.levels.gain(self.levels.sound));
+            for voice in o.landing.iter().flatten() {
+                voice
+                    .player
+                    .set_volume(voice.gain() * self.levels.gain(self.levels.sound));
+            }
         }
     }
     fn load(&mut self, bank: AudioBank, index: usize) -> Result<SamplesBuffer, String> {
@@ -177,20 +212,60 @@ impl Audio {
             .map_err(|e| format!("{e}. Check this archive in the selected MOO2 install."))?;
         Ok(SamplesBuffer::new(pcm.channels, pcm.rate, pcm.samples))
     }
-    pub fn update(&mut self, context: Option<Track>) {
+    pub fn update(&mut self, ctx: &Context, context: Option<Track>) {
         if let Some(e) = self.output.as_ref().and_then(|o| o.errors.try_recv().ok()) {
             self.output = None;
             self.warn(format!("Audio output lost: {e}. Open Audio and retry."));
         }
+        if let Some(o) = &mut self.output {
+            for slot in &mut o.landing {
+                if let Some(voice) = slot {
+                    let gain = voice.gain();
+                    if gain <= 0. || voice.player.empty() {
+                        *slot = None;
+                    } else if voice.fade.is_some() {
+                        voice
+                            .player
+                            .set_volume(gain * self.levels.gain(self.levels.sound));
+                        ctx.request_repaint_after(Duration::from_millis(16));
+                    }
+                }
+            }
+        }
         let track = context.unwrap_or(self.background);
-        if self.output.is_none() || self.playing == Some(track) {
+        let Some(output) = &self.output else {
+            return;
+        };
+        if self.playing == Some(Track::Science)
+            && track == self.background
+            && output.music.len() == 1
+        {
+            // The once-only science selection has already yielded to its queued background.
+            self.playing = Some(track);
+        }
+        if self.playing == Some(track) {
+            if self.fade_start.take().is_some() {
+                self.apply_levels();
+            }
             return;
         }
-        self.playing = Some(track);
         if track == Track::Movie {
-            self.output.as_ref().unwrap().music.stop();
+            self.stop_movie();
             return;
         }
+        if !output.music.empty() && self.levels.gain(self.levels.music) > 0. {
+            let now = ctx.input(|i| i.time);
+            let gain = (1. - (now - *self.fade_start.get_or_insert(now)) / 0.16).clamp(0., 1.);
+            output
+                .music
+                .set_volume(self.levels.gain(self.levels.music) * gain as f32);
+            if gain > 0. {
+                ctx.request_repaint_after(Duration::from_millis(16));
+                return;
+            }
+        }
+        self.fade_start = None;
+        self.playing = Some(track);
         let (bank, id) = track.resource();
         match self.load(bank, id) {
             Ok(source) => {
@@ -217,8 +292,15 @@ impl Audio {
             Err(e) => self.warn(e),
         }
     }
+    pub fn stop_movie(&mut self) {
+        self.playing = Some(Track::Movie);
+        self.fade_start = None;
+        if let Some(o) = &self.output {
+            o.music.stop();
+        }
+    }
     pub fn movie_audio(&mut self, pcm: Vec<u8>) {
-        self.update(Some(Track::Movie));
+        self.stop_movie();
         if let Some(o) = &mut self.output {
             o.music = Player::connect_new(o.device.mixer());
             o.music.set_volume(self.levels.gain(self.levels.music));
@@ -259,9 +341,9 @@ impl Audio {
             self.cue(id);
         }
     }
-    pub fn cue(&mut self, id: usize) {
+    fn cue_sample(&mut self, id: usize) -> Option<SamplesBuffer> {
         if self.output.is_none() || self.levels.gain(self.levels.sound) == 0. {
-            return;
+            return None;
         }
         if !self.cues.contains_key(&id) {
             match self.load(AudioBank::Sound, id) {
@@ -270,13 +352,39 @@ impl Audio {
                 }
                 Err(e) => {
                     self.warn(e);
-                    return;
+                    return None;
                 }
             }
         }
-        let o = self.output.as_mut().unwrap();
-        o.sound.set_volume(self.levels.gain(self.levels.sound));
-        o.sound.append(self.cues[&id].clone());
+        self.cues.get(&id).cloned()
+    }
+    pub fn cue(&mut self, id: usize) {
+        if let Some(sample) = self.cue_sample(id) {
+            self.output.as_ref().unwrap().sound.append(sample);
+        }
+    }
+    /// The two descent engines and their touchdown replacements have independent handles.
+    pub fn landing_cue(&mut self, slot: usize) {
+        if slot >= 2
+            && let Some(o) = &mut self.output
+            && let Some(voice) = &mut o.landing[slot - 2]
+        {
+            voice.fade = Some((Instant::now(), Duration::from_millis(320)));
+        }
+        if let Some(sample) = self.cue_sample(if slot < 2 { 58 } else { 57 }) {
+            let o = self.output.as_mut().unwrap();
+            let player = Player::connect_new(o.device.mixer());
+            player.set_volume(self.levels.gain(self.levels.sound));
+            player.append(sample);
+            o.landing[slot] = Some(LandingVoice { player, fade: None });
+        }
+    }
+    pub fn finish_landing(&mut self) {
+        if let Some(o) = &mut self.output {
+            for voice in o.landing.iter_mut().flatten() {
+                voice.fade = Some((Instant::now(), Duration::from_millis(120)));
+            }
+        }
     }
     fn save(&self) -> io::Result<()> {
         let dir = self.path.parent().unwrap();
