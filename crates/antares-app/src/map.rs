@@ -8,6 +8,10 @@ pub enum WorldOrder {
     Unload(FleetId, BTreeSet<ShipId>),
 }
 pub struct StarMap {
+    pub prefs: crate::preferences::Preferences,
+    pub fresh_fleet: bool,
+    pub fleet_opened: Option<f64>,
+    pub enter_colony: Option<ColonyId>,
     pub viewport: Rect,
     pub popup_rect: Option<Rect>,
     pub star: Option<StarId>,
@@ -39,6 +43,10 @@ impl StarMap {
             .map(|(pos, kind)| (Vec2::from(pos), kind))
             .collect();
         Self {
+            prefs: Default::default(),
+            fresh_fleet: false,
+            fleet_opened: None,
+            enter_colony: None,
             viewport: Rect::NOTHING,
             popup_rect: None,
             star: None,
@@ -62,6 +70,8 @@ impl StarMap {
         }
     }
     pub fn open_fleet(&mut self, id: FleetId, dock: Option<StarId>) {
+        self.fresh_fleet = true;
+        self.fleet_opened = None;
         self.selected_ships.clear();
         self.fleet_row = 0;
         self.dock_origin = dock;
@@ -118,6 +128,30 @@ impl StarMap {
             if let Some(id) = cycle_id(&ids, self.star, forward) {
                 self.fleet = None;
                 self.focus(&g.stars()[&id]);
+                self.choose_colony(g, id);
+            }
+        }
+    }
+    fn choose_colony(&mut self, g: &GameState, id: StarId) {
+        if self.prefs.select_colony {
+            let remembered = self.remembered.get(&id);
+            let colony = g
+                .colonies()
+                .values()
+                .filter(|v| {
+                    v.star_id == id
+                        && v.owner == g.player_empire()
+                        && (!v.outpost || Some(&v.planet_id) == remembered)
+                })
+                .min_by_key(|v| {
+                    (
+                        Some(&v.planet_id) != remembered,
+                        g.planets()[&v.planet_id].orbit,
+                    )
+                });
+            if let Some(colony) = colony {
+                self.remembered.insert(id, colony.planet_id);
+                self.enter_colony = Some(colony.id);
             }
         }
     }
@@ -253,6 +287,19 @@ impl StarMap {
             p.image(image.id(), area, UV, Color32::from_gray(220));
         }
         let human = &g.empires()[&g.player_empire()];
+        if self.prefs.relocation {
+            for col in g.colonies().values().filter(|v| v.owner == human.id) {
+                if let Some(to) = col.relocation {
+                    p.line_segment(
+                        [
+                            project(g.stars()[&col.star_id].position),
+                            project(g.stars()[&to].position),
+                        ],
+                        Stroke::new(1.5_f32, ACCENT),
+                    );
+                }
+            }
+        }
         if let Some(range) = selected_range
             && range.is_finite()
         {
@@ -611,6 +658,7 @@ impl StarMap {
                 self.world_order = None;
                 self.fleet = None;
                 self.star = Some(id);
+                self.choose_colony(g, id);
                 self.star_screen = project(g.stars()[&id].position);
                 self.system_window = None;
             } else if self.selected_ships.is_empty() {

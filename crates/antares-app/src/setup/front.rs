@@ -46,7 +46,7 @@ impl Setup {
                     let resume = active || audio::profile_dir().join("continue.json").is_file();
                     for (i, (y, name, key, enabled)) in [
                         (172., "Continue", Key::C, resume),
-                        (195., "Load Game", Key::L, Path::new(QUICK_SAVE).is_file()),
+                        (195., "Load Game", Key::L, crate::slots::can_load()),
                         (217., "New Game", Key::N, true),
                         (240., "Multiplayer", Key::M, false),
                         (262., "Hall of Fame", Key::H, true),

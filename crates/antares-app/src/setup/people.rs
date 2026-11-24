@@ -77,7 +77,10 @@ impl Setup {
         let mut races: Vec<_> = c.races().values().collect();
         races.sort_by_key(|r| r.original_index.unwrap_or(usize::MAX));
         let pages = races.len().div_ceil(13);
-        let mut preview = &c.races()[&self.race];
+        let mut preview = c
+            .races()
+            .get(self.preview_race.as_deref().unwrap_or(&self.race))
+            .unwrap_or(&c.races()[&self.race]);
         let mut choice = None;
         for (i, r) in races
             .iter()
@@ -100,6 +103,7 @@ impl Setup {
             };
             if hit.hovered() || hit.has_focus() {
                 preview = r;
+                self.preview_race = Some(r.id.clone());
             }
             if hit.activated() {
                 choice = Some(*r);
@@ -125,28 +129,18 @@ impl Setup {
             },
             AMBER,
         );
-        let portrait = p.area(54., 63., 290., 322.);
+        let portrait = p.area(54., 63., 290., 253.);
         if let Some(t) = a.portrait(preview) {
             fitted(ui, t, portrait);
         }
         picture(
             ui,
             &a.panels[&PanelArt::PortraitFrame],
-            p.area(48., 58., 300., 333.),
+            p.area(48., 58., 300., 262.),
         );
         let stock = RaceDraft::from_template(preview);
-        let picks: Vec<_> = (0..53)
-            .filter(|&i| stock.selected(i))
-            .map(pick_label)
-            .collect();
-        caption(ui, a, p.area(47., 391., 298., 19.), &preview.name, AMBER);
-        caption(
-            ui,
-            a,
-            p.area(44., 411., 303., 18.),
-            &picks.join(" · "),
-            Color32::WHITE,
-        );
+        caption(ui, a, p.area(49., 322., 297., 24.), &preview.name, AMBER);
+        traits_panel(ui, p.area(47., 347., 299., 80.), &stock);
         if pages > 1
             && metal_action(
                 ui,
@@ -411,65 +405,119 @@ impl Setup {
         if let Some(t) = a.portrait(race) {
             fitted(ui, t, p.area(55., 96., 202., 245.));
         }
-        let r = p.area(273., 86., 320., 280.);
-        ui.painter()
-            .rect_filled(r, 4., Color32::from_rgb(18, 22, 27));
-        let mut card = ui.new_child(UiBuilder::new().max_rect(r.shrink(15.)));
         let [red, green, blue] = self.founding.banner.unwrap_or(race.color_rgb);
-        card.colored_label(
-            Color32::from_rgb(red, green, blue),
-            RichText::new(&draft.name).heading(),
-        );
+        let banner = Color32::from_rgb(red, green, blue);
+        let r = p.area(273., 60., 323., 357.);
+        ui.painter()
+            .rect_filled(r, 3., Color32::from_rgb(20, 23, 26));
+        a.bezel(ui.painter(), r);
+        caption(ui, a, p.area(292., 76., 284., 31.), &draft.name, banner);
         if self.page == Page::Naming {
-            card.label("Ruler");
-            card.add(TextEdit::singleline(&mut self.founding.ruler).hint_text(&draft.name));
-            card.label("Home system");
-            card.add(TextEdit::singleline(&mut self.founding.home).hint_text("Use generated name"));
-        } else {
-            ScrollArea::vertical().show(&mut card, |ui| {
-                for (label, name, default) in [
-                    ("Ruler", &self.founding.ruler, draft.name.as_str()),
-                    ("Home", &self.founding.home, "Generated"),
-                ] {
-                    ui.label(format!(
-                        "{label}   {}",
-                        if name.trim().is_empty() {
-                            default
-                        } else {
-                            name.trim()
-                        }
-                    ));
-                }
-                ui.separator();
-                ui.label(
-                    (0..53)
-                        .filter(|&s| draft.selected(s))
-                        .map(pick_label)
-                        .collect::<Vec<_>>()
-                        .join(" · "),
+            for (i, (label, name, hint)) in [
+                ("Ruler", &mut self.founding.ruler, draft.name.as_str()),
+                ("Home system", &mut self.founding.home, "Use generated name"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let y = 126. + 89. * i as f32;
+                caption(ui, a, p.area(304., y, 260., 22.), label, AMBER);
+                let input = p.area(302., y + 27., 264., 33.);
+                ui.put(
+                    input,
+                    TextEdit::singleline(name)
+                        .hint_text(hint)
+                        .font(FontId::proportional((input.height() * 0.56).max(16.))),
                 );
-                ui.label(format!(
-                    "{} stars · {:?} galaxy · {} empires",
-                    c.sizes()[&self.size].star_count,
-                    self.founding.age,
-                    self.empires
-                ));
-                ui.label(format!(
-                    "{:?} · {:?} civilization · {:?} combat",
-                    self.difficulty, self.civilization, self.ship_rules
-                ));
-                ui.label(format!(
-                    "Events {} · Antarans {} · Initiative {} · Seed {}",
-                    self.options.random_events,
-                    self.options.antaran_attacks,
-                    self.ship_rules == ShipRules::Tactical && self.founding.initiative,
-                    if self.seed.trim().is_empty() {
-                        "random"
+            }
+        } else {
+            let on = |value: bool| if value { "On" } else { "Off" };
+            let ruler = self.founding.ruler.trim();
+            let home = self.founding.home.trim();
+            for (i, (name, value)) in [
+                (
+                    "Ruler",
+                    if ruler.is_empty() {
+                        draft.name.clone()
                     } else {
-                        &self.seed
+                        ruler.into()
+                    },
+                ),
+                (
+                    "Home system",
+                    if home.is_empty() {
+                        "Generated".into()
+                    } else {
+                        home.into()
+                    },
+                ),
+                (
+                    "Galaxy",
+                    format!(
+                        "{} · {} stars",
+                        title_case(&self.size),
+                        c.sizes()[&self.size].star_count
+                    ),
+                ),
+                ("Galaxy age", format!("{:?}", self.founding.age)),
+                ("Players", self.empires.to_string()),
+                ("Difficulty", format!("{:?}", self.difficulty)),
+                (
+                    "Starting technology",
+                    match self.civilization {
+                        Civilization::PreWarp => "Pre-warp",
+                        Civilization::Average => "Average",
+                        Civilization::Advanced => "Advanced",
                     }
-                ));
-            });
+                    .into(),
+                ),
+                ("Combat", format!("{:?}", self.ship_rules)),
+                (
+                    "Ship initiative",
+                    on(self.ship_rules == ShipRules::Tactical && self.founding.initiative).into(),
+                ),
+                ("Random events", on(self.options.random_events).into()),
+                ("Antaran attacks", on(self.options.antaran_attacks).into()),
+                (
+                    "Galaxy seed",
+                    if self.seed.trim().is_empty() {
+                        "Random".into()
+                    } else {
+                        self.seed.clone()
+                    },
+                ),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let y = 113. + 23. * i as f32;
+                for (x, w, t, color, align) in [
+                    (289., 135., name, AMBER, Align::Min),
+                    (424., 155., value.as_str(), Color32::WHITE, Align::Max),
+                ] {
+                    let r = p.area(x, y, w, 19.);
+                    a.fonts[1].paint_aligned(ui.painter(), r, t, r.height() * 0.91, color, align);
+                }
+            }
         }
+        traits_panel(ui, p.area(46., 340., 209., 77.), &draft);
     }
+}
+
+fn traits_panel(ui: &mut Ui, rect: Rect, draft: &RaceDraft) {
+    ui.painter()
+        .rect_filled(rect, 3., Color32::from_rgb(19, 24, 28));
+    let mut pane = ui.new_child(UiBuilder::new().max_rect(rect.shrink(4.)));
+    let font = (rect.height() * 0.16).clamp(14., 23.);
+    ScrollArea::vertical()
+        .id_salt(("race traits", &draft.template))
+        .show(&mut pane, |ui| {
+            ui.set_width(ui.available_width());
+            let traits = (0..53)
+                .filter(|&i| draft.selected(i))
+                .map(pick_label)
+                .collect::<Vec<_>>()
+                .join("  ·  ");
+            ui.add(Label::new(RichText::new(traits).size(font).color(Color32::WHITE)).wrap());
+        });
 }

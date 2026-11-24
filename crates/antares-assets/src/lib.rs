@@ -155,6 +155,9 @@ pub enum PanelArt {
     Title,
     SetupBase,
     GalaxySetup,
+    GameSettings,
+    LoadSlots,
+    SaveSlots,
     CustomRace,
     Banner,
     PortraitFrame,
@@ -202,6 +205,7 @@ pub struct AssetAtlas {
     pub banner_faces: Vec<RgbaImage>,
     pub trait_labels: Vec<String>,
     pub credits: Vec<(String, String)>,
+    pub session_keys: Vec<[RgbaImage; 2]>,
     pub title_faces: Vec<RgbaImage>,
     pub setup_icons: Vec<RgbaImage>,
     pub setup_keys: Vec<[RgbaImage; 2]>,
@@ -332,6 +336,20 @@ impl AssetAtlas {
         };
         use PanelArt::*;
         let mut panels = BTreeMap::new();
+        for (panel, i) in [(GameSettings, 29), (LoadSlots, 11), (SaveSlots, 14)] {
+            panels.insert(panel, game.decode(i, |e| decode_sprite(e, &palette))?);
+        }
+        let session_keys = [9, 10, 12, 13, 15]
+            .into_iter()
+            .map(|i| {
+                game.decode(i, |e| {
+                    Ok([
+                        lbx::decode_keyframe(e, &palette, 0)?,
+                        lbx::decode_keyframe(e, &palette, 1)?,
+                    ])
+                })
+            })
+            .collect::<Result<_, _>>()?;
         let menu = install.archive("MAINMENU.LBX")?;
         let menu_colors = menu.decode(2, |e| lbx::sprite_palette(e, &base))?;
         panels.insert(Title, menu.decode(2, |e| decode_sprite(e, &menu_colors))?);
@@ -568,6 +586,7 @@ impl AssetAtlas {
                 Ok(labels)
             })?,
             credits: install.archive("CREDITS.LBX")?.decode(0, lbx::credits)?,
+            session_keys,
             title_faces,
             setup_icons,
             setup_keys,

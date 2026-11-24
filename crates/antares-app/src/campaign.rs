@@ -6,6 +6,8 @@ use eframe::egui::*;
 use std::collections::VecDeque;
 
 pub enum MenuAction {
+    Quit,
+    Slots(bool),
     Audio,
     Save,
     Load,
@@ -38,6 +40,7 @@ pub struct Campaign {
     evolution: Option<Vec<TraitChoice>>,
     resident: Vec<ResidentId>,
     summary: Option<usize>,
+    quiet_since: Option<std::time::Instant>,
     officers: Option<super::officers::Personnel>,
     diplomacy: Option<super::diplomacy::Races>,
     info: super::info::Info,
@@ -48,6 +51,21 @@ pub struct Campaign {
     feed: VecDeque<Report>,
 }
 impl Campaign {
+    pub fn save_slot(
+        &self,
+        slots: &mut super::slots::Slots,
+        content: &ContentRegistry,
+    ) -> Result<std::path::PathBuf, String> {
+        let staged = self.game_menu.staged_game(&self.game, content)?;
+        slots.write(staged.as_ref().unwrap_or(&self.game))
+    }
+    pub fn finish_menu(
+        &mut self,
+        content: &ContentRegistry,
+        prefs: &mut super::preferences::Preferences,
+    ) -> Result<(), String> {
+        self.game_menu.finish(&mut self.game, content, prefs)
+    }
     pub fn managing(&self) -> bool {
         matches!(self.screen, Screen::Colonies)
             || self.ops.is_some()
@@ -103,6 +121,7 @@ impl Campaign {
             evolution: None,
             resident: Vec::new(),
             summary: None,
+            quiet_since: None,
             info: Default::default(),
             planet_prefs: (0, [false, false, false, false, true]),
             fleet_filters: [true, true],
@@ -111,12 +130,12 @@ impl Campaign {
             feed,
         }
     }
-    pub fn track(&self) -> Option<super::audio::Track> {
+    pub fn track(&self, gnn: bool) -> Option<super::audio::Track> {
         if matches!(self.game.encounter(), Some(Encounter::Tactical(_))) {
             Some(super::audio::Track::Battle)
         } else if self.game.pending_news().is_some_and(|r| r.incursion) {
             Some(super::audio::Track::Incursion)
-        } else if self.game.pending_news().is_some() {
+        } else if gnn && self.game.pending_news().is_some() {
             Some(super::audio::Track::News)
         } else if self.game.council().meeting.is_some() {
             Some(super::audio::Track::Council)
@@ -196,13 +215,48 @@ impl Campaign {
             }
         }
     }
+    fn foreign_fleet_at_colony(&self, content: &ContentRegistry) -> bool {
+        let player = self.game.player_empire();
+        self.game
+            .fleets()
+            .values()
+            .filter(|f| f.owner != player)
+            .any(|fleet| {
+                let target = match fleet.location {
+                    FleetLocation::Orbiting(star) => star,
+                    FleetLocation::InTransit { destination, .. } => destination,
+                };
+                self.game.colonies().values().any(|colony| {
+                    colony.owner == player && !colony.outpost && colony.star_id == target
+                }) && !self.game.detected_ships(content, player, fleet).is_empty()
+            })
+    }
+
     pub fn show(
         &mut self,
         ctx: &Context,
         c: &ContentRegistry,
         a: &Art,
         audio: &mut super::audio::Audio,
+        prefs: &mut super::preferences::Preferences,
     ) -> Option<MenuAction> {
+        if self.quiet_since.is_some()
+            && ctx.input(|i| {
+                i.pointer.any_down()
+                    || i.events.iter().any(|event| {
+                        matches!(
+                            event,
+                            Event::Key { pressed: true, .. }
+                                | Event::PointerButton { pressed: true, .. }
+                                | Event::MouseWheel { .. }
+                        )
+                    })
+            })
+        {
+            self.quiet_since = None;
+            ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Space));
+        }
+        self.map.prefs = *prefs;
         if let Some(news) = self.game.pending_news().cloned() {
             let mut acknowledge = false;
             let mut inspect = None;
@@ -219,7 +273,11 @@ impl Campaign {
                         *turn = news.turn;
                         *start = now;
                     }
-                    let tick = ((now - *start) * 12.) as usize;
+                    let tick = if prefs.animations {
+                        ((now - *start) * 12.) as usize
+                    } else {
+                        0
+                    };
                     let count = a.antaran_room.len();
                     let repeat = 25.min(count - 1);
                     let frame = if tick < count {
@@ -228,8 +286,10 @@ impl Campaign {
                         repeat + (tick - count) % (count - repeat)
                     };
                     picture(ui, &a.antaran_room[frame], rect);
-                    ctx.request_repaint_after(std::time::Duration::from_millis(80));
-                } else {
+                    if prefs.animations {
+                        ctx.request_repaint_after(std::time::Duration::from_millis(80));
+                    }
+                } else if prefs.gnn {
                     picture(ui, &a.panels[&PanelArt::Broadcast], rect);
                 }
                 let card = Rect::from_min_max(
@@ -244,7 +304,11 @@ impl Campaign {
                             ui.heading(if news.incursion {
                                 "Antaran incursion"
                             } else {
-                                "Galactic News Network"
+                                if prefs.gnn {
+                                    "Galactic News Network"
+                                } else {
+                                    "News report"
+                                }
                             });
                             ui.label(format!(
                                 "Stardate {:.1}  ·  Turn {}",
@@ -427,8 +491,10 @@ impl Campaign {
                                 self.map.selected_ships.clear();
                             } else if self.map.fleet.is_some() {
                                 self.map.close_fleet();
-                            } else if self.map.world_order.take().is_none() {
-                                self.map.star = None;
+                            } else if self.map.world_order.take().is_none()
+                                && self.map.star.take().is_none()
+                            {
+                                self.game_menu.open = true;
                             }
                             Screen::Galaxy
                         }
@@ -520,6 +586,17 @@ impl Campaign {
                     && arrived.is_none();
                 let (w, h) = (ctx.screen_rect().width(), ctx.screen_rect().height());
                 let mut control = None;
+                if let Some(start) = self.quiet_since.take()
+                    && active
+                    && !prefs.wait
+                {
+                    if start.elapsed() >= std::time::Duration::from_millis(550) {
+                        command = Some(PlayerCommand::EndTurn);
+                    } else {
+                        self.quiet_since = Some(start);
+                        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+                    }
+                }
                 SidePanel::right("command rail")
                     .exact_width((h * 111. / 480.).clamp(110., w * 0.19))
                     .resizable(false)
@@ -544,6 +621,9 @@ impl Campaign {
                         if let Some(cue) = self.map.show(ui, &self.game, c, a, &mut command, active)
                         {
                             audio.cue(cue);
+                        }
+                        if let Some(id) = self.map.enter_colony.take() {
+                            visit = Some(Destination::Colony(id));
                         }
                         let game_key = console::game_key(ui, a, ui.max_rect());
                         if game_key.clicked() || game_key.secondary_clicked() {
@@ -767,7 +847,7 @@ impl Campaign {
                         if self.ops.is_some() {
                             ui.disable();
                         }
-                        draft.show(ui, &self.game, c, a, &mut command)
+                        draft.show(ui, &self.game, c, a, &mut command, prefs.delete_products)
                     })
                     .inner;
                 if std::mem::take(&mut draft.show_fleet_ops) {
@@ -826,7 +906,7 @@ impl Campaign {
             }
         }
         if self.game_menu.open {
-            action = self.game_menu.show(ctx, a, audio);
+            action = self.game_menu.show(ctx, a, audio, &mut self.game, c, prefs);
         }
         self.colonies.confirm(ctx, &self.game, c, a, &mut command);
         if let Some(target) = visit {
@@ -983,8 +1063,24 @@ impl Campaign {
                 }
             });
         }
+        if self.quiet_since.is_some() {
+            Area::new("quiet turn date".into())
+                .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+                .interactable(false)
+                .order(Order::Foreground)
+                .show(ctx, |ui| {
+                    Frame::window(ui.style()).show(ui, |ui| {
+                        ui.heading(format!(
+                            "{} · {:.1}",
+                            self.game.empires()[&self.game.player_empire()].name,
+                            self.game.stardate()
+                        ));
+                    });
+                });
+        }
         super::encounter::show(ctx, &self.game, c, a, &mut command, &mut action);
         if let Some(cmd) = command {
+            self.quiet_since = None;
             let before = self.game.turn();
             let moved = matches!(
                 cmd,
@@ -999,6 +1095,15 @@ impl Campaign {
             } else {
                 None
             };
+            let end_turn = matches!(cmd, PlayerCommand::EndTurn);
+            if end_turn
+                && prefs.autosave_due(self.game.turn())
+                && let Err(e) = self.game.save_to_file(super::slots::checkpoint())
+            {
+                return Some(MenuAction::Notice(format!(
+                    "Turn held. Could not write Continue checkpoint: {e}"
+                )));
+            }
             let roster = self.ops.as_mut().filter(|ops| ops.yard.is_none());
             let roster_order = roster.as_ref().map(|_| cmd.clone());
             let result = self.game.apply_command(c, self.game.player_empire(), cmd);
@@ -1051,12 +1156,33 @@ impl Campaign {
                         })
                     });
                     if count > 0
+                        && prefs.qualifies(&events, self.game.player_empire())
                         && (self.game.turn() != before
                             || events
                                 .iter()
                                 .any(|e| matches!(e, TurnEvent::ColonyFounded { .. })))
                     {
                         self.summary = Some(self.feed.len().saturating_sub(count));
+                    } else if end_turn
+                        && self.game.turn() != before
+                        && !prefs.wait
+                        && !self.foreign_fleet_at_colony(c)
+                        && !events.iter().any(|event| {
+                            matches!(
+                                event,
+                                TurnEvent::ShipBuilt { .. }
+                                    | TurnEvent::TechResearched { .. }
+                                    | TurnEvent::ColonyFounded { .. }
+                            ) && Report::from_event(&self.game, c, self.game.player_empire(), event)
+                                .is_some()
+                        })
+                        && self.game.pending_news().is_none()
+                        && self.game.encounter().is_none()
+                        && self.game.council().meeting.is_none()
+                        && self.game.ending().is_none()
+                    {
+                        self.quiet_since = Some(std::time::Instant::now());
+                        ctx.request_repaint();
                     }
                 }
                 Err(_) if roster_order.is_some() => (),

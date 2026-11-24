@@ -281,9 +281,11 @@ impl Audio {
     fn save(&self) -> io::Result<()> {
         let dir = self.path.parent().unwrap();
         fs::create_dir_all(dir)?;
-        let tmp = dir.join(format!("audio.{}.tmp", std::process::id()));
-        fs::write(&tmp, serde_json::to_vec(&self.levels)?)?;
-        fs::rename(tmp, &self.path)
+        let tmp = tempfile::NamedTempFile::new_in(dir)?;
+        serde_json::to_writer(tmp.as_file(), &self.levels)?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(&self.path)?;
+        Ok(())
     }
     pub fn volume(&self, music: bool) -> u8 {
         if music {
@@ -296,15 +298,20 @@ impl Audio {
         if level == self.volume(music) {
             return;
         }
+        let previous = self.levels;
         if music {
             self.levels.music = level;
         } else {
             self.levels.sound = level;
         }
-        self.apply_levels();
+        self.publish_levels(previous);
+    }
+    fn publish_levels(&mut self, previous: Levels) {
         if let Err(e) = self.save() {
+            self.levels = previous;
             self.warn(format!("Save audio settings: {e}"));
         }
+        self.apply_levels();
     }
     pub fn controls(&mut self, ctx: &Context) {
         if !self.settings_open {
@@ -316,16 +323,14 @@ impl Audio {
             .open(&mut open)
             .collapsible(false)
             .show(ctx, |ui| {
+                let previous = self.levels;
                 let music =
                     ui.add(egui::Slider::new(&mut self.levels.music, 0..=100).text("Music"));
                 let sound =
                     ui.add(egui::Slider::new(&mut self.levels.sound, 0..=100).text("Sound"));
                 let mute = ui.checkbox(&mut self.levels.muted, "Mute");
                 if music.changed() || sound.changed() || mute.changed() {
-                    self.apply_levels();
-                    if let Err(e) = self.save() {
-                        self.warn(format!("Save {}: {e}", self.path.display()));
-                    }
+                    self.publish_levels(previous);
                 }
                 if ui.button("Preview sound").clicked() {
                     self.cue(40);

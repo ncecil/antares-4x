@@ -17,6 +17,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M9 — Galaxy, System and Fleet presentation** | Ready for independent review and human playtest | Inspect Sol, visit its colonies, select ships and send the group shown in the fleet panel. |
 | **M10 — Colony surface, construction and accounts** | Ready for independent review and human playtest | Reassign a group of residents, inspect and sell structures, edit the build queue and reconcile a purchase or tax change. |
 | **M11 — Empire management and information** | Ready for independent review and human playtest | Move a resident, direct a settlement ship, manage the fleet roster, find an application and respond to an approach report. |
+| **M12 — Title, setup, custom races and Game** | Ready for independent review and human playtest | Found a stock or custom empire, choose a banner, name two saves, resume a checkpoint and change session settings. |
 
 ## Launch
 
@@ -33,7 +34,36 @@ cargo run -p antares-app -- --data-dir "$HOME/.local/share/Steam/steamapps/commo
 cargo run -p antares-app -- --save saves/quicksave.json
 ```
 
-**Save**, **Load**, and the title screen’s **Load Save** use `saves/quicksave.json` relative to the launch directory. Save your campaign before choosing **New Game**.
+**Game → Save** and **Load Game** show nine named manual slots and a reserved **Continue** checkpoint in the active profile. For older playtests that refer to `saves/quicksave.json`, select **Quicksave** and then **Save** or **Load**. That path is relative to the working directory. The CLI accepts either kind of save.
+
+## Milestone 12 title, founding and Game
+
+Allow about ten minutes. From the checkout, build the client once and use a disposable profile and working directory. Keep the same shell for the commands below.
+
+```bash
+repo="$PWD"
+cargo build -p antares-app
+run=$(mktemp -d)
+cd "$run"
+export ANTARES_PROFILE_DIR="$run/profile"
+export ANTARES_MOD_DIR="$repo/mods"
+app="$repo/target/debug/antares-app"
+"$app"
+```
+
+1. At **820×560**, try **Intro**, skip with a key, then open **New Game**. Change the difficulty, starting technology and galaxy size. Toggle a switch, cancel, and enter again. Choose **Accept**, hover a species and read its portrait and traits. Choose **Custom**, then **Humans**. Turn on an expensive ability until picks go negative. Check **Accept**, hover the ability, then **Clear** and make a legal choice.
+2. Enter a ruler and home name. Choose the yellow banner, **Review setup**, then go **Back** twice. Check the names, emblem and draft on the return trip. Start the campaign. At **1600×900**, repeat from the title with **Packs → Add heliograph → Apply order**. On the second race page choose **Aerial** and inspect its portrait, traits and review. **Cancel setup** returns to the title, or to the suspended map when entered from Game.
+3. On the map open **Game → Save**. Select an empty row, name it and press **Save**. Repeat in a second row. Try replacing the first slot, answer **No**, then cancel out of the selector and return to the map. Load the second slot and reopen Load to see the remembered row. In **Game → New Game**, try **No**, then **Yes** followed by **Cancel**. Check the same map and date on return.
+4. In **Game → Settings**, toggle **Serious reports**, visit **Audio output…**, then press **F10** to return. **Accept** returns to Game with the draft. **Return** applies it. Reopen Settings after a load. Try the music and sound sliders on Game. **Quit → No** keeps Game open. **Quit → Yes** writes Continue and exits. Relaunch in the same directory and use **Continue**. A mod campaign needs its original pack order.
+5. To check the automatic checkpoint, open the vanilla frontier at **3500.3** using the first command below. Enable **Auto save** and **Serious reports**, then advance twice. On the **3500.5** map, **Load Game → 10 Continue** should show **3500.4**. An ordinary turn can stay on the map with Serious reports enabled. A food shortage opens the complete turn summary. To try recovery, use the last command and enter the installed MOO2 data directory when prompted. The client should reopen the requested frontier at **3500.3**.
+
+```bash
+"$app" --save "$repo/saves/m5/frontier.json"
+"$app" --save "$ANTARES_PROFILE_DIR/saves/slot-1.json"  # add --pack "$repo/mods/heliograph" for an Aerial slot
+"$app" --data-dir "$run/missing-install" --save "$repo/saves/m5/frontier.json"
+```
+
+If the frontier fixture is missing, run `(cd "$repo" && cargo run --release -p antares-sim --example m5_playtest -- saves/m5)`. To try a pack mismatch, select an Aerial slot with only vanilla active. Choose **Change packs…**, activate Heliograph, then **Retry requested save**. [Original controls and installed-client results](docs/presentation-audit.md#m12-title-and-setup)
 
 ## Milestone 11 empire management
 
@@ -123,7 +153,7 @@ export ANTARES_PROFILE_DIR="$run/profile" ANTARES_MOD_DIR="$repo/mods"
 "$app"
 ```
 
-Use **Packs… → Vanilla only** for the Human route. Choose the galaxy, then **New Game → Human → Choose stock race → Choose banner → Review setup → Start campaign**. **Save** on the map writes the quicksave. After closing the window, preserve your Turn 1 save before advancing.
+Use **Packs… → Vanilla only** for the Human route. Choose **New Game**, configure the galaxy, then **Accept → Humans → Choose banner → Review setup → Start campaign**. Use **Game → Save → Quicksave → Save** to write the file for this replay. After closing the window, preserve your Turn 1 save before advancing.
 
 ```bash
 cp saves/quicksave.json human-turn1.json

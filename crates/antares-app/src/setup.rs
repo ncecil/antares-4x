@@ -25,6 +25,7 @@ enum Page {
 pub(super) struct Setup {
     custom_armed: bool,
     template_page: usize,
+    preview_race: Option<String>,
     founding: Founding,
     page: Page,
     error: String,
@@ -50,6 +51,7 @@ impl Setup {
         Self {
             custom_armed: false,
             template_page: 0,
+            preview_race: None,
             founding: Founding::default(),
             page: Page::Title,
             error: String::new(),

@@ -216,6 +216,40 @@ pub fn frame_dialog<T>(
     })
 }
 
+pub fn session_question(ctx: &Context, a: &Art, title: &str, detail: &str) -> Option<bool> {
+    let m = frame_dialog(ctx, a, "session confirmation", vec2(430., 275.), |ui, p| {
+        let head = p.area(28., 32., 257., 42.);
+        label(ui, a, head, title, head.height() * 0.67, AMBER);
+        let r = p.area(38., 82., 237., 69.);
+        let mut body = ui.new_child(UiBuilder::new().max_rect(r));
+        ScrollArea::vertical().show(&mut body, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.add(
+                    Label::new(
+                        RichText::new(detail)
+                            .size((r.height() * 0.24).clamp(15., 24.))
+                            .color(Color32::WHITE),
+                    )
+                    .wrap(),
+                )
+            })
+        });
+        for (i, (x, name, key)) in [(74., "Yes", Key::Y), (184., "No", Key::N)]
+            .into_iter()
+            .enumerate()
+        {
+            let r = p.area(x, 185., 54., 24.);
+            if super::console::face(ui, r, r, &a.answer_keys[i], name).activated()
+                || ui.input_mut(|v| v.consume_key(Modifiers::NONE, key))
+            {
+                return Some(i == 0);
+            }
+        }
+        None
+    });
+    m.inner.or_else(|| m.should_close().then_some(false))
+}
+
 pub fn notice(ctx: &Context, a: &Art, id: &str, title: &str, body: &str) -> bool {
     let modal = frame_dialog(ctx, a, id, vec2(445., 275.), |ui, p| {
         label(

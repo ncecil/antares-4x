@@ -27,9 +27,11 @@ mod management;
 mod map;
 mod officers;
 mod packs;
+mod preferences;
 mod prospects;
 mod research;
 mod roster;
+mod slots;
 
 use antares_assets::AssetAtlas;
 use antares_sim::{Civilization, ContentRegistry, Difficulty, GalaxyConfig, GameState, ShipRules};
@@ -127,6 +129,8 @@ struct Client {
     suspended: Option<ActivePacks>,
     art: Art,
     setup: Setup,
+    slots: Option<slots::Slots>,
+    preferences: preferences::Preferences,
     campaign: Option<Campaign>,
     in_setup: bool,
     notice: Option<(String, Instant)>,
@@ -155,6 +159,7 @@ impl Client {
         let setup = Setup::new(&catalog.rules);
         let mut art = Art::new(ctx, &atlas);
         art.set_portraits(ctx, catalog.portraits);
+        let prefs = preferences::Preferences::read();
         let mut client = Self {
             intro: None,
             hall: None,
@@ -165,6 +170,8 @@ impl Client {
             suspended: None,
             names,
             base_pack,
+            slots: None,
+            preferences: prefs.as_ref().copied().unwrap_or_default(),
             setup,
             art,
             campaign: None,
@@ -172,6 +179,9 @@ impl Client {
             notice: None,
             load_error: None,
         };
+        if let Err(e) = prefs {
+            client.notify(format!("Read settings: {e}"));
+        }
         if let Some(path) = save {
             client.load(path);
         }
@@ -180,17 +190,34 @@ impl Client {
     fn notify(&mut self, s: impl Into<String>) {
         self.notice = Some((s.into(), Instant::now()));
     }
+    fn slot_notice(&mut self, verb: &str, path: &Path) {
+        let mut message = format!("{verb} {}", path.display());
+        if let Err(e) = slots::remember(path) {
+            message.push_str(&format!(" · Could not remember selected slot: {e}"));
+        }
+        self.notify(message);
+    }
     fn load(&mut self, path: &Path) {
-        match std::fs::read_to_string(path)
+        let result = std::fs::read_to_string(path)
             .map_err(antares_sim::SaveError::from)
-            .and_then(|json| GameState::load_campaign_json(&json, Some(&self.content)))
-        {
+            .and_then(|json| GameState::load_campaign_json(&json, Some(&self.content)));
+        match result {
             Ok(game) => {
+                let previous = self
+                    .suspended
+                    .as_ref()
+                    .map_or(&self.content, |saved| &saved.0);
+                if let Some(campaign) = &mut self.campaign
+                    && let Err(e) = campaign.finish_menu(previous, &mut self.preferences)
+                {
+                    self.load_error = Some((path.to_owned(), e));
+                    return;
+                }
                 self.load_error = None;
                 self.campaign = Some(Campaign::new(game, &self.content));
                 self.in_setup = false;
                 self.suspended = None;
-                self.notify(format!("Loaded {}", path.display()));
+                self.slot_notice("Loaded", path);
             }
             Err(e) => {
                 self.load_error = Some((path.to_owned(), e.to_string()));
@@ -240,12 +267,63 @@ impl eframe::App for Client {
             CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
                 self.art.backdrop(ui.painter(), ui.max_rect(), Vec2::ZERO);
             });
-            self.audio
-                .update(self.campaign.as_ref().and_then(Campaign::track));
+            self.audio.update(
+                self.campaign
+                    .as_ref()
+                    .and_then(|c| c.track(self.preferences.gnn)),
+            );
             self.audio.controls(ctx);
             return;
         }
-        if let Some(hall) = &self.hall {
+        if let Some(mut slots) = self.slots.take() {
+            CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                if self.in_setup {
+                    art::picture(ui, &self.art.panels[&art::PanelArt::Title], ui.max_rect());
+                } else {
+                    self.art.backdrop(ui.painter(), ui.max_rect(), Vec2::ZERO);
+                }
+            });
+            match slots.show(ctx, &self.art, self.campaign.as_ref().map(|c| &c.game)) {
+                Some(slots::Action::Close) => {}
+                Some(slots::Action::Save) => {
+                    if let Some(campaign) = &mut self.campaign {
+                        match campaign.save_slot(&mut slots, &self.content) {
+                            Ok(path) => {
+                                let settings =
+                                    campaign.finish_menu(&self.content, &mut self.preferences);
+                                self.slot_notice("Saved", &path);
+                                if let Err(e) = settings
+                                    && let Some((notice, _)) = &mut self.notice
+                                {
+                                    notice.push_str(&format!(" · {e}"));
+                                }
+                            }
+                            Err(e) => {
+                                slots.error = Some(e);
+                                self.slots = Some(slots);
+                            }
+                        }
+                    }
+                }
+                Some(slots::Action::Load(path)) => {
+                    self.load(&path);
+                    if let Some((_, e)) = &self.load_error {
+                        slots.error = Some(e.clone());
+                        self.notice = None;
+                        self.slots = Some(slots);
+                    }
+                }
+                Some(slots::Action::Packs(path)) => {
+                    if let Some(e) = slots.error {
+                        self.load_error = Some((path, e));
+                    }
+                    self.in_setup = true;
+                    self.setup = Setup::new(&self.content);
+                    self.manager = Some(packs::Manager::new(&self.paths));
+                }
+                None => self.slots = Some(slots),
+            }
+        } else if let Some(hall) = &self.hall {
             let mut close = false;
             CentralPanel::default().show(ctx, |ui| {
                 ui.centered_and_justified(|ui| {
@@ -262,11 +340,32 @@ impl eframe::App for Client {
             && !self.in_setup
         {
             let before = campaign.game.turn();
-            let action = campaign.show(ctx, &self.content, &self.art, &mut self.audio);
+            let action = campaign.show(
+                ctx,
+                &self.content,
+                &self.art,
+                &mut self.audio,
+                &mut self.preferences,
+            );
             if campaign.game.turn() != before {
+                if self
+                    .notice
+                    .as_ref()
+                    .is_some_and(|(text, _)| text.starts_with("Turn held."))
+                {
+                    self.notice = None;
+                }
                 self.audio.cue(40);
             }
             match action {
+                Some(MenuAction::Slots(save)) => {
+                    self.notice = None;
+                    self.slots = Some(slots::Slots::new(save));
+                }
+                Some(MenuAction::Quit) => match campaign.game.save_to_file(slots::checkpoint()) {
+                    Ok(()) => ctx.send_viewport_cmd(ViewportCommand::Close),
+                    Err(e) => self.notify(format!("Could not save Continue checkpoint: {e}")),
+                },
                 Some(MenuAction::Audio) => self.audio.settings_open = true,
                 Some(MenuAction::Save) => match campaign.game.save_to_file(QUICK_SAVE) {
                     Ok(()) => self.notify(format!("Saved {QUICK_SAVE}")),
@@ -345,7 +444,7 @@ impl eframe::App for Client {
                         Err(e) => self.notify(format!("Open Hall of Fame: {e}")),
                     }
                 }
-                Some(SetupAction::Load) => self.load(Path::new(QUICK_SAVE)),
+                Some(SetupAction::Load) => self.slots = Some(slots::Slots::new(false)),
                 None => {}
             }
         }
@@ -380,8 +479,11 @@ impl eframe::App for Client {
         if self.intro.is_some() {
             return;
         }
-        self.audio
-            .update(self.campaign.as_ref().and_then(Campaign::track));
+        self.audio.update(
+            self.campaign
+                .as_ref()
+                .and_then(|c| c.track(self.preferences.gnn)),
+        );
         self.audio.controls(ctx);
         if self
             .notice

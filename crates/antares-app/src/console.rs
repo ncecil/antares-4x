@@ -229,96 +229,205 @@ pub fn rail(
 #[derive(Default)]
 pub struct GameMenu {
     pub open: bool,
-    quit: bool,
+    confirm_new: Option<bool>,
+    settings: bool,
+    draft: Option<super::preferences::Preferences>,
+    initiative: bool,
 }
 impl GameMenu {
-    pub fn show(&mut self, ctx: &Context, a: &Art, audio: &mut Audio) -> Option<MenuAction> {
+    pub fn show(
+        &mut self,
+        ctx: &Context,
+        a: &Art,
+        audio: &mut Audio,
+        g: &mut GameState,
+        c: &ContentRegistry,
+        prefs: &mut super::preferences::Preferences,
+    ) -> Option<MenuAction> {
+        use super::management::PointerEnter;
         let mut chosen = None;
-        if self.quit {
-            let modal = Modal::new("leave campaign".into()).show(ctx, |ui| {
-                ui.heading("Quit Antares?");
-                ui.label("Progress since your last save will be lost.");
-                ui.horizontal(|ui| {
-                    if ui.button("Quit").clicked() {
-                        ctx.send_viewport_cmd(ViewportCommand::Close);
-                    }
-                    if ui.button("Return").clicked() {
-                        self.quit = false;
-                    }
-                });
-            });
-            if modal.should_close() {
-                self.quit = false;
-            }
-            return None;
+        if self.draft.is_none() {
+            self.draft = Some(*prefs);
+            self.initiative = g.ship_initiative();
         }
-        let modal = Modal::new("strategic game menu".into())
-            .frame(Frame::NONE)
-            .show(ctx, |ui| {
-                let size = a.game_menu.size_vec2();
-                let scale = (ctx.screen_rect().height() / 480.).clamp(1., 1.8);
-                let (rect, _) = ui.allocate_exact_size(size * scale, Sense::hover());
-                let p = Panel::new(rect, size);
-                picture(ui, &a.game_menu, rect);
-                for (i, (x, y, label)) in [
-                    (40., 43., "Save"),
-                    (147., 43., "Load"),
-                    (40., 88., "New Game"),
-                    (147., 88., "Quit"),
-                    (40., 307., "Settings · Audio"),
-                    (151., 307., "Return"),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let size = a.game_keys[i][0].size_vec2();
-                    let rect = p.area(x, y, size.x, size.y);
-                    if face(ui, rect, rect, &a.game_keys[i], label).clicked() {
-                        audio.cue(40);
-                        match i {
-                            0 => chosen = Some(MenuAction::Save),
-                            1 => chosen = Some(MenuAction::Load),
-                            2 => chosen = Some(MenuAction::Setup),
-                            3 => self.quit = true,
-                            4 => chosen = Some(MenuAction::Audio),
-                            _ => self.open = false,
+        let mut close = false;
+        if let Some(new) = self.confirm_new {
+            let (title, detail) = if new {
+                (
+                    "Start a new game?",
+                    "Your current map stays available until launch.",
+                )
+            } else {
+                (
+                    "Save and quit Antares?",
+                    "Continue will reopen this campaign.",
+                )
+            };
+            let answer = super::management::session_question(ctx, a, title, detail);
+            if answer == Some(true) {
+                if new {
+                    chosen = Some(MenuAction::Setup);
+                } else {
+                    chosen = Some(MenuAction::Quit);
+                }
+                close = true;
+            }
+            if answer.is_some() {
+                self.confirm_new = None;
+            }
+        } else if self.settings {
+            let (accept, exit, audio) = self.draft.as_mut().unwrap().screen(
+                ctx,
+                a,
+                &mut self.initiative,
+                g.empires()[&g.player_empire()].ship_rules == ShipRules::Tactical,
+            );
+            if accept || exit {
+                self.settings = false;
+            }
+            close = exit;
+            if audio {
+                return Some(MenuAction::Audio);
+            }
+        } else {
+            let modal = Modal::new("strategic game menu".into())
+                .frame(Frame::NONE)
+                .show(ctx, |ui| {
+                    let size = a.game_menu.size_vec2();
+                    let scale = (ctx.screen_rect().height() / 480.).clamp(1., 1.8);
+                    let (rect, _) = ui.allocate_exact_size(size * scale, Sense::hover());
+                    let p = Panel::new(rect, size);
+                    picture(ui, &a.game_menu, rect);
+                    for (i, (x, y, label)) in [
+                        (40., 43., "Save"),
+                        (147., 43., "Load"),
+                        (40., 88., "New Game"),
+                        (147., 88., "Quit"),
+                        (40., 307., "Settings"),
+                        (151., 307., "Return"),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let size = a.game_keys[i][0].size_vec2();
+                        let rect = p.area(x, y, size.x, size.y);
+                        if face(ui, rect, rect, &a.game_keys[i], label).activated()
+                            || ui.input_mut(|v| {
+                                v.consume_key(
+                                    Modifiers::NONE,
+                                    [Key::S, Key::L, Key::N, Key::Q, Key::O, Key::R][i],
+                                )
+                            })
+                        {
+                            audio.cue(40);
+                            match i {
+                                0 => chosen = Some(MenuAction::Slots(true)),
+                                1 => chosen = Some(MenuAction::Slots(false)),
+                                2 => self.confirm_new = Some(true),
+                                3 => self.confirm_new = Some(false),
+                                4 => self.settings = true,
+                                _ => close = true,
+                            }
                         }
                     }
-                }
-                for (music, y) in [(true, 194.), (false, 216.)] {
-                    let area = p.area(62., y, 155., 12.);
-                    let resp = ui
-                        .interact(area, ui.id().with(music), Sense::click_and_drag())
-                        .on_hover_text(if music {
+                    for (music, y) in [(true, 194.), (false, 216.)] {
+                        let area = p.area(62., y, 155., 12.);
+                        let resp = ui
+                            .interact(area, ui.id().with(music), Sense::click_and_drag())
+                            .on_hover_text(if music {
+                                "Music volume"
+                            } else {
+                                "Sound volume"
+                            });
+                        let label = if music {
                             "Music volume"
                         } else {
                             "Sound volume"
-                        });
-                    let mut volume = audio.volume(music);
-                    if (resp.is_pointer_button_down_on() || resp.clicked())
-                        && let Some(pos) = resp.interact_pointer_pos()
-                    {
-                        volume = (100. * (pos.x - area.left()) / area.width())
-                            .round()
-                            .clamp(0., 100.) as u8;
-                        audio.set_volume(music, volume);
+                        };
+                        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Slider, true, label));
+                        let mut volume = audio.volume(music);
+                        if resp.has_focus() {
+                            if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowRight)) {
+                                volume = if volume == 0 {
+                                    6
+                                } else {
+                                    volume.saturating_add(1).min(100)
+                                };
+                            }
+                            if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowLeft)) {
+                                volume = volume.saturating_sub(1);
+                            }
+                        }
+                        if (resp.is_pointer_button_down_on() || resp.clicked())
+                            && let Some(pos) = resp.interact_pointer_pos()
+                        {
+                            volume = (100. * (pos.x - area.left()) / area.width())
+                                .round()
+                                .clamp(0., 100.) as u8;
+                        }
+                        if volume != audio.volume(music) {
+                            audio.set_volume(music, if volume <= 5 { 0 } else { volume });
+                        }
+                        volume = audio.volume(music);
+                        let mut fill = area;
+                        fill.set_width(fill.width() * f32::from(volume) / 100.);
+                        ui.painter().image(
+                            a.volume_bar.id(),
+                            fill,
+                            Rect::from_min_max(Pos2::ZERO, pos2(f32::from(volume) / 100., 1.)),
+                            Color32::WHITE,
+                        );
+                        if !music && (resp.drag_stopped() || resp.clicked()) {
+                            audio.cue(40);
+                        }
                     }
-                    let mut fill = area;
-                    fill.set_width(fill.width() * f32::from(volume) / 100.);
-                    ui.painter().image(
-                        a.volume_bar.id(),
-                        fill,
-                        Rect::from_min_max(Pos2::ZERO, pos2(f32::from(volume) / 100., 1.)),
-                        Color32::WHITE,
-                    );
-                    if !music && (resp.drag_stopped() || resp.clicked()) {
-                        audio.cue(40);
-                    }
-                }
-            });
-        if modal.should_close() || chosen.is_some() {
-            self.open = false;
+                });
+            close |= modal.should_close();
+        }
+        if close && let Err(e) = self.finish(g, c, prefs) {
+            return Some(MenuAction::Notice(e));
         }
         chosen
+    }
+
+    pub fn staged_game(
+        &self,
+        game: &GameState,
+        content: &ContentRegistry,
+    ) -> Result<Option<GameState>, String> {
+        if self.draft.is_none() || self.initiative == game.ship_initiative() {
+            return Ok(None);
+        }
+        let mut next = game.clone();
+        next.apply_command(
+            content,
+            game.player_empire(),
+            PlayerCommand::ShipInitiative(self.initiative),
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(Some(next))
+    }
+
+    pub fn finish(
+        &mut self,
+        g: &mut GameState,
+        c: &ContentRegistry,
+        prefs: &mut super::preferences::Preferences,
+    ) -> Result<(), String> {
+        if let Some(draft) = self.draft {
+            let staged = self.staged_game(g, c)?;
+            if draft != *prefs
+                && let Err(e) = draft.write()
+            {
+                return Err(format!("Save settings: {e}"));
+            }
+            *prefs = draft;
+            if let Some(next) = staged {
+                *g = next;
+            }
+            self.draft = None;
+            self.open = false;
+        }
+        Ok(())
     }
 }

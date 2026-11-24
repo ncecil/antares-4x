@@ -85,6 +85,7 @@ pub struct Art {
     pub banner_faces: Vec<TextureHandle>,
     pub trait_labels: Vec<String>,
     pub credits: Vec<(String, String)>,
+    pub session_keys: Vec<[TextureHandle; 2]>,
     pub title_faces: Vec<TextureHandle>,
     pub setup_icons: Vec<TextureHandle>,
     pub setup_keys: Vec<[TextureHandle; 2]>,
@@ -441,6 +442,7 @@ impl Art {
                 .collect(),
             trait_labels: a.trait_labels.clone(),
             credits: a.credits.clone(),
+            session_keys: button_textures("Game session", &a.session_keys),
             title_faces: a
                 .title_faces
                 .iter()

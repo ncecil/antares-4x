@@ -69,6 +69,9 @@ pub fn show(
         .copied()
         .filter(|id| selectable && !g.missions().contains_key(id))
         .collect::<std::collections::BTreeSet<_>>();
+    if std::mem::take(&mut map.fresh_fleet) && map.prefs.select_ships {
+        map.selected_ships.clone_from(&available);
+    }
     map.selected_ships.retain(|id| available.contains(id));
     let mut actions = Vec::new();
     let transports = map
@@ -138,6 +141,20 @@ pub fn show(
         .fleet_window
         .unwrap_or(pos2(space.left() + 6., maximum.y))
         .clamp(space.min, maximum.max(space.min));
+    if map.prefs.expanding {
+        let now = ui.input(|i| i.time);
+        let phase = ((now - *map.fleet_opened.get_or_insert(now)) * 55.).floor() as u32;
+        if phase < 10 {
+            let rect =
+                Rect::from_center_size(origin + size * 0.5, size * ((phase + 1) as f32 / 11.));
+            ui.painter()
+                .rect_filled(rect, 1., Color32::from_black_alpha(215));
+            a.bezel(ui.painter(), rect);
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(18));
+            return None;
+        }
+    }
     let mut p = Panel::new(Rect::from_min_size(origin, size), native);
     ui.interact(p.rect, ui.id().with("fleet panel"), Sense::click_and_drag());
     let title = ui

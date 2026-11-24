@@ -391,6 +391,23 @@ impl GameState {
     }
 
     pub fn save_to_file(&self, path: impl AsRef<Path>) -> Result<(), SaveError> {
+        self.save_named_to_file(path, None)
+    }
+
+    /// Optional user-facing description stays in the same atomic JSON file as the game.
+    pub fn save_named_to_file(
+        &self,
+        path: impl AsRef<Path>,
+        description: Option<&str>,
+    ) -> Result<(), SaveError> {
+        #[derive(Serialize)]
+        struct Named<'a> {
+            #[serde(skip_serializing_if = "Option::is_none")]
+            description: Option<&'a str>,
+            save_version: u32,
+            content: &'a PackSet,
+            state: &'a GameState,
+        }
         let path = path.as_ref();
         let parent = path
             .parent()
@@ -400,10 +417,11 @@ impl GameState {
         let tmp = tempfile::NamedTempFile::new_in(parent)?;
         serde_json::to_writer_pretty(
             tmp.as_file(),
-            &SaveFile {
+            &Named {
+                description,
                 save_version: SAVE_VERSION,
-                content: Some(self.packs.clone()),
-                state: self.clone(),
+                content: &self.packs,
+                state: self,
             },
         )?;
         tmp.as_file().sync_all()?;

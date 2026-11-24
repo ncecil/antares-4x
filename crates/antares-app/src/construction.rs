@@ -126,6 +126,7 @@ impl Construction {
         c: &ContentRegistry,
         a: &Art,
         command: &mut Option<PlayerCommand>,
+        auto_delete: bool,
     ) -> bool {
         let colony = &g.colonies()[&self.colony];
         let e = &g.empires()[&colony.owner];
@@ -516,6 +517,9 @@ impl Construction {
                     _ => self.repeat = !self.repeat,
                 }
             }
+        }
+        while accept && auto_delete && self.blocking(c).is_some() {
+            self.remove_blocking_pass(c);
         }
         if accept && self.blocking(c).is_some() {
             self.confirming = true;
