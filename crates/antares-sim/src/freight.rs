@@ -67,6 +67,7 @@ impl GameState {
                 y.food_net = 0;
                 y.local_net = 0;
                 y.research = 0;
+                y.scientist_research = 0;
                 y.cleanup = 0;
                 y.polluting = 0;
                 y.tax = 0;

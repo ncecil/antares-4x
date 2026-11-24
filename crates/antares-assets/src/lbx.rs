@@ -61,6 +61,26 @@ impl LbxArchive {
 
 /// Counted fixed-width names in STARNAME.LBX. Bytes after the first NUL are padding.
 /// English entry of TECHNAME.LBX contains consecutive NUL-terminated tables.
+/// HELP records contain a 103-byte header followed by a NUL-terminated paragraph.
+pub(crate) fn help_topics(mut table: &[u8]) -> Result<Vec<String>> {
+    let count = word(&mut table)?;
+    let width = word(&mut table)?;
+    if width <= 103 {
+        return Err(DecodeError("invalid help record width"));
+    }
+    take(&mut table, count * width)?
+        .chunks_exact(width)
+        .map(|record| {
+            let body = &record[103..];
+            let end = body
+                .iter()
+                .position(|&b| b == 0)
+                .ok_or(DecodeError("unterminated help text"))?;
+            Ok(String::from_utf8_lossy(&body[..end]).replace('\r', "\n"))
+        })
+        .collect()
+}
+
 pub(crate) fn technology_names(data: &[u8]) -> Result<Vec<String>> {
     let names = data
         .split(|&b| b == 0)
@@ -327,6 +347,17 @@ pub(crate) fn indexed_labels(mut entry: &[u8]) -> Result<Vec<String>> {
 #[cfg(test)]
 mod officer_assets {
     use super::*;
+    #[test]
+    fn help_topics_follow_fixed_records_and_require_a_terminator() {
+        let mut table = vec![1, 0, 109, 0];
+        table.resize(107, 0);
+        table.extend_from_slice(b"A\rB\0..");
+        assert_eq!(help_topics(&table).unwrap(), vec!["A\nB"]);
+        table[110] = b'!';
+        assert!(help_topics(&table).is_err());
+        assert!(help_topics(&table[..108]).is_err());
+    }
+
     #[test]
     fn identity_fields_are_independent_and_truncation_is_rejected() {
         let mut data = vec![1, 0, 59, 0];

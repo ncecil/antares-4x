@@ -149,6 +149,11 @@ pub enum PlayerCommand {
         fleet_id: FleetId,
         planet_id: PlanetId,
     },
+    AssignResidents {
+        colony_id: ColonyId,
+        residents: Vec<ResidentId>,
+        job: Job,
+    },
     AssignResident {
         colony_id: ColonyId,
         resident_id: ResidentId,
@@ -883,6 +888,29 @@ impl GameState {
                     planet_id,
                     star_id,
                 });
+            }
+            PlayerCommand::AssignResidents {
+                colony_id,
+                residents,
+                job,
+            } => {
+                let c = self.owned_colony(empire, colony_id)?;
+                let ids: std::collections::BTreeSet<_> = residents.iter().copied().collect();
+                if ids.is_empty() || ids.len() != residents.len() {
+                    return Err(CommandError::Order("Choose distinct residents"));
+                }
+                let matching = c.residents.iter().filter(|r| ids.contains(&r.id));
+                if matching.clone().count() != ids.len() {
+                    return Err(CommandError::UnknownResident);
+                }
+                for r in matching {
+                    self.check_assignment(content, c, r, job)?;
+                }
+                for r in &mut self.colonies.get_mut(&colony_id).unwrap().residents {
+                    if ids.contains(&r.id) {
+                        r.job = job;
+                    }
+                }
             }
             PlayerCommand::AssignResident {
                 colony_id,

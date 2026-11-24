@@ -29,6 +29,11 @@ pub struct Art {
     pub panels: BTreeMap<PanelArt, TextureHandle>,
     pub landscapes: Vec<TextureHandle>,
     pub nebulae: Vec<TextureHandle>,
+    pub help_topics: Vec<String>,
+    pub garrison_icons: Vec<TextureHandle>,
+    pub colony_icons: Vec<TextureHandle>,
+    pub surface_keys: Vec<[TextureHandle; 2]>,
+    pub answer_keys: Vec<[TextureHandle; 2]>,
     pub citizens: Vec<TextureHandle>,
     pub housing: Vec<TextureHandle>,
     pub structures: BTreeMap<usize, TextureHandle>,
@@ -128,7 +133,30 @@ impl Art {
             };
             ctx.load_texture(name, image, TextureOptions::NEAREST)
         };
+        let button_textures = |name: &str, keys: &[[RgbaImage; 2]]| {
+            keys.iter()
+                .enumerate()
+                .map(|(i, pair)| {
+                    std::array::from_fn(|j| pixel_art(format!("{name} {i}/{j}"), &pair[j]))
+                })
+                .collect()
+        };
         Self {
+            help_topics: a.help_topics.clone(),
+            garrison_icons: a
+                .garrison_icons
+                .iter()
+                .enumerate()
+                .map(|(i, image)| pixel_art(format!("Garrison {i}"), image))
+                .collect(),
+            colony_icons: a
+                .colony_icons
+                .iter()
+                .enumerate()
+                .map(|(i, v)| pixel_art(format!("Colony icon {i}"), v))
+                .collect(),
+            surface_keys: button_textures("Colony key", &a.surface_keys),
+            answer_keys: button_textures("Answer", &a.answer_keys),
             data_dir: a.data_dir().to_owned(),
             mod_portraits: Default::default(),
             race_portraits: a

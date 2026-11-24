@@ -400,6 +400,7 @@ impl GameState {
             replicated: value(replicated)?,
             tax: value(tax)?,
             production,
+            scientist_research: value(science)?,
             research: value(science + flat[2])?,
             base_maintenance: value(maintenance)?,
             maintenance: value(climate.building_upkeep(maintenance))?,

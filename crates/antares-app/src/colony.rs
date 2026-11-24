@@ -8,6 +8,9 @@ pub enum ColonyAction {
     Change,
     Transport,
     Accounts,
+    Sale(String),
+    Help(String),
+    Leaders,
 }
 pub fn details<'a>(c: &'a ContentRegistry, item: &'a BuildItem) -> (&'a str, i32) {
     match item {
@@ -28,7 +31,7 @@ pub fn surface(
     c: &ContentRegistry,
     a: &Art,
     colony: &Colony,
-    selected: &mut Option<ResidentId>,
+    selected: &mut Vec<ResidentId>,
     command: &mut Option<PlayerCommand>,
 ) -> Option<ColonyAction> {
     let p = Panel::scene(ui);
@@ -64,11 +67,11 @@ pub fn surface(
         .iter()
         .filter_map(|id| {
             let b = c.buildings().get(id)?;
-            let product = b.original_product?;
+            let product = b.original_product;
             Some((
                 b,
-                a.structures.get(&product)?,
-                matches!(product, 3 | 8 | 14 | 40 | 41),
+                product.and_then(|id| a.structures.get(&id)),
+                matches!(product, Some(3 | 8 | 14 | 40 | 41)),
             ))
         })
         .collect();
@@ -91,9 +94,42 @@ pub fn surface(
             let y = 266. + (row as f32 + 0.7) * 170. / rows as f32;
             p.area(x - width / 2., y - height, width, height)
         };
-        fitted(ui, tex, rect);
-        ui.interact(rect, ui.id().with(&building.id), Sense::hover())
-            .on_hover_text(&building.name);
+        if let Some(tex) = tex {
+            fitted(ui, tex, rect);
+        } else {
+            ui.painter()
+                .rect_filled(rect, 2., Color32::from_black_alpha(180));
+            p.text(ui, rect, &building.name, 11., AMBER);
+        }
+        if !colony.occupation.vacant && selected.is_empty() {
+            let hit = plate(ui, rect, &building.id, &building.name).on_hover_text(&building.name);
+            if hit.hovered() {
+                ui.painter()
+                    .rect_stroke(rect, 2., Stroke::new(1_f32, AMBER), StrokeKind::Inside);
+            }
+            if hit.secondary_clicked() {
+                if let Some(body) = building
+                    .original_product
+                    .and(building.requires_tech.as_ref())
+                    .and_then(|id| c.techs().get(id))
+                    .and_then(|t| t.application)
+                    .and_then(|index| a.help_topics.get(index as usize))
+                    .filter(|s| !s.is_empty())
+                {
+                    return Some(ColonyAction::Help(format!("{}\n{body}", building.name)));
+                }
+                return Some(ColonyAction::Help(format!(
+                    "{}\nConstruction {} PP · upkeep {} BC before climate adjustments\nCommand capacity {:+}",
+                    building.name,
+                    building.cost,
+                    building.maintenance,
+                    building.effects.command_points
+                )));
+            }
+            if hit.clicked() {
+                return Some(ColonyAction::Sale(building.id.clone()));
+            }
+        }
     }
     picture(ui, &a.panels[&PanelArt::Colony], p.rect);
     if colony.occupation.vacant {
@@ -132,7 +168,13 @@ pub fn surface(
                 g.orion_score(colony.owner)
             )
         } else {
-            format!("Colony of {}     ·     {}", colony.name, race.name)
+            format!(
+                "Colony of {}     ·     {}     ·     Pop {} / {}",
+                colony.name,
+                race.name,
+                colony.population(),
+                y.max_population
+            )
         },
         14.,
         Color32::from_rgb(190, 183, 225),
@@ -176,127 +218,202 @@ pub fn surface(
             });
         }
     }
-    // An occupied orbit in the system strip opens that sister colony directly.
-    let strip = p.area(5., 22., 106., 62.);
-    let pending = ui
+    let strip = p.area(7., 24., 105., 122.);
+    let star = &g.stars()[&colony.star_id];
+    let next = ui
         .scope_builder(UiBuilder::new().max_rect(strip), |ui| {
-            ScrollArea::horizontal()
-                .id_salt(("sister worlds", colony.star_id))
+            ScrollArea::vertical()
+                .id_salt(("colony system", star.id))
                 .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        let mut target = None;
-                        for id in &g.stars()[&colony.star_id].planets {
-                            let world = &g.planets()[id];
-                            let Some(col) = world
-                                .colony_id
-                                .and_then(|id| g.colonies().get(&id))
-                                .filter(|col| col.owner == colony.owner && !col.outpost)
-                            else {
-                                continue;
-                            };
-                            let (area, resp) = ui.allocate_exact_size(
-                                vec2(30., 44.) * (p.rect.height() / 480.),
-                                Sense::click(),
-                            );
-                            let tex = &a.planets[world.climate as usize * 5 + world.size as usize];
-                            fitted(
-                                ui,
-                                tex,
-                                Rect::from_min_size(area.min, vec2(area.width(), area.width())),
-                            );
-                            let label = Rect::from_min_max(
-                                pos2(area.left(), area.top() + area.width()),
-                                area.max,
-                            );
-                            a.fonts[1].paint(
-                                ui.painter(),
-                                label,
-                                &format!("{}", world.orbit + 1),
-                                label.height(),
-                                if col.id == colony.id { AMBER } else { MUTED },
-                            );
-                            if resp.on_hover_text(&col.name).clicked() && col.id != colony.id {
-                                target = Some(ColonyAction::Sister(col.id));
+                    ui.spacing_mut().item_spacing.y = 0.;
+                    for id in &star.planets {
+                        let world = &g.planets()[id];
+                        let owned = world
+                            .colony_id
+                            .and_then(|id| g.colonies().get(&id))
+                            .filter(|col| col.owner == colony.owner && !col.outpost);
+                        let name = owned.map_or_else(
+                            || format!("{} {}", star.name, world.orbit + 1),
+                            |col| col.name.clone(),
+                        );
+                        let details = match world.body {
+                            Body::Planet => format!(
+                                "{:?} · {:?} · {:?} gravity",
+                                world.climate, world.richness, world.gravity
+                            ),
+                            Body::GasGiant => "Gas giant".into(),
+                            Body::AsteroidBelt => "Asteroid belt".into(),
+                        };
+                        let (rect, resp) = ui.allocate_exact_size(
+                            vec2(strip.width() - 3., strip.height() / 5.),
+                            Sense::click(),
+                        );
+                        let image = match world.body {
+                            Body::Planet => {
+                                &a.planets[world.climate as usize * 5 + world.size as usize]
                             }
+                            Body::GasGiant => &a.gas_giant,
+                            Body::AsteroidBelt => &a.belts[0],
+                        };
+                        fitted(
+                            ui,
+                            image,
+                            Rect::from_min_size(rect.min, Vec2::splat(rect.height())),
+                        );
+                        let label =
+                            Rect::from_min_max(rect.min + vec2(rect.height() + 2., 0.), rect.max);
+                        a.fonts[1].paint(
+                            ui.painter(),
+                            label,
+                            &name,
+                            rect.height() * 0.64,
+                            if *id == colony.planet_id {
+                                AMBER
+                            } else {
+                                MUTED
+                            },
+                        );
+                        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &name));
+                        if resp.on_hover_text(format!("{name} · {details}")).clicked() {
+                            return Some(match owned {
+                                Some(col) if col.id != colony.id => ColonyAction::Sister(col.id),
+                                _ => ColonyAction::Help(format!("{name}\n{details}")),
+                            });
                         }
-                        target
-                    })
-                    .inner
+                    }
+                    None
                 })
                 .inner
         })
         .inner;
-    if pending.is_some() {
-        return pending;
+    if next.is_some() {
+        return next;
     }
-    p.text(
-        ui,
-        p.area(5., 85., 107., 19.),
-        format!("{:?} · {:?}", planet.climate, planet.richness),
-        10.,
-        MUTED,
-    );
-    p.text(
-        ui,
-        p.area(6., 115., 107., 22.),
-        format!("Pop {} / {}", colony.population(), y.max_population),
-        13.,
-        Color32::WHITE,
-    );
-    p.text(
-        ui,
-        p.area(127., 30., 177., 25.),
-        "Colony output",
-        14.,
-        AMBER,
-    );
-    for (i, (label, value)) in [
-        ("Food", format!("{:+}", y.food_net)),
+    let resources = [
         (
-            "PP",
+            "Cash",
+            3,
+            y.gross_income - y.maintenance,
             format!(
-                "{} gross · {} cleanup · {} net",
-                y.gross_production, y.cleanup, y.production
+                "Gross income {} BC (including {} BC industry tax)\nUpkeep {} BC\nNet {:+} BC / turn",
+                y.gross_income,
+                y.tax,
+                y.maintenance,
+                y.gross_income - y.maintenance
             ),
         ),
-        ("Research", format!("{} RP", y.research)),
-    ]
-    .iter()
-    .enumerate()
-    {
-        p.text(
-            ui,
-            p.area(128., 61. + i as f32 * 20., 175., 20.),
-            format!("{label}   {value} / turn"),
-            12.,
-            Color32::WHITE,
+        (
+            "Food",
+            0,
+            y.food_net,
+            format!(
+                "Produced {} · demand {}\nLocal balance {:+} · imported {} · exported {}\nAfter deliveries {:+} food / turn",
+                y.food_produced, y.food_demand, y.local_net, y.imports, y.exports, y.food_net
+            ),
+        ),
+        (
+            "Industry",
+            1,
+            y.production,
+            format!(
+                "Gross {} PP · cleanup {} PP\nResident upkeep {} PP · replication {} PP · tax {} PP\nAvailable {} PP / turn",
+                y.gross_production,
+                y.cleanup,
+                y.industry_demand,
+                2 * y.replicated,
+                y.tax,
+                y.production
+            ),
+        ),
+        (
+            "Research",
+            2,
+            y.research,
+            format!(
+                "Scientists {} RP · facilities {} RP\nTotal {} RP / turn",
+                y.scientist_research,
+                y.research - y.scientist_research,
+                y.research
+            ),
+        ),
+    ];
+    for (i, (label, icon, total, detail)) in resources.into_iter().enumerate() {
+        let top = 32. + 30. * i as f32;
+        let rect = p.area(128., top, 174., 26.);
+        let magnitude = total.unsigned_abs();
+        let count = magnitude / 10 + magnitude % 10;
+        // A modded output too dense for individual icons still has its exact numeric label.
+        let visible = count.min(32);
+        let step = (61. / visible.saturating_sub(1).max(1) as f32).min(16.);
+        for index in 0..visible {
+            let entry = icon + if index < magnitude / 10 { 4 } else { 0 };
+            fitted(
+                ui,
+                &a.colony_icons[entry],
+                p.area(128. + index as f32 * step, top, 16., 23.),
+            );
+        }
+        a.fonts[1].paint(
+            ui.painter(),
+            p.area(207., top, 95., 25.),
+            &format!("{label} {total:+}"),
+            rect.height() * 0.62,
+            if total < 0 { Color32::LIGHT_RED } else { AMBER },
         );
+        if plate(ui, rect, label, label)
+            .on_hover_text(format!("{label} breakdown"))
+            .clicked()
+        {
+            return Some(ColonyAction::Help(format!(
+                "{} · {label}\n{detail}",
+                colony.name
+            )));
+        }
     }
-    let growth = y.turns_to_growth.map_or_else(
-        || format!("Growth {:+}k/turn", y.growth.values().sum::<i32>()),
-        |t| format!("Next citizen in {t}t"),
-    );
-    p.text(
-        ui,
-        p.area(128., 124., 175., 20.),
-        format!("{growth} · Morale {:+}%", y.morale),
-        10.,
-        MUTED,
-    );
-    p.text(
-        ui,
-        p.area(310., 29., 200., 26.),
-        "Population assignments",
-        13.,
+    let mood = p.area(310., 32., 200., 23.);
+    let gov = match race.government {
+        Government::Feudal => 0,
+        Government::Dictatorship => 1,
+        Government::Democracy => 2,
+        Government::Unification => 3,
+    };
+    fitted(ui, &a.colony_icons[19 + gov], p.area(310., 32., 23., 23.));
+    a.fonts[1].paint(
+        ui.painter(),
+        p.area(338., 32., 168., 23.),
+        &format!("Morale {:+}%", y.morale),
+        mood.height() * 0.7,
         AMBER,
     );
-    let picked = selected.and_then(|id| colony.residents.iter().find(|r| r.id == id));
+    if plate(ui, mood, "morale", "Colony morale").clicked() {
+        return Some(ColonyAction::Help(format!(
+            "{} · {:?}\nMorale {:+}% · growth {:+}k per turn",
+            colony.name,
+            race.government,
+            y.morale,
+            y.growth.values().sum::<i32>()
+        )));
+    }
+    let held = selected.clone();
+    let picked = held
+        .first()
+        .and_then(|id| colony.residents.iter().find(|r| r.id == *id));
+    if picked.is_some() && ui.input(|i| i.pointer.secondary_clicked()) {
+        selected.clear();
+        return None;
+    }
     let pointer = ui.input(|i| i.pointer.interact_pos());
     let released = ui.input(|i| i.pointer.any_released());
     let mut dropped = false;
     for (i, job) in Job::ALL.into_iter().enumerate() {
         let (label, portraits) = workforce_row(p, job);
-        let order = picked.map(|r| g.check_assignment(c, colony, r, job));
+        let order = picked.map(|_| {
+            colony
+                .residents
+                .iter()
+                .filter(|r| held.contains(&r.id))
+                .try_for_each(|r| g.check_assignment(c, colony, r, job))
+        });
         let color = match &order {
             Some(Ok(())) => Color32::LIGHT_GREEN,
             Some(Err(_)) => MUTED,
@@ -309,7 +426,15 @@ pub fn surface(
             11.,
             color,
         );
-        let target = ui.interact(label, ui.id().with(("job", i)), Sense::click());
+        let target = ui.interact(
+            if picked.is_some() {
+                label.union(portraits)
+            } else {
+                label
+            },
+            ui.id().with(("job", i)),
+            Sense::click(),
+        );
         if let Some(r) = picked {
             let hot = pointer.is_some_and(|pos| label.union(portraits).contains(pos));
             let reason = order.as_ref().and_then(|o| o.as_ref().err());
@@ -321,9 +446,9 @@ pub fn surface(
                     .apply_command(
                         c,
                         colony.owner,
-                        PlayerCommand::AssignResident {
+                        PlayerCommand::AssignResidents {
                             colony_id: colony.id,
-                            resident_id: r.id,
+                            residents: held.clone(),
                             job,
                         },
                     )
@@ -346,13 +471,13 @@ pub fn surface(
             };
             let clicked = target.on_hover_text(text).clicked();
             if clicked || (hot && released && ui.ctx().drag_stopped_id().is_some()) {
-                *command = Some(PlayerCommand::AssignResident {
+                *command = Some(PlayerCommand::AssignResidents {
                     colony_id: colony.id,
-                    resident_id: r.id,
+                    residents: held.clone(),
                     job,
                 });
                 if reason.is_none() {
-                    *selected = None;
+                    selected.clear();
                 }
                 dropped = true;
             }
@@ -375,22 +500,37 @@ pub fn surface(
             ui,
             strip,
             format!(
-                "{} #{} · {:?}     Choose a highlighted job     Esc to cancel",
+                "{} {} · {:?}     Choose a job     Esc to cancel",
+                held.len(),
                 species_label(g, c, colony.owner, r),
-                r.id.0,
                 r.job
             ),
             12.,
             Color32::WHITE,
         );
-        if ui
-            .put(p.area(500., 151., 110., 26.), Button::new("Transport…"))
-            .clicked()
+        if let (Some(pos), Some(tex)) = (
+            pointer,
+            Art::citizen(&a.citizens, &a.mod_portraits, c, &r.species, r.job as usize),
+        ) {
+            let rect = Rect::from_min_size(pos + vec2(12., 14.), vec2(27., 30.));
+            fitted(ui, tex, rect);
+            ui.painter().text(
+                rect.right_bottom(),
+                Align2::LEFT_BOTTOM,
+                held.len().to_string(),
+                FontId::proportional(14.),
+                Color32::WHITE,
+            );
+        }
+        if held.len() == 1
+            && ui
+                .put(p.area(500., 151., 110., 26.), Button::new("Transport…"))
+                .clicked()
         {
             return Some(ColonyAction::Transport);
         }
         if released && ui.ctx().drag_stopped_id().is_some() && !dropped {
-            *selected = None;
+            selected.clear();
         }
     }
     if let Some(item) = colony.build_queue.first() {
@@ -416,42 +556,77 @@ pub fn surface(
     } else {
         p.text(ui, p.area(526., 43., 102., 45.), "Idle", 13., MUTED);
     }
-    let change = p.area(518., 122., 65., 25.);
-    if plate(ui, change, "change", "Change production")
-        .on_hover_text("Change production")
-        .clicked()
-    {
-        return Some(ColonyAction::Change);
+    let owner = &g.empires()[&colony.owner];
+    let mut troop_x = 4.;
+    for (label, count, variant) in [
+        (
+            "Marines",
+            colony.occupation.marines,
+            usize::from(owner.known_techs.contains("powered_armor")),
+        ),
+        (
+            "Armor",
+            colony.occupation.armor,
+            2 + usize::from(owner.known_techs.contains("battleoids")),
+        ),
+    ] {
+        if count == 0 {
+            continue;
+        }
+        let visible = count.min(4);
+        let width = 28. * visible as f32 + 28.;
+        if let Some(tex) = race
+            .original_index
+            .and_then(|i| a.garrison_icons.get(i * 4 + variant))
+            .or_else(|| a.portrait(&race))
+        {
+            for i in 0..visible {
+                fitted(ui, tex, p.area(troop_x + 28. * i as f32, 440., 28., 39.));
+            }
+        }
+        let area = p.area(troop_x, 440., width, 39.);
+        a.fonts[1].paint(
+            ui.painter(),
+            p.area(troop_x + width - 28., 450., 28., 25.),
+            &count.to_string(),
+            area.height() * 0.45,
+            AMBER,
+        );
+        if plate(ui, area, label, label).on_hover_text(label).clicked() {
+            return Some(ColonyAction::Help(format!(
+                "{} garrison\n{} defending marines · {} armor",
+                colony.name, colony.occupation.marines, colony.occupation.armor
+            )));
+        }
+        troop_x += width + 4.;
     }
-    for rect in [p.area(589., 122., 42., 25.), p.area(552., 425., 86., 25.)] {
-        ui.painter()
-            .rect_filled(rect, 2., Color32::from_black_alpha(150));
-    }
-    if ui
-        .put(p.area(586., 122., 48., 25.), Button::new("Buy…"))
-        .clicked()
-        || ui
-            .put(
-                p.area(508., 424., 123., 25.),
-                Button::new(if colony.auto_build {
-                    "Auto Build · Sell…"
-                } else {
-                    "Manual · Sell…"
-                }),
-            )
-            .clicked()
+    for (i, (x, y, w, h, label, action)) in [
+        (
+            519.,
+            123.,
+            62.,
+            22.,
+            "Change production",
+            ColonyAction::Change,
+        ),
+        (
+            590.,
+            123.,
+            38.,
+            22.,
+            "Buy production",
+            ColonyAction::Accounts,
+        ),
+        (556., 459., 73., 20., "Return", ColonyAction::Return),
+        (556., 427., 73., 20., "Leaders", ColonyAction::Leaders),
+    ]
+    .into_iter()
+    .enumerate()
     {
-        return Some(ColonyAction::Accounts);
-    }
-    if plate(
-        ui,
-        p.area(550., 455., 89., 25.),
-        "return",
-        "Return to galaxy",
-    )
-    .clicked()
-    {
-        return Some(ColonyAction::Return);
+        let rect = p.area(x, y, w, h);
+        if super::console::face(ui, rect, rect, &a.surface_keys[i], label).clicked() {
+            return Some(action);
+        }
     }
     None
 }
@@ -484,7 +659,7 @@ fn resident_portraits(
         &[TextureHandle],
         &std::collections::BTreeMap<String, TextureHandle>,
     ),
-    selected: &mut Option<ResidentId>,
+    selected: &mut Vec<ResidentId>,
 ) {
     let (g, c) = catalogs;
     let residents = colony.residents.iter().filter(|r| r.job == job);
@@ -509,7 +684,15 @@ fn resident_portraits(
                         pos2(strip.left() + index as f32 * cell_width, portraits.top()),
                         vec2(cell_width, height),
                     );
-                    let hit = ui.interact(cell, ui.id().with(r.id), Sense::click_and_drag());
+                    let hit = ui.interact(
+                        cell,
+                        ui.id().with(r.id),
+                        if selected.is_empty() {
+                            Sense::click_and_drag()
+                        } else {
+                            Sense::hover()
+                        },
+                    );
                     if let Some(tex) = Art::citizen(art.0, art.1, c, &r.species, job as usize) {
                         fitted(ui, tex, cell.shrink(height / 23.));
                     } else {
@@ -519,7 +702,7 @@ fn resident_portraits(
                             ACCENT,
                         );
                     }
-                    if *selected == Some(r.id) {
+                    if selected.contains(&r.id) {
                         ui.painter().rect_stroke(
                             cell,
                             2.,
@@ -528,10 +711,25 @@ fn resident_portraits(
                         );
                     }
                     if hit.clicked() || hit.drag_started() {
-                        *selected = Some(r.id);
+                        *selected = if ui.input(|i| i.modifiers.shift) {
+                            vec![r.id]
+                        } else {
+                            colony
+                                .residents
+                                .iter()
+                                .skip_while(|next| next.id != r.id)
+                                .filter(|next| {
+                                    next.job == r.job
+                                        && next.species == r.species
+                                        && next.conquered == r.conquered
+                                        && next.specialty == r.specialty
+                                })
+                                .map(|next| next.id)
+                                .collect()
+                        };
                     }
                     hit.on_hover_text(format!(
-                        "{} #{} · {job:?}",
+                        "{} #{} · {job:?} · Shift for one",
                         species_label(g, c, colony.owner, r),
                         r.id.0
                     ));
@@ -607,7 +805,7 @@ mod tests {
                             &colony,
                             (&game, &catalog),
                             (&citizens, &Default::default()),
-                            &mut None,
+                            &mut Vec::new(),
                         );
                     }
                 });

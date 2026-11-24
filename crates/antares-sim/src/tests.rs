@@ -4092,3 +4092,32 @@ fn selected_transports_land_in_order_until_the_garrison_is_full() {
         g
     );
 }
+
+#[test]
+fn group_assignment_changes_only_the_validated_residents() {
+    let mut g = game();
+    let actor = g.player_empire;
+    let colony_id = ColonyId(0);
+    let residents = &mut g.colonies.get_mut(&colony_id).unwrap().residents;
+    let ids = [residents[0].id, residents[2].id];
+    let untouched = residents[1].clone();
+    residents[2].specialty = Some(Job::Worker);
+    let order = |job| PlayerCommand::AssignResidents {
+        colony_id,
+        residents: ids.to_vec(),
+        job,
+    };
+    rejected(
+        &mut g,
+        actor,
+        order(Job::Scientist),
+        CommandError::FixedSpecialty,
+    );
+    run(&mut g, order(Job::Worker));
+    let assigned = &g.colonies[&colony_id].residents;
+    assert_eq!(
+        (assigned[0].job, assigned[2].job),
+        (Job::Worker, Job::Worker)
+    );
+    assert_eq!(assigned[1], untouched);
+}

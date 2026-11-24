@@ -22,6 +22,7 @@ pub struct ColonyYields {
     pub food_net: i32,
     pub production: i32,
     pub research: i32,
+    pub scientist_research: i32,
     pub maintenance: i32,
     pub(crate) base_maintenance: i32,
     pub max_population: u32,

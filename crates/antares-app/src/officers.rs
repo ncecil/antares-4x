@@ -52,7 +52,7 @@ impl Personnel {
                 ui.separator();
                 ui.label(format!("Treasury  {} BC", g.empires()[&a].treasury));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button("Galaxy").clicked() {
+                    if ui.button("Return").clicked() {
                         action = Some(Action::Close)
                     }
                     if ui.button("Save").clicked() {

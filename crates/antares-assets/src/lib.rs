@@ -165,6 +165,7 @@ pub enum PanelArt {
     OrbitSelector,
     Colony,
     ColonySky,
+    Confirmation,
     Construction,
     Designer,
     TurnSummary,
@@ -206,6 +207,11 @@ pub struct AssetAtlas {
     pub home_names: Vec<String>,
     pub system_names: Vec<String>,
     pub panels: BTreeMap<PanelArt, RgbaImage>,
+    pub help_topics: Vec<String>,
+    pub garrison_icons: Vec<RgbaImage>,
+    pub colony_icons: Vec<RgbaImage>,
+    pub surface_keys: Vec<[RgbaImage; 2]>,
+    pub answer_keys: Vec<[RgbaImage; 2]>,
     pub workers: Vec<RgbaImage>,
     pub structures: BTreeMap<usize, RgbaImage>,
     pub housing: Vec<RgbaImage>,
@@ -250,22 +256,24 @@ impl AssetAtlas {
                     .collect(),
             })
         })?;
-        let keys = |archive: &InstalledArchive, entries: std::ops::RangeInclusive<usize>| {
+        let keys = |archive: &InstalledArchive,
+                    entries: std::ops::RangeInclusive<usize>,
+                    colors: &Palette| {
             entries
                 .map(|i| {
                     archive.decode(i, |e| {
                         Ok([
-                            lbx::decode_keyframe(e, &palette, 0)?,
-                            lbx::decode_keyframe(e, &palette, 1)?,
+                            lbx::decode_keyframe(e, colors, 0)?,
+                            lbx::decode_keyframe(e, colors, 1)?,
                         ])
                     })
                 })
                 .collect::<Result<Vec<_>, _>>()
         };
-        let console_keys = keys(&buffer, 1..=10)?;
+        let console_keys = keys(&buffer, 1..=10, &palette)?;
         let game = install.archive("GAME.LBX")?;
         let game_menu = game.decode(0, |e| decode_sprite(e, &palette))?;
-        let game_keys = keys(&game, 1..=6)?;
+        let game_keys = keys(&game, 1..=6, &palette)?;
         let starbg = install.archive("STARBG.LBX")?;
         let names = install.archive("STARNAME.LBX")?;
         let ships = install.archive("SHIPS.LBX")?;
@@ -306,6 +314,7 @@ impl AssetAtlas {
         }
         for (panel, name, index, pal) in [
             (Colony, "COLPUPS.LBX", 5, &colony_palette),
+            (Confirmation, "CONFIRM.LBX", 0, &colony_palette),
             (ColonySky, "COLONY2.LBX", 49, &colony_palette),
             (Construction, "COLBLDG.LBX", 0, &colony_palette),
             (Designer, "DESIGN.LBX", 0, &palette),
@@ -313,6 +322,9 @@ impl AssetAtlas {
         ] {
             panels.insert(panel, picture(name, index, pal)?);
         }
+        let confirm_colors = install
+            .archive("CONFIRM.LBX")?
+            .decode(0, |e| lbx::sprite_palette(e, &colony_palette))?;
         let news = install.archive("EVENTS.LBX")?;
         let news_palette = news.decode(0, |e| lbx::sprite_palette(e, &base))?;
         panels.insert(
@@ -466,6 +478,26 @@ impl AssetAtlas {
                         })
                 })
                 .collect::<Result<_, _>>()?,
+            help_topics: install.archive("HELP.LBX")?.decode(0, lbx::help_topics)?,
+            garrison_icons: install.archive("RACEICON.LBX")?.sprites(
+                &colony_palette,
+                (0..13).flat_map(|race| (7..=10).map(move |i| race * 13 + i)),
+            )?,
+            colony_icons: install
+                .archive("COLONY2.LBX")?
+                .sprites(&colony_palette, 0..27)?,
+            surface_keys: [1, 2, 4, 21]
+                .into_iter()
+                .map(|i| {
+                    install.archive("COLPUPS.LBX")?.decode(i, |e| {
+                        Ok([
+                            lbx::decode_keyframe(e, &colony_palette, 0)?,
+                            lbx::decode_keyframe(e, &colony_palette, 1)?,
+                        ])
+                    })
+                })
+                .collect::<Result<_, AssetError>>()?,
+            answer_keys: keys(&install.archive("CONFIRM.LBX")?, 1..=2, &confirm_colors)?,
             workers: install.archive("RACEICON.LBX")?.sprites(
                 &colony_palette,
                 (0..13)
@@ -481,7 +513,7 @@ impl AssetAtlas {
                 .map(|i| buffer.decode(91, |e| lbx::decode_keyframe(e, &palette, i)))
                 .collect::<Result<_, _>>()?,
             system_flags: buffer.sprites(&palette, 35..51)?,
-            fleet_keys: (58..=72).zip(keys(&buffer, 58..=72)?).collect(),
+            fleet_keys: (58..=72).zip(keys(&buffer, 58..=72, &palette)?).collect(),
             system_close: [
                 buffer.decode(82, |e| decode_sprite(e, &palette))?,
                 buffer.decode(82, |e| lbx::decode_keyframe(e, &palette, 1))?,
