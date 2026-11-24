@@ -172,7 +172,7 @@ app="$repo/target/debug/antares-app"
 "$app" --data-dir "$run/missing-install" --save "$repo/saves/m5/frontier.json"
 ```
 
-If the frontier fixture is missing, run `(cd "$repo" && cargo run --release -p antares-sim --example m5_playtest -- saves/m5)`. To try a pack mismatch, select an Aerial slot with only vanilla active. Choose **Change packs…**, activate Heliograph, then **Retry requested save**. [Original controls and installed-client results](docs/presentation-audit.md#m12-title-and-setup)
+If the frontier fixture is missing, run `(cd "$repo" && cargo run --release -p antares-sim --example m5_playtest -- saves/m5)`. To try a pack mismatch, select an Aerial slot with only vanilla active. Choose **Change packs**, add Heliograph and **Apply order** to reopen the selected save. [Original controls and installed-client results](docs/presentation-audit.md#m12-title-and-setup)
 
 ## Milestone 11 empire management
 

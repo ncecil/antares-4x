@@ -13,7 +13,7 @@ impl Setup {
         c: &ContentRegistry,
         a: &Art,
         active: bool,
-        failed: Option<&(PathBuf, String)>,
+        failed: Option<&LoadFailure>,
     ) -> Option<SetupAction> {
         CentralPanel::default()
             .frame(Frame::NONE)
@@ -94,19 +94,36 @@ impl Setup {
                             action = Some(choice);
                         }
                     }
-                    if let Some((path, reason)) = failed {
+                    if let Some(failure) = failed {
                         let rect = p.area(43., 238., 330., 148.);
                         ui.painter()
                             .rect_filled(rect, 4., Color32::from_rgb(19, 25, 31));
                         let mut child = ui.new_child(UiBuilder::new().max_rect(rect.shrink(7.)));
-                        child.strong("Could not open campaign");
-                        child.label(path.display().to_string());
+                        let (_, head) = child.allocate_space(vec2(child.available_width(), 22.));
+                        a.fonts[1].paint(
+                            child.painter(),
+                            head,
+                            "Could not open campaign",
+                            head.height(),
+                            AMBER,
+                        );
+                        child
+                            .add(Label::new(failure.path.display().to_string()).truncate())
+                            .on_hover_text(failure.path.display().to_string());
                         ScrollArea::vertical()
                             .max_height(rect.height() * 0.40)
-                            .show(&mut child, |ui| ui.colored_label(AMBER, reason));
-                        if child.button("Retry requested save").clicked() {
-                            action = Some(SetupAction::RetryLoad);
-                        }
+                            .show(&mut child, |ui| ui.colored_label(AMBER, &failure.message));
+                        child.horizontal(|ui| {
+                            if failure.mismatch
+                                && crate::management::action_key(ui, a, "Change packs", true)
+                                    .clicked()
+                            {
+                                action = Some(SetupAction::RepairPacks);
+                            }
+                            if crate::management::action_key(ui, a, "Retry save", true).clicked() {
+                                action = Some(SetupAction::RetryLoad);
+                            }
+                        });
                     }
                     return action;
                 }
@@ -250,22 +267,35 @@ impl Setup {
                 }
                 let extra = p.area(99., 423., 438., 35.);
                 ui.painter()
-                    .rect_filled(extra, 4., Color32::from_black_alpha(205));
-                let mut row = ui.new_child(
-                    UiBuilder::new()
-                        .max_rect(extra.shrink(4.))
-                        .layout(Layout::left_to_right(Align::Center)),
+                    .rect_filled(extra, 2., Color32::from_rgb(21, 29, 34));
+                let seed = p.area(104., 428., 46., 24.);
+                a.fonts[1].paint(ui.painter(), seed, "Seed", seed.height() * 0.78, AMBER);
+                ui.put(
+                    p.area(155., 428., 153., 24.),
+                    TextEdit::singleline(&mut self.seed).hint_text("Random"),
                 );
-                row.label("Seed");
-                row.add(
-                    TextEdit::singleline(&mut self.seed)
-                        .desired_width(extra.width() * 0.22)
-                        .hint_text("Random"),
+                let toggle = p.area(321., 428., 207., 24.);
+                let mut row = ui.new_child(UiBuilder::new().max_rect(toggle));
+                if !tactical {
+                    row.disable();
+                }
+                let hit = plate(&mut row, toggle, "initiative", "Ship initiative");
+                picture(
+                    &row,
+                    &a.session_keys[0][usize::from(self.founding.initiative && tactical)],
+                    p.area(327., 433., 24., 14.),
                 );
-                row.add_enabled(
-                    tactical,
-                    Checkbox::new(&mut self.founding.initiative, "Ship initiative"),
+                let text = p.area(357., 429., 166., 22.);
+                a.fonts[1].paint(
+                    ui.painter(),
+                    text,
+                    "Ship initiative",
+                    text.height() * 0.76,
+                    if tactical { Color32::WHITE } else { art::MUTED },
                 );
+                if hit.clicked() {
+                    self.founding.initiative ^= true;
+                }
                 if field(
                     ui,
                     p,

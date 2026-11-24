@@ -21,6 +21,13 @@ pub enum SaveError {
     Json(#[from] serde_json::Error),
     #[error("save file I/O failed: {0}")]
     Io(#[from] std::io::Error),
+    #[error(
+        "Campaign expects {expected}. Available: {available}. Activate the listed versions in that order (one --pack DIRECTORY each), then reopen this save."
+    )]
+    PackMismatch {
+        expected: Box<PackSet>,
+        available: Box<PackSet>,
+    },
     #[error("invalid saved state: {0}")]
     InvalidState(String),
 }
@@ -82,10 +89,10 @@ impl GameState {
             }
         };
         if !available.accepts_pack_set(expected) {
-            return Err(SaveError::InvalidState(format!(
-                "Campaign expects {expected}. Available: {}. Activate the listed versions in that order (one --pack DIRECTORY each), then reopen this save.",
-                available.packs
-            )));
+            return Err(SaveError::PackMismatch {
+                expected: Box::new(expected.clone()),
+                available: Box::new(available.packs.clone()),
+            });
         }
         save.state.packs = available.packs.clone();
         let content = Some(available);

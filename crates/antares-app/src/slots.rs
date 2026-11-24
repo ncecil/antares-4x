@@ -103,6 +103,7 @@ pub struct Slots {
     draft: String,
     overwrite: bool,
     quick: bool,
+    pub mismatch: bool,
     pub error: Option<String>,
 }
 impl Slots {
@@ -124,6 +125,7 @@ impl Slots {
             draft,
             overwrite: false,
             quick: false,
+            mismatch: false,
             error: None,
         }
     }
@@ -298,7 +300,9 @@ impl Slots {
                             .max_height(side.height() * 0.32)
                             .show(&mut pane, |ui| ui.colored_label(AMBER, error));
                         if !self.save
-                            && pane.button("Change packs…").clicked()
+                            && self.mismatch
+                            && crate::management::action_key(&mut pane, a, "Change packs", true)
+                                .clicked()
                             && let Some(path) = self.destination()
                         {
                             action = Some(Action::Packs(path));

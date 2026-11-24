@@ -1,4 +1,5 @@
 use super::*;
+use crate::management::{action_key, utility_dialog};
 use antares_assets::RgbaImage;
 use std::collections::BTreeMap;
 
@@ -71,6 +72,7 @@ impl InstalledNames {
 #[derive(Default)]
 pub struct Manager {
     pub order: Vec<PathBuf>,
+    pub retry: Option<PathBuf>,
     entry: String,
     error: String,
 }
@@ -81,92 +83,108 @@ impl Manager {
             ..Default::default()
         }
     }
-    pub fn show(&mut self, ctx: &Context, root: &Path) -> Option<bool> {
+    pub fn show(&mut self, ctx: &Context, a: &Art, root: &Path) -> Option<bool> {
         let mut action = None;
-        Modal::new("content-packs".into()).show(ctx, |ui| {
-            ui.set_width(590.0_f32.min(ctx.screen_rect().width() - 64.));
-            ui.heading("Content packs");
-            ui.label("Vanilla loads first. Later packs replace matching records.");
-            ScrollArea::vertical()
-                .max_height(ctx.screen_rect().height() * 0.44)
-                .show(ui, |ui| {
-                    let mut change = None;
-                    for (i, path) in self.order.iter().enumerate() {
-                        ui.horizontal(|ui| {
-                            if ui.add_enabled(i > 0, Button::new("Up")).clicked() {
-                                change = Some((i, Some(i - 1)));
+        let modal = utility_dialog(
+            ctx,
+            a,
+            "content-packs",
+            "Content packs",
+            vec2(610., 390.),
+            |ui| {
+                ui.label("Vanilla loads first. Later packs replace matching records.");
+                ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .max_height(ui.available_height() * 0.51)
+                    .show(ui, |ui| {
+                        let mut change = None;
+                        for (i, path) in self.order.iter().enumerate() {
+                            ui.push_id(i, |ui| {
+                                ui.horizontal(|ui| {
+                                    if action_key(ui, a, "Up", i > 0).clicked() {
+                                        change = Some((i, Some(i - 1)));
+                                    }
+                                    if action_key(ui, a, "Down", i + 1 < self.order.len()).clicked()
+                                    {
+                                        change = Some((i, Some(i + 1)));
+                                    }
+                                    if action_key(ui, a, "Remove", true).clicked() {
+                                        change = Some((i, None));
+                                    }
+                                    ui.add(
+                                        Label::new(
+                                            path.file_name().unwrap_or_default().to_string_lossy(),
+                                        )
+                                        .truncate(),
+                                    )
+                                    .on_hover_text(path.display().to_string());
+                                })
+                            });
+                        }
+                        if let Some((i, to)) = change {
+                            if let Some(j) = to {
+                                self.order.swap(i, j);
+                            } else {
+                                self.order.remove(i);
                             }
-                            if ui
-                                .add_enabled(i + 1 < self.order.len(), Button::new("Down"))
+                        }
+                        let mut available = std::fs::read_dir(root)
+                            .into_iter()
+                            .flatten()
+                            .flatten()
+                            .filter_map(|e| e.path().canonicalize().ok())
+                            .filter(|p| p.join("pack.toml").is_file())
+                            .collect::<Vec<_>>();
+                        available.sort();
+                        for path in available {
+                            if !self.order.contains(&path)
+                                && action_key(
+                                    ui,
+                                    a,
+                                    &format!(
+                                        "Add {}",
+                                        path.file_name().unwrap_or_default().to_string_lossy()
+                                    ),
+                                    true,
+                                )
                                 .clicked()
                             {
-                                change = Some((i, Some(i + 1)));
+                                self.order.push(path);
                             }
-                            if ui.button("Remove").clicked() {
-                                change = Some((i, None));
-                            }
-                            ui.label(path.display().to_string());
-                        });
-                    }
-                    if let Some((i, to)) = change {
-                        if let Some(j) = to {
-                            self.order.swap(i, j);
-                        } else {
-                            self.order.remove(i);
                         }
-                    }
-                    let mut available = std::fs::read_dir(root)
-                        .into_iter()
-                        .flatten()
-                        .flatten()
-                        .filter_map(|e| e.path().canonicalize().ok())
-                        .filter(|p| p.join("pack.toml").is_file())
-                        .collect::<Vec<_>>();
-                    available.sort();
-                    for path in available {
-                        if !self.order.contains(&path)
-                            && ui
-                                .button(format!(
-                                    "Add {}",
-                                    path.file_name().unwrap_or_default().to_string_lossy()
-                                ))
-                                .clicked()
-                        {
-                            self.order.push(path);
-                        }
+                    });
+                ui.horizontal(|ui| {
+                    ui.add(
+                        TextEdit::singleline(&mut self.entry)
+                            .hint_text("Pack directory")
+                            .desired_width(ui.available_width() * 0.68),
+                    );
+                    if action_key(ui, a, "Add path", !self.entry.trim().is_empty()).clicked() {
+                        self.order.push(PathBuf::from(self.entry.trim()));
+                        self.entry.clear();
                     }
                 });
-            ui.horizontal(|ui| {
-                ui.add(
-                    TextEdit::singleline(&mut self.entry)
-                        .hint_text("Pack directory")
-                        .desired_width(370.),
-                );
-                if ui
-                    .add_enabled(!self.entry.trim().is_empty(), Button::new("Add path"))
-                    .clicked()
-                {
-                    self.order.push(PathBuf::from(self.entry.trim()));
-                    self.entry.clear();
+                if !self.error.is_empty() {
+                    ScrollArea::vertical()
+                        .id_salt("pack error")
+                        .max_height(50.)
+                        .show(ui, |ui| ui.colored_label(AMBER, &self.error));
                 }
-            });
-            if !self.error.is_empty() {
-                ui.colored_label(AMBER, &self.error);
-            }
-            ui.horizontal(|ui| {
-                if ui.add(primary("Apply order")).clicked() {
-                    action = Some(true);
-                }
-                if ui.button("Vanilla only").clicked() {
-                    self.order.clear();
-                    action = Some(true);
-                }
-                if ui.button("Cancel").clicked() {
-                    action = Some(false);
-                }
-            });
-        });
-        action
+                ui.horizontal(|ui| {
+                    if action_key(ui, a, "Apply order", true).clicked() {
+                        action = Some(true);
+                    }
+                    if action_key(ui, a, "Vanilla only", true).clicked() {
+                        self.order.clear();
+                        action = Some(true);
+                    }
+                    if action_key(ui, a, "Cancel", true).clicked() {
+                        action = Some(false);
+                    }
+                });
+            },
+        );
+        action.or_else(|| modal.should_close().then_some(false))
     }
     pub fn failure(&mut self, error: String) {
         self.error = error;

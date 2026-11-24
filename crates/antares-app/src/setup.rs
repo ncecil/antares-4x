@@ -6,6 +6,7 @@ pub(crate) use people::trait_grid;
 pub(super) enum SetupAction {
     Intro,
     RetryLoad,
+    RepairPacks,
     Packs,
     Resume,
     Hall,
@@ -140,7 +141,7 @@ impl Setup {
         c: &ContentRegistry,
         art: &Art,
         can_resume: bool,
-        load_error: Option<&(PathBuf, String)>,
+        load_error: Option<&LoadFailure>,
     ) -> Option<SetupAction> {
         if matches!(self.page, Page::Title | Page::Galaxy) {
             return self.front(ctx, c, art, can_resume, load_error);

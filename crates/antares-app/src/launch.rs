@@ -87,25 +87,40 @@ impl eframe::App for Locate {
             client.update(ctx, frame);
             return;
         }
-        CentralPanel::default().show(ctx, |ui| {
-            ui.set_max_width(700.);
-            ui.add_space(22.);
-            ui.heading("Locate Master of Orion II");
-            if let Some(path) = &self.cli.save {
-                ui.label(format!("After repair, open {}", path.display()));
-            } else {
-                ui.label("After repair, continue to the title screen.");
-            }
-            ui.separator();
-            ui.label("Enter the Steam or GOG installation directory, or the data directory containing the original LBX files.");
-            ui.colored_label(AMBER, &self.error);
-            ui.label("Installation directory");
-            let width = ui.available_width().min(660.);
-            let input = ui.add(TextEdit::singleline(&mut self.directory).desired_width(width));
-            let submitted = input.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-            if ui.button("Open installation").clicked() || submitted {
-                self.load(ctx, true);
-            }
+        CentralPanel::default().frame(Frame::NONE.fill(Color32::from_rgb(12, 20, 28))).show(ctx, |ui| {
+            let size = ui.available_size().min(vec2(690., 265.));
+            let rect = Rect::from_center_size(ui.max_rect().center(), size);
+            let mut panel = ui.new_child(UiBuilder::new().max_rect(rect));
+            Frame::group(panel.style()).fill(Color32::from_rgb(25, 36, 45))
+                .stroke(Stroke::new(1_f32, Color32::from_rgb(104, 117, 120)))
+                .inner_margin(18).show(&mut panel, |ui| {
+                ui.set_width(size.x - 40.);
+                ui.style_mut().text_styles.insert(TextStyle::Body, FontId::proportional(16.));
+                ui.style_mut().text_styles.insert(TextStyle::Button, FontId::proportional(16.));
+                ui.heading(RichText::new("Locate Master of Orion II").color(AMBER));
+                ui.add_space(6.);
+                ui.label("Choose the Steam or GOG installation, or its directory containing the original LBX files.");
+                ScrollArea::vertical().max_height(86.).show(ui, |ui| {
+                    ui.colored_label(Color32::LIGHT_RED, &self.error);
+                    if let Some(path) = &self.cli.save {
+                        ui.label(format!("After repair, open {}", path.display()));
+                    } else {
+                        ui.label("After repair, return to the title screen.");
+                    }
+                });
+                ui.separator();
+                ui.label("Installation directory");
+                let input = ui.add(TextEdit::singleline(&mut self.directory).desired_width(ui.available_width()));
+                let submitted = input.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                ui.horizontal(|ui| {
+                    if ui.add(primary("Open installation")).clicked() || submitted {
+                        self.load(ctx, true);
+                    }
+                    if ui.button("Quit").clicked() || ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+                        ctx.send_viewport_cmd(ViewportCommand::Close);
+                    }
+                });
+            });
         });
     }
 }

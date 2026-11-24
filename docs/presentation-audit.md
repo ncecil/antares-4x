@@ -20,6 +20,10 @@ Formatting, strict workspace Clippy and all 156 tests passed on the combined rev
 
 The ordinary loader now accepts both generations of schema-1 fingerprints for the active ordered packs. Schema 2 hashes the merged catalogs with the Tech Review artwork coordinates omitted. A new slot written from the M8 Human opening retained its campaign ID. The unmodified Human and Heliograph openings reached Sol and Cirrus, their endings scored 443 and 321, and the intervening Heliograph checkpoint and long Unicode ending also opened. The developed Psilon checkpoint requires accepting Mutation and choosing research before visiting Naga. [Coordinator reproduction](../.local/playtests/presentation-coordinator/pack-comparison.txt) · [Installed replays](../.local/playtests/m18/)
 
+### M18 title utilities and recovery
+
+Packs and Audio use the installed confirmation frame and variable-width metal keys. Text entry, scrolling, and the two volume sliders retain keyboard input. Reordering two overlays persisted when Packs reopened. A wrong pack order kept the repair dialog open. Escape returned to the selected Iris slot, and applying Heliograph opened that slot directly. Repairing a missing install reached the title. Repairing the truncated COMBAT archive reached the requested Xami campaign. On New Game the entered seed 731 and ship initiative survived a trip back from race selection and reached the new campaign. [Original setup](../.local/references/moo2/frames/setup.png) · [Slot repair](../.local/playtests/m18/repaired-slot-final-wide.png) · [Compact setup](../.local/playtests/m18/retained-seed.png) · [Audio](../.local/playtests/m18/final-audio-retained.png)
+
 ## Work by screen
 
 Scope and estimate one screen or a small family of related screens at a time. Each group can be opened directly from the menu or an appropriate save. The numbered items refer to the detailed [control inventory](#control-inventory). The groups below are independently reviewable.

@@ -313,36 +313,72 @@ impl Audio {
         }
         self.apply_levels();
     }
-    pub fn controls(&mut self, ctx: &Context) {
+    pub fn controls(&mut self, ctx: &Context, a: &crate::art::Art) {
         if !self.settings_open {
             return;
         }
-        let mut open = true;
-        egui::Window::new("Audio")
-            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-            .open(&mut open)
-            .collapsible(false)
-            .show(ctx, |ui| {
+        use crate::management::{action_key, utility_dialog};
+        let m = utility_dialog(
+            ctx,
+            a,
+            "audio output",
+            "Audio output",
+            egui::vec2(
+                425.,
+                if self.diagnostic.is_some() {
+                    280.
+                } else {
+                    215.
+                },
+            ),
+            |ui| {
                 let previous = self.levels;
-                let music =
-                    ui.add(egui::Slider::new(&mut self.levels.music, 0..=100).text("Music"));
-                let sound =
-                    ui.add(egui::Slider::new(&mut self.levels.sound, 0..=100).text("Sound"));
-                let mute = ui.checkbox(&mut self.levels.muted, "Mute");
-                if music.changed() || sound.changed() || mute.changed() {
+                for (label, value) in [
+                    ("Music", &mut self.levels.music),
+                    ("Sound", &mut self.levels.sound),
+                ] {
+                    ui.horizontal(|ui| {
+                        let (_, r) = ui.allocate_space(egui::vec2(64., 24.));
+                        a.fonts[1].paint(ui.painter(), r, label, 18., egui::Color32::WHITE);
+                        ui.add(egui::Slider::new(value, 0..=100));
+                    });
+                }
+                ui.horizontal(|ui| {
+                    if action_key(
+                        ui,
+                        a,
+                        if self.levels.muted { "Unmute" } else { "Mute" },
+                        true,
+                    )
+                    .clicked()
+                    {
+                        self.levels.muted ^= true;
+                    }
+                    if action_key(ui, a, "Preview sound", true).clicked() {
+                        self.cue(40);
+                    }
+                });
+                if previous.music != self.levels.music
+                    || previous.sound != self.levels.sound
+                    || previous.muted != self.levels.muted
+                {
                     self.publish_levels(previous);
                 }
-                if ui.button("Preview sound").clicked() {
-                    self.cue(40);
-                }
                 if let Some(d) = &self.diagnostic {
-                    ui.label(d);
+                    egui::ScrollArea::vertical()
+                        .max_height(52.)
+                        .show(ui, |ui| ui.label(d));
                 }
-                if ui.button("Retry audio output").clicked() {
-                    self.diagnostic = None;
-                    self.reopen();
-                }
-            });
-        self.settings_open = open;
+                ui.horizontal(|ui| {
+                    if action_key(ui, a, "Retry audio output", true).clicked() {
+                        self.diagnostic = None;
+                        self.reopen();
+                    }
+                    action_key(ui, a, "Return", true).clicked()
+                })
+                .inner
+            },
+        );
+        self.settings_open = !(m.inner || m.should_close());
     }
 }

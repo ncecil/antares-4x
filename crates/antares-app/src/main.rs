@@ -128,6 +128,12 @@ struct Notice {
     save_success: bool,
 }
 
+struct LoadFailure {
+    path: PathBuf,
+    message: String,
+    mismatch: bool,
+}
+
 struct Client {
     intro: Option<endgame::Film>,
     hall: Option<hall::Hall>,
@@ -145,7 +151,7 @@ struct Client {
     campaign: Option<Campaign>,
     in_setup: bool,
     notice: Option<Notice>,
-    load_error: Option<(PathBuf, String)>,
+    load_error: Option<LoadFailure>,
 }
 impl Client {
     fn new(
@@ -220,36 +226,54 @@ impl Client {
             save_success: true,
         });
     }
+    fn finish_previous(&mut self) -> Result<(), String> {
+        let previous = self
+            .suspended
+            .as_ref()
+            .map_or(&self.content, |saved| &saved.0);
+        if let Some(campaign) = &mut self.campaign {
+            campaign.finish_menu(previous, &mut self.preferences)?;
+        }
+        Ok(())
+    }
+    fn open_game(&mut self, path: &Path, game: GameState) {
+        self.load_error = None;
+        self.campaign = Some(Campaign::new(game, &self.content, &self.preferences));
+        self.in_setup = false;
+        self.suspended = None;
+        self.slots = None;
+        self.slot_notice("Loaded", path);
+    }
     fn load(&mut self, path: &Path) {
-        let result = std::fs::read_to_string(path)
-            .map_err(antares_sim::SaveError::from)
-            .and_then(|json| GameState::load_campaign_json(&json, Some(&self.content)));
-        match result {
-            Ok(game) => {
-                let previous = self
-                    .suspended
-                    .as_ref()
-                    .map_or(&self.content, |saved| &saved.0);
-                if let Some(campaign) = &mut self.campaign
-                    && let Err(e) = campaign.finish_menu(previous, &mut self.preferences)
-                {
-                    self.load_error = Some((path.to_owned(), e));
-                    return;
+        match read_campaign(path, &self.content) {
+            Ok(game) => match self.finish_previous() {
+                Ok(()) => self.open_game(path, game),
+                Err(e) => {
+                    self.load_error = Some(LoadFailure {
+                        path: path.to_owned(),
+                        message: e,
+                        mismatch: false,
+                    })
                 }
-                self.load_error = None;
-                self.campaign = Some(Campaign::new(game, &self.content, &self.preferences));
-                self.in_setup = false;
-                self.suspended = None;
-                self.slot_notice("Loaded", path);
-            }
+            },
             Err(e) => {
-                self.load_error = Some((path.to_owned(), e.to_string()));
+                self.load_error = Some(LoadFailure {
+                    path: path.to_owned(),
+                    message: e.to_string(),
+                    mismatch: matches!(e, antares_sim::SaveError::PackMismatch { .. }),
+                });
                 if !self.in_setup {
                     self.notify(e.to_string());
                 }
             }
         }
     }
+}
+fn read_campaign(
+    path: &Path,
+    content: &ContentRegistry,
+) -> Result<GameState, antares_sim::SaveError> {
+    GameState::load_campaign_json(&std::fs::read_to_string(path)?, Some(content))
 }
 impl eframe::App for Client {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
@@ -308,10 +332,18 @@ impl eframe::App for Client {
                     .as_ref()
                     .and_then(|c| c.track(&self.preferences)),
             );
-            self.audio.controls(ctx);
+            self.audio.controls(ctx, &self.art);
             return;
         }
-        if let Some(mut slots) = self.slots.take() {
+        if self.manager.is_some() {
+            CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                art::picture(
+                    ui,
+                    &self.art.panels[&art::PanelArt::Title],
+                    art::Panel::scene(ui).rect,
+                );
+            });
+        } else if let Some(mut slots) = self.slots.take() {
             CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
                 if self.in_setup {
                     art::picture(ui, &self.art.panels[&art::PanelArt::Title], ui.max_rect());
@@ -344,19 +376,18 @@ impl eframe::App for Client {
                 }
                 Some(slots::Action::Load(path)) => {
                     self.load(&path);
-                    if let Some((_, e)) = &self.load_error {
-                        slots.error = Some(e.clone());
+                    if let Some(e) = &self.load_error {
+                        slots.mismatch = e.mismatch;
+                        slots.error = Some(e.message.clone());
                         self.notice = None;
                         self.slots = Some(slots);
                     }
                 }
                 Some(slots::Action::Packs(path)) => {
-                    if let Some(e) = slots.error {
-                        self.load_error = Some((path, e));
-                    }
-                    self.in_setup = true;
-                    self.setup = Setup::new(&self.content);
-                    self.manager = Some(packs::Manager::new(&self.paths));
+                    let mut manager = packs::Manager::new(&self.paths);
+                    manager.retry = Some(path);
+                    self.manager = Some(manager);
+                    self.slots = Some(slots);
                 }
                 None => self.slots = Some(slots),
             }
@@ -444,8 +475,8 @@ impl eframe::App for Client {
                     }
                 }
                 Some(SetupAction::RetryLoad) => {
-                    if let Some((path, _)) = self.load_error.take() {
-                        self.load(&path);
+                    if let Some(error) = self.load_error.take() {
+                        self.load(&error.path);
                     }
                 }
                 Some(SetupAction::Audio) => self.audio.settings_open = true,
@@ -460,6 +491,11 @@ impl eframe::App for Client {
                     } else {
                         self.load(&audio::profile_dir().join("continue.json"));
                     }
+                }
+                Some(SetupAction::RepairPacks) => {
+                    let mut manager = packs::Manager::new(&self.paths);
+                    manager.retry = self.load_error.as_ref().map(|e| e.path.clone());
+                    self.manager = Some(manager);
                 }
                 Some(SetupAction::Packs) => self.manager = Some(packs::Manager::new(&self.paths)),
                 Some(SetupAction::Start) => match self.setup.generate(&self.content) {
@@ -495,13 +531,30 @@ impl eframe::App for Client {
             let root = std::env::var_os("ANTARES_MOD_DIR")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("mods"));
-            match manager.show(ctx, &root) {
+            match manager.show(ctx, &self.art, &root) {
                 Some(false) => self.manager = None,
                 Some(true) => match packs::Catalog::load(self.base_pack.as_deref(), &manager.order)
                 {
                     Ok(mut catalog) => {
                         self.names.apply(&mut catalog.rules);
-                        if self.campaign.is_some() && self.suspended.is_none() {
+                        let retry = if let Some(path) = manager.retry.clone() {
+                            match read_campaign(&path, &catalog.rules) {
+                                Ok(game) => Some((path, game)),
+                                Err(e) => {
+                                    manager.failure(e.to_string());
+                                    return;
+                                }
+                            }
+                        } else {
+                            None
+                        };
+                        if retry.is_some()
+                            && let Err(e) = self.finish_previous()
+                        {
+                            self.manager.as_mut().unwrap().failure(e);
+                            return;
+                        }
+                        if retry.is_none() && self.campaign.is_some() && self.suspended.is_none() {
                             self.suspended = Some((
                                 self.content.clone(),
                                 self.paths.clone(),
@@ -513,6 +566,9 @@ impl eframe::App for Client {
                         self.content = catalog.rules.into();
                         self.setup = Setup::new(&self.content);
                         self.manager = None;
+                        if let Some((path, game)) = retry {
+                            self.open_game(&path, game);
+                        }
                     }
                     Err(e) => manager.failure(e),
                 },
@@ -527,7 +583,7 @@ impl eframe::App for Client {
                 .as_ref()
                 .and_then(|c| c.track(&self.preferences)),
         );
-        self.audio.controls(ctx);
+        self.audio.controls(ctx, &self.art);
         if self.notice.as_ref().is_some_and(|n| n.save_success)
             && self.campaign.as_ref().is_some_and(Campaign::covers_map)
         {

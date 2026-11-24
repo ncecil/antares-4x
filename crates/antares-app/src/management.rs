@@ -216,6 +216,53 @@ pub fn frame_dialog<T>(
     })
 }
 
+/// Flow layout inside the same installed frame used for campaign questions.
+pub fn utility_dialog<T>(
+    ctx: &Context,
+    a: &Art,
+    id: &str,
+    title: &str,
+    size: Vec2,
+    body: impl FnOnce(&mut Ui) -> T,
+) -> ModalResponse<T> {
+    frame_dialog(ctx, a, id, size, |ui, panel| {
+        let rect = panel.rect.shrink2(vec2(16., 13.));
+        ui.painter()
+            .rect_filled(rect, 2., Color32::from_rgb(15, 24, 30));
+        let scale = panel.rect.width() / size.x;
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .id_salt(id)
+                .max_rect(rect.shrink(9. * scale)),
+        );
+        child.set_clip_rect(child.max_rect());
+        child.visuals_mut().override_text_color = Some(Color32::from_gray(227));
+        child.style_mut().override_font_id = Some(FontId::proportional(15. * scale));
+        let (_, header) = child.allocate_space(vec2(child.available_width(), 28. * scale));
+        a.fonts[2].paint(
+            child.painter(),
+            header,
+            title,
+            header.height() * 0.82,
+            AMBER,
+        );
+        body(&mut child)
+    })
+}
+
+pub fn action_key(ui: &mut Ui, a: &Art, label: &str, enabled: bool) -> Response {
+    let h = (ui.text_style_height(&TextStyle::Body) * 1.55).max(25.);
+    let w = a.fonts[2].width(label, h * 0.61).unwrap_or_else(|| {
+        ui.painter()
+            .layout_no_wrap(label.into(), FontId::proportional(h * 0.61), Color32::WHITE)
+            .size()
+            .x
+    });
+    let (id, rect) = ui.allocate_space(vec2((w + h * 0.8).max(45.).min(ui.max_rect().width()), h));
+    let mut row = ui.new_child(UiBuilder::new().id_salt(id).max_rect(rect));
+    metal_action(&mut row, a, rect, label, enabled)
+}
+
 pub fn session_question(ctx: &Context, a: &Art, title: &str, detail: &str) -> Option<bool> {
     let m = frame_dialog(ctx, a, "session confirmation", vec2(430., 275.), |ui, p| {
         let head = p.area(28., 32., 257., 42.);
