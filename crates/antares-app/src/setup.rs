@@ -1,6 +1,8 @@
 use super::*;
+mod front;
 use antares_sim::{Founding, GalaxyAge, RaceDraft};
 pub(super) enum SetupAction {
+    Intro,
     RetryLoad,
     Packs,
     Resume,
@@ -11,6 +13,7 @@ pub(super) enum SetupAction {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
+    Title,
     Galaxy,
     Race,
     Custom,
@@ -43,7 +46,7 @@ impl Setup {
             .unwrap_or_else(|| content.races().first_key_value().unwrap().1);
         Self {
             founding: Founding::default(),
-            page: Page::Galaxy,
+            page: Page::Title,
             error: String::new(),
             options: Default::default(),
             difficulty: Difficulty::Average,
@@ -85,79 +88,6 @@ impl Setup {
         .map(|g| g.with_campaign_id(u128::from_le_bytes(identity)))
         .map_err(|e| e.to_string())
     }
-    fn galaxy(&mut self, ui: &mut Ui, content: &ContentRegistry) {
-        let mut sizes: Vec<_> = content.sizes().values().collect();
-        sizes.sort_by_key(|s| s.star_count);
-        Grid::new("galaxy options").spacing([20., 12.]).show(ui, |ui| {
-            ui.label("Galaxy size");
-            ComboBox::from_id_salt("size").selected_text(title_case(&self.size)).show_ui(ui, |ui| {
-                for p in sizes {
-                    if ui
-                        .selectable_value(&mut self.size, p.id.clone(), format!("{} · {} stars", title_case(&p.id), p.star_count))
-                        .changed()
-                    {
-                        self.empires = p.default_empires;
-                    }
-                }
-            });
-            ui.end_row();
-            ui.label("Galaxy age");
-            ui.horizontal(|ui| {
-                for age in [GalaxyAge::Young, GalaxyAge::Average, GalaxyAge::Old, GalaxyAge::Legacy] {
-                    ui.selectable_value(&mut self.founding.age, age, format!("{age:?}"));
-                }
-            });
-            ui.end_row();
-            ui.label("Empires");
-            ui.add(Slider::new(&mut self.empires, 1..=content.sizes()[&self.size].max_empires));
-            ui.end_row();
-            ui.label("Civilization");
-            ui.horizontal(|ui| {
-                for (value, label) in [
-                    (Civilization::PreWarp, "Pre-Warp"),
-                    (Civilization::Average, "Average"),
-                    (Civilization::Advanced, "Advanced"),
-                ] {
-                    ui.selectable_value(&mut self.civilization, value, label);
-                }
-            });
-            ui.end_row();
-            ui.label("Difficulty");
-            ComboBox::from_id_salt("difficulty")
-                .selected_text(format!("{:?}", self.difficulty))
-                .show_ui(ui, |ui| {
-                    for level in [
-                        Difficulty::Tutor,
-                        Difficulty::Easy,
-                        Difficulty::Average,
-                        Difficulty::Hard,
-                        Difficulty::Impossible,
-                    ] {
-                        ui.selectable_value(&mut self.difficulty, level, format!("{level:?}"));
-                    }
-                });
-            ui.end_row();
-            ui.label("Ship rules");
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.ship_rules, ShipRules::Tactical, "Tactical");
-                ui.selectable_value(&mut self.ship_rules, ShipRules::Strategic, "Strategic");
-            });
-            ui.end_row();
-            ui.checkbox(&mut self.options.random_events, "Random Events");
-            ui.checkbox(&mut self.options.antaran_attacks, "Antaran Attacks");
-            ui.end_row();
-            ui.label("Initiative");
-            ui.add_enabled(
-                self.ship_rules == ShipRules::Tactical,
-                Checkbox::new(&mut self.founding.initiative, "Fastest ship first"),
-            )
-            .on_hover_text("Tactical battles order ships by initiative instead of moving one side at a time.");
-            ui.end_row();
-            ui.label("Galaxy seed");
-            ui.add(TextEdit::singleline(&mut self.seed).desired_width(170.).hint_text("Random"));
-            ui.end_row();
-        });
-    }
     fn remembered_path() -> PathBuf {
         audio::profile_dir().join("last-race.json")
     }
@@ -183,7 +113,8 @@ impl Setup {
     fn back(&mut self) {
         self.error.clear();
         self.page = match self.page {
-            Page::Galaxy | Page::Race => Page::Galaxy,
+            Page::Galaxy | Page::Title => Page::Title,
+            Page::Race => Page::Galaxy,
             Page::Custom => {
                 self.founding.custom = None;
                 Page::Race
@@ -202,6 +133,9 @@ impl Setup {
         can_resume: bool,
         load_error: Option<&(PathBuf, String)>,
     ) -> Option<SetupAction> {
+        if matches!(self.page, Page::Title | Page::Galaxy) {
+            return self.front(ctx, c, art, can_resume, load_error);
+        }
         CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
             art.backdrop(ui.painter(), ui.max_rect(), Vec2::ZERO)
         });
@@ -219,7 +153,7 @@ impl Setup {
                 ui.horizontal(|ui| {
                     ui.image((art.suns[3].id(), vec2(38., 38.)));
                     ui.heading(match page {
-                        Page::Galaxy => "Antares",
+                        Page::Title | Page::Galaxy => unreachable!(),
                         Page::Race => "Choose a people",
                         Page::Custom => "Design a race",
                         Page::Naming => "Name your empire",
@@ -238,19 +172,7 @@ impl Setup {
                     .id_salt(format!("setup-{page:?}"))
                     .max_height((ctx.screen_rect().height() - 215.).max(150.))
                     .show(ui, |ui| match page {
-                        Page::Galaxy => {
-                            self.galaxy(ui, c);
-                            if c.packs.order.len() > 1 {
-                                ui.label(format!("Packs: {}", c.packs.order.iter().map(|p|p.id.as_str()).collect::<Vec<_>>().join(" / ")));
-                            }
-                            if let Some((path, reason))=load_error {
-                                ui.label("Previous load attempt");
-                                ui.colored_label(AMBER,reason);
-                                if ui.button("Retry requested save").on_hover_text(path.display().to_string()).clicked() {
-                                    action=Some(SetupAction::RetryLoad);
-                                }
-                            }
-                        },
+                        Page::Title | Page::Galaxy => unreachable!(),
                         Page::Race => {
                             ui.horizontal_top(|ui| {
                                 if let Some(tex) = art.portrait(&c.races()[&self.race]) {
@@ -392,25 +314,7 @@ impl Setup {
                         self.back();
                     }
                     match page {
-                        Page::Galaxy => {
-                            if ui.add(primary("New Game")).clicked() {
-                                self.page = Page::Race;
-                                self.error.clear();
-                            }
-                            if ui.button("Packs…").on_hover_text(c.packs.to_string()).clicked(){action=Some(SetupAction::Packs);}
-                            if ui.button("Audio").clicked() {
-                                action = Some(SetupAction::Audio);
-                            }
-                            if ui.button("Load Save").on_hover_text(QUICK_SAVE).clicked() {
-                                action = Some(SetupAction::Load);
-                            }
-                            if ui.button("Hall of Fame").clicked() {
-                                action = Some(SetupAction::Hall);
-                            }
-                            if can_resume && ui.button("Resume game").clicked() {
-                                action = Some(SetupAction::Resume);
-                            }
-                        }
+                        Page::Title | Page::Galaxy => unreachable!(),
                         Page::Race => {
                             if ui.add(primary("Choose stock race")).clicked() {
                                 self.founding.custom = None;
@@ -446,7 +350,7 @@ impl Setup {
                         }
                     }
                     if page != Page::Galaxy && ui.button("Cancel setup").clicked() {
-                        self.page = Page::Galaxy;
+                        self.page = Page::Title;
                         self.founding.custom = None;
                         self.error.clear();
                         if can_resume {

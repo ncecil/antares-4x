@@ -152,6 +152,9 @@ impl InstalledArchive {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PanelArt {
+    Title,
+    SetupBase,
+    GalaxySetup,
     FleetHeader,
     FleetCells,
     FleetSelection,
@@ -191,6 +194,10 @@ pub struct AssetAtlas {
     pub system_close: [RgbaImage; 2],
     pub gas_giant: RgbaImage,
     pub console_keys: Vec<[RgbaImage; 2]>,
+    pub credits: Vec<(String, String)>,
+    pub title_faces: Vec<RgbaImage>,
+    pub setup_icons: Vec<RgbaImage>,
+    pub setup_keys: Vec<[RgbaImage; 2]>,
     pub game_menu: RgbaImage,
     pub volume_bar: RgbaImage,
     pub game_keys: Vec<[RgbaImage; 2]>,
@@ -318,6 +325,27 @@ impl AssetAtlas {
         };
         use PanelArt::*;
         let mut panels = BTreeMap::new();
+        let menu = install.archive("MAINMENU.LBX")?;
+        let menu_colors = menu.decode(2, |e| lbx::sprite_palette(e, &base))?;
+        panels.insert(Title, menu.decode(2, |e| decode_sprite(e, &menu_colors))?);
+        let title_faces = menu.sprites(&menu_colors, 3..21)?;
+        let race_options = install.archive("RACEOPT.LBX")?;
+        let setup_colors = race_options.decode(0, |e| lbx::sprite_palette(e, &base))?;
+        panels.insert(
+            SetupBase,
+            race_options.decode(0, |e| decode_sprite(e, &setup_colors))?,
+        );
+        let setup = install.archive("NEWGAME.LBX")?;
+        let mut setup_colors = setup_colors;
+        for i in 1..=3 {
+            setup_colors = setup.decode(i, |e| lbx::sprite_palette(e, &setup_colors))?;
+        }
+        panels.insert(
+            GalaxySetup,
+            setup.decode(28, |e| decode_sprite(e, &setup_colors))?,
+        );
+        let setup_icons = setup.sprites(&setup_colors, 1..23)?;
+        let setup_keys = keys(&setup, 23..=27, &setup_colors)?;
         let prospects = install.archive("PLNTSUM.LBX")?;
         let planet_colors = prospects.decode(0, |e| lbx::sprite_palette(e, &base))?;
         panels.insert(
@@ -500,6 +528,10 @@ impl AssetAtlas {
             })
             .collect::<Result<_, _>>()?;
         Ok(Self {
+            credits: install.archive("CREDITS.LBX")?.decode(0, lbx::credits)?,
+            title_faces,
+            setup_icons,
+            setup_keys,
             race_portraits: install.archive("RACESEL.LBX")?.sprites(
                 &install
                     .archive("RACEOPT.LBX")?

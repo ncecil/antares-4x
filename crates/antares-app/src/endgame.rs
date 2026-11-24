@@ -185,13 +185,13 @@ fn title(g: &GameState, e: Ending) -> String {
         Ending::Defeat => "Your empire lost its last colony".into(),
     }
 }
-struct Film {
+pub(super) struct Film {
     decoder: antares_assets::cinema::Movie,
     texture: Option<TextureHandle>,
     start: Instant,
 }
 impl Film {
-    fn open(dir: &Path, file: &str, audio: &mut Audio) -> io::Result<Self> {
+    pub(super) fn open(dir: &Path, file: &str, audio: &mut Audio) -> io::Result<Self> {
         let (decoder, soundtrack) = antares_assets::cinema::Movie::open(dir, file)?;
         audio.movie_audio(soundtrack);
         Ok(Self {
@@ -200,7 +200,7 @@ impl Film {
             start: Instant::now(),
         })
     }
-    fn draw(&mut self, ui: &mut Ui) -> io::Result<bool> {
+    pub(super) fn draw(&mut self, ui: &mut Ui) -> io::Result<bool> {
         let elapsed = self.start.elapsed();
         if self.decoder.finished(elapsed) {
             return Ok(true);

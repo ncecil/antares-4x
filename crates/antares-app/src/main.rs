@@ -116,6 +116,7 @@ type ActivePacks = (
     std::collections::BTreeMap<String, TextureHandle>,
 );
 struct Client {
+    intro: Option<endgame::Film>,
     hall: Option<hall::Hall>,
     audio: audio::Audio,
     content: std::sync::Arc<ContentRegistry>,
@@ -155,6 +156,7 @@ impl Client {
         let mut art = Art::new(ctx, &atlas);
         art.set_portraits(ctx, catalog.portraits);
         let mut client = Self {
+            intro: None,
             hall: None,
             audio: audio::Audio::new(atlas.data_dir()),
             content: catalog.rules.into(),
@@ -201,6 +203,36 @@ impl Client {
 }
 impl eframe::App for Client {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        if let Some(film) = &mut self.intro {
+            let result = CentralPanel::default()
+                .frame(Frame::NONE.fill(Color32::BLACK))
+                .show(ctx, |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(
+                            (ui.available_height() - ui.available_width() / 3.).max(0.) * 0.5,
+                        );
+                        film.draw(ui)
+                    })
+                    .inner
+                })
+                .inner;
+            if !matches!(result, Ok(false))
+                || ctx.input(|i| {
+                    i.pointer.any_pressed()
+                        || i.events
+                            .iter()
+                            .any(|e| matches!(e, Event::Key { pressed: true, .. }))
+                })
+            {
+                self.intro = None;
+                self.audio.movie_audio(vec![]);
+                if let Err(e) = result {
+                    self.notify(format!("Play INTRO.LBX: {e}"));
+                }
+                ctx.request_repaint();
+            }
+            return;
+        }
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F10)) {
             self.audio.settings_open = !self.audio.settings_open;
         }
@@ -244,6 +276,9 @@ impl eframe::App for Client {
                 Some(MenuAction::Setup) => {
                     self.in_setup = true;
                     self.setup = Setup::new(&self.content);
+                    if campaign.game.ending().is_none() {
+                        self.setup.enter_galaxy();
+                    }
                     self.notice = None;
                 }
                 Some(MenuAction::Notice(message)) => self.notify(message),
@@ -257,6 +292,15 @@ impl eframe::App for Client {
                 self.campaign.is_some(),
                 self.load_error.as_ref(),
             ) {
+                Some(SetupAction::Intro) => {
+                    match endgame::Film::open(&self.art.data_dir, "INTRO.LBX", &mut self.audio) {
+                        Ok(film) => {
+                            self.intro = Some(film);
+                            ctx.request_repaint();
+                        }
+                        Err(e) => self.notify(format!("Play INTRO.LBX: {e}")),
+                    }
+                }
                 Some(SetupAction::RetryLoad) => {
                     if let Some((path, _)) = self.load_error.take() {
                         self.load(&path);
@@ -269,17 +313,26 @@ impl eframe::App for Client {
                         self.paths = paths;
                         self.art.mod_portraits = portraits;
                     }
-                    self.in_setup = false;
+                    if self.campaign.is_some() {
+                        self.in_setup = false;
+                    } else {
+                        self.load(&audio::profile_dir().join("continue.json"));
+                    }
                 }
                 Some(SetupAction::Packs) => self.manager = Some(packs::Manager::new(&self.paths)),
                 Some(SetupAction::Start) => match self.setup.generate(&self.content) {
                     Ok(game) => {
                         self.audio.cue(41);
+                        let checkpoint =
+                            game.save_to_file(audio::profile_dir().join("continue.json"));
                         self.load_error = None;
                         self.campaign = Some(Campaign::new(game, &self.content));
                         self.in_setup = false;
                         self.suspended = None;
                         self.notice = None;
+                        if let Err(e) = checkpoint {
+                            self.notify(format!("Could not save Continue checkpoint: {e}"));
+                        }
                         if let Err(e) = self.setup.remember() {
                             self.notify(format!("Campaign started. Could not remember race: {e}"));
                         }
@@ -323,6 +376,9 @@ impl eframe::App for Client {
                 },
                 None => {}
             }
+        }
+        if self.intro.is_some() {
+            return;
         }
         self.audio
             .update(self.campaign.as_ref().and_then(Campaign::track));

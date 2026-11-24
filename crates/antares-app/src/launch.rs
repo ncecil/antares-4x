@@ -88,7 +88,15 @@ impl eframe::App for Locate {
             return;
         }
         CentralPanel::default().show(ctx, |ui| {
+            ui.set_max_width(700.);
+            ui.add_space(22.);
             ui.heading("Locate Master of Orion II");
+            if let Some(path) = &self.cli.save {
+                ui.label(format!("After repair, open {}", path.display()));
+            } else {
+                ui.label("After repair, continue to the title screen.");
+            }
+            ui.separator();
             ui.label("Enter the Steam or GOG installation directory, or the data directory containing the original LBX files.");
             ui.colored_label(AMBER, &self.error);
             ui.label("Installation directory");

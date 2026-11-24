@@ -157,6 +157,24 @@ pub fn read_names(mut data: &[u8]) -> Result<Vec<String>> {
         .collect()
 }
 
+pub(crate) fn credits(mut data: &[u8]) -> Result<Vec<(String, String)>> {
+    let count = word(&mut data)?;
+    let width = word(&mut data)?;
+    if width == 0 || count < 3 || count.is_multiple_of(2) {
+        return Err(DecodeError("invalid credits table"));
+    }
+    let fields = take(&mut data, count * width)?;
+    fields[width..]
+        .chunks_exact(2 * width)
+        .map(|pair| {
+            Ok((
+                terminated_text(&pair[..width])?,
+                terminated_text(&pair[width..])?,
+            ))
+        })
+        .collect()
+}
+
 pub type Palette = [[u8; 4]; 256];
 fn colors(data: &mut &[u8], target: &mut [[u8; 4]]) -> Result<()> {
     let expand = |v: u8| (v << 2) | (v >> 4);

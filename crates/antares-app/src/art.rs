@@ -69,6 +69,10 @@ pub struct Art {
     pub system_close: [TextureHandle; 2],
     pub gas_giant: TextureHandle,
     pub console_keys: Vec<[TextureHandle; 2]>,
+    pub credits: Vec<(String, String)>,
+    pub title_faces: Vec<TextureHandle>,
+    pub setup_icons: Vec<TextureHandle>,
+    pub setup_keys: Vec<[TextureHandle; 2]>,
     pub game_menu: TextureHandle,
     pub volume_bar: TextureHandle,
     pub game_keys: Vec<[TextureHandle; 2]>,
@@ -412,6 +416,20 @@ impl Art {
             gas_giant: cropped("System gas giant".into(), &a.gas_giant),
             cursor: pixel_art("Strategic pointer".into(), &a.cursor),
             volume_bar: pixel_art("Volume level".into(), &a.volume_bar),
+            credits: a.credits.clone(),
+            title_faces: a
+                .title_faces
+                .iter()
+                .enumerate()
+                .map(|(i, t)| pixel_art(format!("Title choice {i}"), t))
+                .collect(),
+            setup_icons: a
+                .setup_icons
+                .iter()
+                .enumerate()
+                .map(|(i, t)| pixel_art(format!("Setup option {i}"), t))
+                .collect(),
+            setup_keys: button_textures("Setup key", &a.setup_keys),
             game_menu: pixel_art("Game menu".into(), &a.game_menu),
             console_keys: a
                 .console_keys
