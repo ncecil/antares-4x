@@ -676,9 +676,14 @@ impl Campaign {
             if let Some(id) = self.discoveries.front()
                 && let Some(tech) = c.techs().get(id)
             {
-                let scene = self
-                    .science
-                    .get_or_insert_with(|| reports::Discovery::new(ctx, a, tech));
+                let scene = self.science.get_or_insert_with(|| {
+                    reports::Discovery::new(
+                        ctx,
+                        a,
+                        tech,
+                        &self.game.empires()[&self.game.player_empire()].race(c),
+                    )
+                });
                 if scene.show(ctx, a, &self.game, c, tech, prefs.animations) {
                     self.discoveries.pop_front();
                     self.science = None;

@@ -233,3 +233,29 @@ fn ambassador_intro_accumulates_sparse_deltas() {
     entry.pop();
     assert!(lbx::animation_still(&entry, &pal).is_err());
 }
+
+#[test]
+fn scientist_preserves_deltas_while_projector_replaces_frames() {
+    let mut entry = Vec::new();
+    for word in [2u16, 1, 0, 3, 2, 0x2100] {
+        entry.extend(word.to_le_bytes());
+    }
+    for offset in [28u32, 30, 32, 34] {
+        entry.extend(offset.to_le_bytes());
+    }
+    entry.extend([1, 0, 0, 1, 0, 2]);
+    let mut palette = [[0; 4]; 256];
+    palette[1] = [40, 80, 120, 255];
+    palette[2] = [10, 20, 30, 255];
+    let actor = science_sequence(&entry, &palette, ScienceLayer::Scientist).unwrap();
+    let projector = science_sequence(&entry, &palette, ScienceLayer::Projector).unwrap();
+    assert_eq!(&actor.frame(1).pixels[..4], &palette[1]);
+    assert_eq!(&projector.frame(1).pixels[..4], &[0; 4]);
+    assert_eq!(actor.frame(3), actor.frame(0));
+    assert_eq!(projector.frame(3), projector.frame(2));
+    entry[8] = 1;
+    let actor = science_sequence(&entry, &palette, ScienceLayer::Scientist).unwrap();
+    assert_eq!(actor.frame(3), actor.frame(1));
+    entry[8] = 3;
+    assert!(science_sequence(&entry, &palette, ScienceLayer::Scientist).is_err());
+}

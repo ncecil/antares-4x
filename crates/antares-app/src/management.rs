@@ -10,11 +10,26 @@ pub trait PointerEnter {
 }
 impl PointerEnter for Response {
     fn activated(&self) -> bool {
-        if self
-            .ctx
-            .input(|i| i.key_pressed(Key::Enter) && i.pointer.hover_pos().is_some())
-        {
-            self.enabled() && self.hovered()
+        if self.ctx.input(|i| i.key_pressed(Key::Enter)) {
+            let fresh = self.ctx.input(|i| {
+                i.events.iter().any(|e| {
+                    matches!(
+                        e,
+                        Event::Key {
+                            key: Key::Enter,
+                            pressed: true,
+                            repeat: false,
+                            ..
+                        }
+                    )
+                })
+            });
+            fresh
+                && if self.ctx.input(|i| i.pointer.hover_pos().is_some()) {
+                    self.enabled() && self.hovered()
+                } else {
+                    self.clicked()
+                }
         } else {
             self.clicked()
         }

@@ -70,8 +70,8 @@ pub struct Art {
     pub station_panels: BTreeMap<usize, TextureHandle>,
     pub refit_keys: Vec<[TextureHandle; 2]>,
     pub research_keys: BTreeMap<usize, [TextureHandle; 2]>,
-    pub science_machine: TextureHandle,
-    pub science_cover: Vec<TextureHandle>,
+    pub science_machine: antares_assets::ScienceSequence<TextureHandle>,
+    pub science_cover: antares_assets::ScienceSequence<TextureHandle>,
     pub scientists: Vec<TextureHandle>,
     pub panels: BTreeMap<PanelArt, TextureHandle>,
     pub landscapes: Vec<TextureHandle>,
@@ -497,13 +497,12 @@ impl Art {
                     )
                 })
                 .collect(),
-            science_machine: upload("Science projector".into(), &a.science_machine),
+            science_machine: a
+                .science_machine
+                .map(|f| pixel_art("Science machine".into(), f)),
             science_cover: a
                 .science_cover
-                .iter()
-                .enumerate()
-                .map(|(i, f)| upload(format!("Science cover {i}"), f))
-                .collect(),
+                .map(|f| pixel_art("Science cover".into(), f)),
             scientists: a
                 .scientists
                 .iter()

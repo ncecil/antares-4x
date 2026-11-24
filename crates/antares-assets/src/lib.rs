@@ -205,6 +205,67 @@ pub enum PanelArt {
     Hall,
 }
 
+/// Installed Science Room sequence. The first pass can include an introduction
+/// before the recurring frames (notably the Meklar scientist and the cover).
+pub struct ScienceSequence<T> {
+    frames: Vec<T>,
+    restart: usize,
+}
+impl<T> ScienceSequence<T> {
+    pub fn frame(&self, step: usize) -> &T {
+        let count = self.frames.len();
+        let index = if step < count {
+            step
+        } else {
+            self.restart + (step - count) % (count - self.restart)
+        };
+        &self.frames[index]
+    }
+    pub fn map<U>(&self, f: impl FnMut(&T) -> U) -> ScienceSequence<U> {
+        ScienceSequence {
+            frames: self.frames.iter().map(f).collect(),
+            restart: self.restart,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ScienceLayer {
+    Scientist,
+    Projector,
+    Application,
+}
+
+fn science_sequence(
+    entry: &[u8],
+    palette: &Palette,
+    layer: ScienceLayer,
+) -> Result<ScienceSequence<RgbaImage>, DecodeError> {
+    let first = decode_sprite(entry, palette)?;
+    let count = usize::from(entry[6]);
+    let restart = usize::from(entry[8]);
+    if restart >= count || first.pixels.len() > (96 * 1024 * 1024) / count {
+        return Err(DecodeError("invalid science sequence size or restart"));
+    }
+    let stencil = entry[11] & 0x20 != 0;
+    let restart = match layer {
+        ScienceLayer::Scientist if !stencil => count - 1,
+        ScienceLayer::Scientist | ScienceLayer::Application if stencil && restart == count - 1 => 0,
+        ScienceLayer::Application if stencil => count - 1,
+        _ => restart,
+    };
+    let frames = if matches!(layer, ScienceLayer::Scientist) {
+        lbx::expand_frames(entry, palette, first)?
+    } else {
+        let mut frames = vec![first];
+        for i in 1..count {
+            frames.push(lbx::decode_keyframe(entry, palette, i)?);
+        }
+        frames
+    };
+    Ok(ScienceSequence { frames, restart })
+}
+
 pub struct AssetAtlas {
     pub surface: std::sync::Arc<SurfaceLibrary>,
     data_dir: PathBuf,
@@ -277,8 +338,8 @@ pub struct AssetAtlas {
     pub station_panels: BTreeMap<usize, RgbaImage>,
     pub refit_keys: Vec<[RgbaImage; 2]>,
     pub research_keys: BTreeMap<usize, [RgbaImage; 2]>,
-    pub science_machine: RgbaImage,
-    pub science_cover: Vec<RgbaImage>,
+    pub science_machine: ScienceSequence<RgbaImage>,
+    pub science_cover: ScienceSequence<RgbaImage>,
     pub scientists: Vec<RgbaImage>,
     pub technology_names: Vec<String>,
     pub home_names: Vec<String>,
@@ -879,10 +940,12 @@ impl AssetAtlas {
             station_panels,
             refit_keys,
             research_keys,
-            science_machine: picture("SCIENCE.LBX", 2, &science_colors)?,
-            science_cover: install
-                .archive("SCIENCE.LBX")?
-                .decode(1, |e| lbx::animation_frames(e, &science_colors))?,
+            science_machine: install.archive("SCIENCE.LBX")?.decode(2, |e| {
+                science_sequence(e, &science_colors, ScienceLayer::Projector)
+            })?,
+            science_cover: install.archive("SCIENCE.LBX")?.decode(1, |e| {
+                science_sequence(e, &science_colors, ScienceLayer::Projector)
+            })?,
             scientists,
             technology_names: install
                 .archive("TECHNAME.LBX")?
@@ -1032,20 +1095,40 @@ impl AssetAtlas {
         let palette = council.decode(0, |e| lbx::sprite_palette(e, &base))?;
         council.decode(entry, |e| lbx::animation_frames(e, &palette))
     }
-    /// Load only the application currently on the discovery projector. Mods may have no film.
-    pub fn discovery_film(dir: &Path, application: u16) -> Result<Vec<RgbaImage>, AssetError> {
-        let install = Installation::open(dir)?;
+    /// Expand only the active race or application while its discovery is on screen.
+    pub fn discovery_portrait(
+        dir: &Path,
+        race: usize,
+    ) -> Result<ScienceSequence<RgbaImage>, AssetError> {
+        Self::read_discovery_sequence(
+            &Installation::open(dir)?,
+            &format!("SR_R{race:X}_SC.LBX"),
+            ScienceLayer::Scientist,
+        )
+    }
+    pub fn discovery_film(
+        dir: &Path,
+        application: u16,
+    ) -> Result<Option<ScienceSequence<RgbaImage>>, AssetError> {
         let name = format!("TANM_{application:03}.LBX");
+        let install = Installation::open(dir)?;
         if !install.files.contains_key(&name) {
-            return Ok(Vec::new());
+            return Ok(None);
         }
+        Self::read_discovery_sequence(&install, &name, ScienceLayer::Application).map(Some)
+    }
+    fn read_discovery_sequence(
+        install: &Installation,
+        name: &str,
+        layer: ScienceLayer,
+    ) -> Result<ScienceSequence<RgbaImage>, AssetError> {
         let base = install.archive("FONTS.LBX")?.decode(1, read_palette)?;
-        let science = install
+        let palette = install
             .archive("SCIENCE.LBX")?
             .decode(0, |e| lbx::sprite_palette(e, &base))?;
         install
-            .archive(&name)?
-            .decode(0, |e| lbx::animation_frames(e, &science))
+            .archive(name)?
+            .decode(0, |e| science_sequence(e, &palette, layer))
     }
     pub fn data_dir(&self) -> &Path {
         &self.data_dir

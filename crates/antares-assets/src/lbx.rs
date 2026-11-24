@@ -332,7 +332,13 @@ fn draw_frame(frame: SpriteFrame<'_>, pixels: &mut [u8]) -> Result<()> {
 // completed room already contains the ambassador in the neutral pose.
 /// Expand a delta animation through its ordered frames.
 pub(crate) fn animation_frames(entry: &[u8], palette: &Palette) -> Result<Vec<RgbaImage>> {
-    let mut current = decode_sprite(entry, palette)?;
+    expand_frames(entry, palette, decode_sprite(entry, palette)?)
+}
+pub(crate) fn expand_frames(
+    entry: &[u8],
+    palette: &Palette,
+    mut current: RgbaImage,
+) -> Result<Vec<RgbaImage>> {
     let count = usize::from(entry[6]);
     if current
         .pixels

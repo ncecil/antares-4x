@@ -267,31 +267,45 @@ pub fn acknowledge(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash, label: &st
 
 pub struct Discovery {
     start: f64,
-    film: Vec<TextureHandle>,
+    portrait: Option<antares_assets::ScienceSequence<TextureHandle>>,
+    film: Option<antares_assets::ScienceSequence<TextureHandle>>,
 }
 impl Discovery {
-    pub fn new(ctx: &Context, a: &Art, tech: &Tech) -> Self {
-        let mut film = Vec::new();
-        if let Some(n) = tech.application {
-            match antares_assets::AssetAtlas::discovery_film(&a.data_dir, n) {
-                Ok(images) => {
-                    for (i, img) in images.into_iter().enumerate() {
-                        let colors = ColorImage::from_rgba_unmultiplied(
+    pub fn new(ctx: &Context, a: &Art, tech: &Tech, race: &Race) -> Self {
+        let textures =
+            |name, frames: antares_assets::ScienceSequence<antares_assets::RgbaImage>| {
+                frames.map(|img| {
+                    ctx.load_texture(
+                        name,
+                        ColorImage::from_rgba_unmultiplied(
                             [img.width as usize, img.height as usize],
                             &img.pixels,
-                        );
-                        film.push(ctx.load_texture(
-                            format!("Research {n} frame {i}"),
-                            colors,
-                            TextureOptions::LINEAR,
-                        ));
-                    }
-                }
-                Err(e) => eprintln!("Discovery illustration: {e}"),
-            }
-        }
+                        ),
+                        TextureOptions::NEAREST,
+                    )
+                })
+            };
+        let portrait = race
+            .original_index
+            .filter(|_| !a.mod_portraits.contains_key(&race.id))
+            .and_then(|n| {
+                antares_assets::AssetAtlas::discovery_portrait(&a.data_dir, n)
+                    .inspect_err(|e| eprintln!("Discovery scientist: {e}"))
+                    .ok()
+            })
+            .map(|frames| textures("Discovery scientist", frames));
+        let film = tech
+            .application
+            .and_then(|n| {
+                antares_assets::AssetAtlas::discovery_film(&a.data_dir, n)
+                    .inspect_err(|e| eprintln!("Discovery illustration: {e}"))
+                    .ok()
+                    .flatten()
+            })
+            .map(|frames| textures("Discovery projection", frames));
         Self {
             start: ctx.input(|i| i.time),
+            portrait,
             film,
         }
     }
@@ -310,37 +324,51 @@ impl Discovery {
                 let p = Panel::scene(ui);
                 ui.painter().rect_filled(ui.max_rect(), 0., Color32::BLACK);
                 let race = g.empires()[&g.player_empire()].race(c);
+                let tick = ((ui.input(|i| i.time) - self.start) * 12.) as usize;
+                // Five entry lighting steps and one preparation frame precede the
+                // opening cover. Each installed layer then follows its own restart.
+                let open = tick.saturating_sub(6);
                 if let Some(img) = a.mod_portraits.get(&race.id) {
                     fitted(ui, img, p.area(0., 15., 208., 410.));
+                } else if let Some(frames) = &self.portrait {
+                    picture(
+                        ui,
+                        frames.frame(if animations {
+                            tick.saturating_sub(4)
+                        } else {
+                            18
+                        }),
+                        p.rect,
+                    );
                 } else if let Some(img) = race.original_index.and_then(|n| a.scientists.get(n)) {
                     picture(ui, img, p.rect);
                 }
-                picture(ui, &a.science_machine, p.area(0., 0., 572., 372.));
-                let frame = if animations {
-                    ((ui.input(|i| i.time) - self.start) * 12.) as usize
-                } else {
-                    5
-                };
-                if !self.film.is_empty() {
+                picture(
+                    ui,
+                    a.science_machine.frame(if animations { tick } else { 0 }),
+                    p.area(0., 0., 572., 372.),
+                );
+                if (!animations || open >= 1)
+                    && let Some(film) = &self.film
+                {
                     picture(
                         ui,
-                        &self.film[if animations {
-                            frame % self.film.len()
-                        } else {
-                            0
-                        }],
+                        film.frame(if animations { open - 1 } else { 0 }),
                         p.rect,
                     );
                 }
                 if animations {
-                    ctx.request_repaint_after(std::time::Duration::from_millis(80));
+                    ctx.request_repaint_after(std::time::Duration::from_millis(60));
                 }
-                picture(
-                    ui,
-                    &a.science_cover[frame.min(5)],
-                    p.area(0., 0., 407., 254.),
-                );
-                if frame >= 5 {
+                if !animations || tick >= 5 {
+                    let cover = if animations {
+                        tick.saturating_sub(5)
+                    } else {
+                        5
+                    };
+                    picture(ui, a.science_cover.frame(cover), p.area(0., 0., 407., 254.));
+                }
+                if !animations || open >= 4 {
                     let area = p.area(221., 45., 175., 195.);
                     let mut child = ui.new_child(UiBuilder::new().max_rect(area));
                     ScrollArea::vertical()
@@ -367,8 +395,6 @@ impl Discovery {
                                 }
                             });
                         });
-                } else {
-                    ctx.request_repaint_after(std::time::Duration::from_millis(65));
                 }
                 let title = c.research_field(&tech.id).map_or(&tech.name, |f| &f.name);
                 let caption = format!("Research completed in {title}");
