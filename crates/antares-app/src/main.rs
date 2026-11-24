@@ -11,6 +11,7 @@ mod colonies;
 mod colony;
 mod console;
 mod construction;
+mod council;
 mod designer;
 mod diplomacy;
 mod encounter;

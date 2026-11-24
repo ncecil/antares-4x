@@ -198,7 +198,6 @@ pub enum PanelArt {
     RefitTemplates,
     TurnSummary,
     RaidFrame,
-    Council,
     Score,
 }
 
@@ -241,6 +240,9 @@ pub struct AssetAtlas {
     pub treaty_labels: Vec<String>,
     pub hull_images: Vec<RgbaImage>,
     pub fleet_hulls: BTreeMap<(usize, usize), Vec<RgbaImage>>,
+    pub council_room: Vec<RgbaImage>,
+    pub council_messages: Vec<String>,
+    pub council_tributes: Vec<String>,
     pub council_delegates: Vec<RgbaImage>,
     pub newsroom: Vec<RgbaImage>,
     pub news_pictures: Vec<RgbaImage>,
@@ -686,10 +688,23 @@ impl AssetAtlas {
         let council = install.archive("COUNCIL.LBX")?;
         let council_palette = council.decode(0, |e| lbx::sprite_palette(e, &base))?;
         let council_delegates = council.sprites(&council_palette, 80..184)?;
-        panels.insert(
-            Council,
-            council.decode(1, |e| decode_sprite(e, &council_palette))?,
-        );
+        let council_room = council.decode(1, |e| lbx::animation_frames(e, &council_palette))?;
+        let council_script = install.archive("JIMTEXT.LBX")?;
+        let council_messages = (15..=28)
+            .map(|i| {
+                council_script.decode(i * 6, |e| {
+                    Ok(lbx::message_record(e)?
+                        .iter()
+                        .copied()
+                        .map(char::from)
+                        .collect())
+                })
+            })
+            .collect::<Result<_, _>>()?;
+        let tribute = install.archive("COUNCMSG.LBX")?;
+        let council_tributes = (0..14)
+            .map(|i| tribute.decode(i, lbx::single_label))
+            .collect::<Result<_, _>>()?;
         panels.insert(Score, picture("SCORE.LBX", 0, &base)?);
         let room = install.archive("ANTAROOM.LBX")?;
         let room_palette = room.decode(0, |e| lbx::sprite_palette(e, &combat_palette))?;
@@ -822,6 +837,9 @@ impl AssetAtlas {
             battle_detail,
             battle_keys,
             combat_hulls,
+            council_room,
+            council_messages,
+            council_tributes,
             council_delegates,
             newsroom,
             headlines,
@@ -953,6 +971,14 @@ impl AssetAtlas {
             nebulae: starbg.sprites(&palette, 6..54)?,
             data_dir: install.dir,
         })
+    }
+    /// Expand just the current speaker. A victory speech can occupy ten full-screen frames.
+    pub fn council_speaker(dir: &Path, entry: usize) -> Result<Vec<RgbaImage>, AssetError> {
+        let install = Installation::open(dir)?;
+        let base = install.archive("FONTS.LBX")?.decode(1, read_palette)?;
+        let council = install.archive("COUNCIL.LBX")?;
+        let palette = council.decode(0, |e| lbx::sprite_palette(e, &base))?;
+        council.decode(entry, |e| lbx::animation_frames(e, &palette))
     }
     /// Load only the application currently on the discovery projector. Mods may have no film.
     pub fn discovery_film(dir: &Path, application: u16) -> Result<Vec<RgbaImage>, AssetError> {

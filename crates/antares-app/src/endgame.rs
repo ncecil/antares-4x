@@ -1,171 +1,52 @@
 use super::{
-    art::{ACCENT, AMBER, Art, PanelArt, fitted},
+    art::{ACCENT, AMBER, Art, Panel, PanelArt, fitted},
     audio::Audio,
     campaign::MenuAction,
     hall::Hall,
+    management::{PointerEnter, metal_action},
 };
 use antares_sim::*;
 use eframe::egui::*;
 use std::{io, path::Path, time::Instant};
 
-pub fn council(
-    ctx: &Context,
-    g: &GameState,
-    c: &ContentRegistry,
-    a: &Art,
-) -> (Option<PlayerCommand>, Option<MenuAction>) {
-    let m = g.council().meeting.as_ref().unwrap();
-    let name = |id| &g.empires()[&id].name;
-    let mut command = None;
-    let mut menu = None;
-    CentralPanel::default().show(ctx, |ui| {
-        ui.horizontal(|ui| {
-            ui.heading("Galactic Council");
-            ui.label(format!("Stardate {:.1}", g.stardate()));
-            if ui.button("Save campaign").clicked() {
-                menu = Some(MenuAction::Save);
-            }
-        });
-        ui.separator();
-        ui.columns(2, |cols| {
-            let left = &mut cols[0];
-            let width = left.available_width();
-            let (rect, _) = left.allocate_exact_size(
-                vec2(width, (width * 0.75).min(left.available_height() - 72.)),
-                Sense::hover(),
-            );
-            let scale = (rect.width() / 640.).min(rect.height() / 480.);
-            let room = Rect::from_center_size(rect.center(), vec2(640., 480.) * scale);
-            super::art::picture(left, &a.panels[&PanelArt::Council], room);
-            let delegate = |id: EmpireId,
-                            base: usize,
-                            stride: usize,
-                            seat: usize,
-                            position: Vec2| {
-                let race = g.empires()[&id].race(c);
-                if let Some(tex) = a.mod_portraits.get(&race.id) {
-                    let size = if base == 0 { 45. } else { 100. };
-                    fitted(
-                        left,
-                        tex,
-                        Rect::from_min_size(room.min + position * scale, Vec2::splat(size * scale)),
-                    );
-                } else if let Some(race) = race.original_index
-                    && race < 13
-                {
-                    let tex = &a.council_delegates[base + stride * race + seat];
-                    super::art::picture(
-                        left,
-                        tex,
-                        Rect::from_min_size(room.min + position * scale, tex.size_vec2() * scale),
-                    );
-                }
-            };
-            let seats = [
-                vec2(44., 96.),
-                vec2(520., 100.),
-                vec2(143., 148.),
-                vec2(444., 149.),
-                vec2(215., 169.),
-                vec2(377., 168.),
-            ];
-            let mut members: Vec<_> = m
-                .ballots
-                .iter()
-                .filter(|b| !m.nominees.contains(&b.voter))
-                .map(|b| (b.voter, b.votes))
-                .collect();
-            if !m.voted && !m.nominees.contains(&g.player_empire()) {
-                members.push((g.player_empire(), m.human_votes));
-            }
-            members.sort_by_key(|(id, votes)| (std::cmp::Reverse(*votes), *id));
-            for (i, ((id, _), pos)) in members.into_iter().zip(seats).enumerate() {
-                delegate(id, 0, 6, i, pos);
-            }
-            for (i, id) in m.nominees.into_iter().enumerate() {
-                delegate(id, 78, 2, i, vec2(115. + 205. * i as f32, 225.));
-            }
-            left.horizontal_wrapped(|ui| {
-                for (id, total) in m.nominees.into_iter().zip(m.tally) {
-                    ui.colored_label(ACCENT, format!("{}   {total} votes", name(id)));
-                }
-            });
-            let ui = &mut cols[1];
-            ScrollArea::vertical().show(ui, |ui| {
-                ui.heading(if m.voted {
-                    "Council ruling"
-                } else {
-                    "Cast your ballot"
-                });
-                ui.label(format!(
-                    "Election requires {} of {} votes.",
-                    m.threshold(),
-                    m.total
-                ));
-                ui.separator();
-                Grid::new("ballots").striped(true).show(ui, |ui| {
-                    for s in ["Delegate", "Votes", "Ballot"] {
-                        ui.strong(s);
-                    }
-                    ui.end_row();
-                    for b in &m.ballots {
-                        ui.label(name(b.voter));
-                        ui.label(b.votes.to_string());
-                        ui.label(b.choice.map_or("Abstain", |i| name(i)));
-                        ui.end_row();
-                    }
-                    if !m.voted {
-                        ui.label(name(g.player_empire()));
-                        ui.label(m.human_votes.to_string());
-                        ui.colored_label(AMBER, "Your decision");
-                        ui.end_row();
-                    }
-                });
-                ui.separator();
-                if !m.voted {
-                    for nominee in m.nominees {
-                        if ui.button(format!("Vote for {}", name(nominee))).clicked() {
-                            command = Some(PlayerCommand::CastBallot(Some(nominee)));
-                        }
-                    }
-                    if ui
-                        .button("Abstain (Esc)")
-                        .on_hover_text("Cast your votes for neither nominee.")
-                        .clicked()
-                        || ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
-                    {
-                        command = Some(PlayerCommand::CastBallot(None));
-                    }
-                } else {
-                    if let Some(w) = m.winner() {
-                        ui.colored_label(ACCENT, format!("{} is elected.", name(w)));
-                        if ui
-                            .button("Accept ruling")
-                            .on_hover_text("Finish the campaign and calculate the score.")
-                            .clicked()
-                        {
-                            command = Some(PlayerCommand::CouncilRuling(CouncilDecision::Accept));
-                        }
-                        if ui
-                            .button("Refuse and fight")
-                            .on_hover_text("The other governments consolidate against you.")
-                            .clicked()
-                        {
-                            command = Some(PlayerCommand::CouncilRuling(CouncilDecision::Refuse));
-                        }
-                    } else {
-                        ui.label("No nominee reached the threshold.");
-                    }
-                    if ui.button("Return to galaxy").clicked()
-                        || ctx.input(|i| i.key_pressed(Key::Escape))
-                    {
-                        command = Some(PlayerCommand::CouncilRuling(CouncilDecision::Return));
-                    }
-                }
-            });
-        });
-    });
-    (command, menu)
+/// Keep the original scene intact and attach the remaster controls to its lower edge.
+pub(super) fn stage(ui: &Ui, a: &Art) -> (Panel, Panel) {
+    let full = ui.max_rect();
+    let native = vec2(640., 512.);
+    let size = native * (full.size() / native).min_elem();
+    let page = Panel::new(Rect::from_center_size(full.center(), size), native);
+    let rail = page.area(0., 480., 640., 32.);
+    ui.painter().image(
+        a.panels[&PanelArt::Score].id(),
+        rail,
+        Rect::from_min_max(pos2(0.008, 0.925), pos2(0.992, 0.993)),
+        Color32::WHITE,
+    );
+    let controls = Panel::new(rail, vec2(640., 32.));
+    ui.painter().rect_filled(
+        controls.area(5., 3., 630., 26.),
+        1.,
+        Color32::from_rgb(21, 22, 20),
+    );
+    (
+        Panel::new(page.area(0., 0., 640., 480.), vec2(640., 480.)),
+        controls,
+    )
+}
+
+pub(super) fn rail_text(ui: &Ui, a: &Art, rail: Panel, x: f32, width: f32, caption: &str) {
+    a.fonts[2].paint(
+        ui.painter(),
+        rail.area(x, 4., width, 24.),
+        caption,
+        rail.rect.height() * 0.49,
+        Color32::from_rgb(241, 201, 140),
+    );
+}
+
+pub(super) fn fresh_key(ui: &Ui, key: Key) -> bool {
+    ui.input(|i| !i.pointer.any_down() && i.events.iter().any(|e| matches!(e,
+        Event::Key {key: k, pressed: true, repeat: false, modifiers: Modifiers::NONE, ..} if *k == key)))
 }
 
 fn films(ending: Ending, human: EmpireId) -> &'static [&'static str] {
@@ -253,49 +134,104 @@ impl Presentation {
         let ending = g.ending()?;
         let movies = films(ending, g.player_empire());
         let mut action = None;
-        CentralPanel::default().show(ctx, |ui| {
-            ui.heading(title(g, ending));
-            ui.separator();
-            if let Some(&file) = movies.get(self.index) {
-                if self.film.is_none() && self.diagnostic.is_none() {
-                    match Film::open(&a.data_dir, file, audio) {
-                        Ok(f) => self.film = Some(f),
-                        Err(e) => self.diagnostic = Some(format!("{file}: {e}")),
+        if let Some(&file) = movies.get(self.index) {
+            CentralPanel::default()
+                .frame(Frame::NONE.fill(Color32::BLACK))
+                .show(ctx, |ui| {
+                    if self.film.is_none() && self.diagnostic.is_none() {
+                        match Film::open(&a.data_dir, file, audio) {
+                            Ok(f) => self.film = Some(f),
+                            Err(e) => self.diagnostic = Some(format!("{file}: {e}")),
+                        }
                     }
-                }
-                let mut next = false;
-                ui.vertical_centered(|ui| {
+                    let (stage, rail) = stage(ui, a);
+                    let mut next = false;
                     if let Some(f) = &mut self.film {
-                        match f.draw(ui) {
+                        let size = vec2(f.decoder.size[0] as f32, f.decoder.size[1] as f32);
+                        match f.draw_in(
+                            ui,
+                            Rect::from_center_size(
+                                stage.rect.center(),
+                                size * stage.rect.height() / 480.,
+                            ),
+                        ) {
                             Ok(done) => next = done,
                             Err(e) => {
+                                audio.movie_audio(vec![]);
                                 self.film = None;
                                 self.diagnostic = Some(format!("Decode {file}: {e}"));
                             }
                         }
                     }
                     if let Some(err) = &self.diagnostic {
-                        ui.colored_label(AMBER, err);
-                        if ui.button("Retry film").clicked() {
+                        a.fonts[3].paint(
+                            ui.painter(),
+                            stage.area(16., 185., 608., 44.),
+                            err,
+                            stage.rect.height() * 0.035,
+                            AMBER,
+                        );
+                        if metal_action(
+                            ui,
+                            a,
+                            stage.area(261., 235., 118., 26.),
+                            "Retry film",
+                            true,
+                        )
+                        .activated()
+                        {
                             self.diagnostic = None;
                         }
-                    }
-                    next |= ui.button("Skip film").clicked()
-                        || ctx.input(|i| {
-                            i.key_pressed(Key::Escape)
-                                || i.key_pressed(Key::Space)
-                                || i.key_pressed(Key::Enter)
+                    } else {
+                        // A press belongs to this film. Its release or keyboard auto-repeat
+                        // cannot also skip the next film or acknowledge Score.
+                        next |= ui.input(|i| {
+                            i.pointer.any_pressed()
+                                || i.events.iter().any(|e| {
+                                    matches!(
+                                        e,
+                                        Event::Key {
+                                            pressed: true,
+                                            repeat: false,
+                                            ..
+                                        }
+                                    )
+                                })
                         });
+                    }
+                    next |= ui
+                        .push_id(("film control", self.index), |ui| {
+                            metal_action(ui, a, rail.area(9., 4., 103., 24.), "Skip film", true)
+                                .clicked()
+                        })
+                        .inner
+                        || fresh_key(ui, Key::Escape);
+                    rail_text(
+                        ui,
+                        a,
+                        rail,
+                        121.,
+                        507.,
+                        &format!(
+                            "{}   /   Film {} of {}",
+                            title(g, ending),
+                            self.index + 1,
+                            movies.len()
+                        ),
+                    );
+                    if next {
+                        self.index += 1;
+                        self.film = None;
+                        self.diagnostic = None;
+                        audio.movie_audio(vec![]);
+                        ctx.request_repaint();
+                    }
                 });
-                if next {
-                    self.index += 1;
-                    self.film = None;
-                    self.diagnostic = None;
-                    audio.movie_audio(vec![]);
-                    ctx.request_repaint();
-                }
-                return;
-            }
+            return None;
+        }
+        CentralPanel::default().show(ctx, |ui| {
+            ui.heading(title(g, ending));
+            ui.separator();
             if let Some(h) = &self.hall {
                 ui.vertical_centered(|ui| {
                     h.show(ui);

@@ -395,7 +395,10 @@ pub(crate) fn officer_names(mut entry: &[u8]) -> Result<Vec<(String, String)>> {
         .map(|r| Ok((label(&r[..15])?, label(&r[15..35])?)))
         .collect()
 }
-pub(crate) fn single_label(mut entry: &[u8]) -> Result<String> {
+pub(crate) fn single_label(entry: &[u8]) -> Result<String> {
+    Ok(String::from_utf8_lossy(message_record(entry)?).into_owned())
+}
+pub(crate) fn message_record(mut entry: &[u8]) -> Result<&[u8]> {
     if word(&mut entry)? != 1 {
         return Err(DecodeError("invalid message bank"));
     }
@@ -406,7 +409,7 @@ pub(crate) fn single_label(mut entry: &[u8]) -> Result<String> {
         .position(|&b| b == 0)
         .filter(|&n| n != 0)
         .ok_or(DecodeError("missing message text"))?;
-    Ok(String::from_utf8_lossy(&record[..end]).into_owned())
+    Ok(&record[..end])
 }
 pub(crate) fn indexed_labels(mut entry: &[u8]) -> Result<Vec<String>> {
     if word(&mut entry)? != 1 {

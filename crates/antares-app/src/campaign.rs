@@ -22,6 +22,7 @@ enum Screen {
     Build(Box<Construction>),
 }
 pub struct Campaign {
+    council: super::council::Chamber,
     ending: super::endgame::Presentation,
     news: super::news::News,
     pub game: GameState,
@@ -128,6 +129,7 @@ impl Campaign {
             );
         }
         let mut campaign = Self {
+            council: Default::default(),
             ending: Default::default(),
             news: Default::default(),
             battlefield: Default::default(),
@@ -462,7 +464,7 @@ impl Campaign {
             return self.ending.show(ctx, &self.game, c, a, audio);
         }
         if self.game.council().meeting.is_some() {
-            let (command, menu) = super::endgame::council(ctx, &self.game, c, a);
+            let (command, menu) = self.council.show(ctx, &self.game, c, a, prefs.animations);
             if let Some(cmd) = command {
                 match self.game.apply_command(c, self.game.player_empire(), cmd) {
                     Ok(events) => {
@@ -470,6 +472,9 @@ impl Campaign {
                         self.feed.extend(events.iter().filter_map(|ev| {
                             Report::from_event(&self.game, c, self.game.player_empire(), ev)
                         }));
+                        if self.game.council().meeting.is_none() {
+                            self.council = Default::default();
+                        }
                         if let Some(enemy) = self.game.council().final_war {
                             return Some(MenuAction::Notice(format!(
                                 "Final war with {}. The Council has consolidated the other governments.",
