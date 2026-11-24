@@ -4,7 +4,7 @@
 
 Antares targets **1.0 spiritual and functional parity** with Master of Orion II (single-player, widescreen, original Steam/GOG LBX art/audio, moddable TOML data packs, no 1996 DOS limits).
 
-**Current status after M8 engineering.** The playable alpha supports campaigns from New Game to the Hall of Fame. Placeholder UI across the client blocks 1.0 review. The release decision requires a cohesive widescreen MOO2 presentation across the campaign as well as a successful human playthrough.
+**Current status after M17.** The 24 presentation tickets in M9–M17 are complete. Independent review found a save compatibility regression, unfinished secondary controls and missing interactions in colony founding and order previews. The audit records the reproductions and corrective work. Nick owns the final release playthrough.
 
 The [presentation and release audit](presentation-audit.md) tracks individual controls and gameplay gaps, including command lettering, the galaxy deck, direct colony entry and which ships a fleet order moves. Presentation work is grouped by screen, starting with the Galaxy screen and its System and Fleet popups. Screens can be reviewed directly from a menu or saved state.
 
