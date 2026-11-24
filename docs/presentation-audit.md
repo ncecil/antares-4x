@@ -16,6 +16,10 @@
 
 Formatting, strict workspace Clippy and all 156 tests passed on the combined revision. All 332 distinct local file links in the pre-review audit resolved. The compact and widescreen checks also covered a 2560×1080 System popup. For the Galaxy and Score checks after the M8 load failure, disposable Human copies changed only the presentation-affected content fingerprint. The historical files were left intact. The M2 developed save can open on Evolutionary Mutation followed by a mandatory research choice before the Colony screen. Include that entry state in its replay instructions. The local comparison images and loader/travel transcripts are in the coordinator's capture directory. [Independent local comparisons](../.local/playtests/presentation-coordinator/) · [Original visual references](../.local/references/moo2/index.html)
 
+### M18 save compatibility
+
+The ordinary loader now accepts both generations of schema-1 fingerprints for the active ordered packs. Schema 2 hashes the merged catalogs with the Tech Review artwork coordinates omitted. A new slot written from the M8 Human opening retained its campaign ID. The unmodified Human and Heliograph openings reached Sol and Cirrus, their endings scored 443 and 321, and the intervening Heliograph checkpoint and long Unicode ending also opened. The developed Psilon checkpoint requires accepting Mutation and choosing research before visiting Naga. [Coordinator reproduction](../.local/playtests/presentation-coordinator/pack-comparison.txt) · [Installed replays](../.local/playtests/m18/)
+
 ## Work by screen
 
 Scope and estimate one screen or a small family of related screens at a time. Each group can be opened directly from the menu or an appropriate save. The numbered items refer to the detailed [control inventory](#control-inventory). The groups below are independently reviewable.

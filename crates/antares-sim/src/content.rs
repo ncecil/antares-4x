@@ -258,6 +258,7 @@ pub struct CivilizationRules {
 #[derive(Debug)]
 pub struct ContentRegistry {
     pub packs: crate::PackSet,
+    pub(crate) legacy_review_fingerprint: String,
     pub portraits: BTreeMap<String, (String, std::path::PathBuf)>,
     pub(crate) authored: BTreeSet<(String, String)>,
     pub events: Vec<crate::EventRule>,
@@ -476,6 +477,7 @@ impl ContentRegistry {
             parse(&dir.join("encounters.toml"), &read("encounters.toml")?)?;
         let mut registry = Self {
             packs: Default::default(),
+            legacy_review_fingerprint: String::new(),
             portraits: Default::default(),
             authored: Default::default(),
             antarans: designs.antarans,

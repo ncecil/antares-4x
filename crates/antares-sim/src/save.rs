@@ -81,13 +81,13 @@ impl GameState {
                 ));
             }
         };
-        if &available.packs != expected {
+        if !available.accepts_pack_set(expected) {
             return Err(SaveError::InvalidState(format!(
                 "Campaign expects {expected}. Available: {}. Activate the listed versions in that order (one --pack DIRECTORY each), then reopen this save.",
                 available.packs
             )));
         }
-        save.state.packs = expected.clone();
+        save.state.packs = available.packs.clone();
         let content = Some(available);
         if save
             .state

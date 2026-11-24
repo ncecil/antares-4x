@@ -153,3 +153,62 @@ fn invalid_overlays_name_their_source() {
             .contains("schema 2")
     );
 }
+
+#[test]
+fn m8_and_tech_review_headers_upgrade_without_changing_the_campaign() {
+    for (paths, race, m8, review) in [
+        (
+            vec![],
+            "human",
+            "206b5a37ae14a7b6bf28f45ad83cec38c5f4b5688e45d4f1eb7b040c021ca2c0",
+            "921f071a7a79fc76f7a30f9b5df02ff3a878ea35aa598a3ece87530d76019268",
+        ),
+        (
+            vec![example()],
+            "aerial",
+            "89c7437ca4ef88b666a3eb320d6a9bfecbffd3be8a0ba195d77af77776a69675",
+            "8a78b517060fd3440656a78b9a9df31a775eda44bd63c20c8417f1a87b2a2e2d",
+        ),
+    ] {
+        let content = open(&paths);
+        let game = campaign(&content, race);
+        let current = game.save_to_json().unwrap();
+        let mut old: serde_json::Value = serde_json::from_str(&current).unwrap();
+        for digest in [m8, review] {
+            old["content"]["schema"] = 1.into();
+            old["content"]["fingerprint"] = digest.into();
+            let upgraded = GameState::load_campaign_json(&old.to_string(), Some(&content)).unwrap();
+            assert_eq!(upgraded.save_to_json().unwrap(), current);
+        }
+        old["content"]["schema"] = 2.into();
+        assert!(GameState::load_campaign_json(&old.to_string(), Some(&content)).is_err());
+    }
+}
+
+#[test]
+fn authored_review_positions_do_not_change_the_gameplay_fingerprint() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = [example(), dir.path().into()];
+    fs::write(
+        dir.path().join("pack.toml"),
+        "schema=1\nid='review'\nversion='1'",
+    )
+    .unwrap();
+    let techs = fs::read_to_string(example().join("techs.toml")).unwrap();
+    let overlay = dir.path().join("techs.toml");
+    fs::write(&overlay, &techs).unwrap();
+    let content = open(&paths);
+    let save = campaign(&content, "aerial").save_to_json().unwrap();
+    fs::write(
+        &overlay,
+        techs.replace("cost = 16", "review=[1,9,14]\ncost = 16"),
+    )
+    .unwrap();
+    let with_art = open(&paths);
+    assert_eq!(content.packs, with_art.packs);
+    assert_eq!(with_art.techs()["solar_film"].review, Some([1, 9, 14]));
+    assert!(GameState::load_campaign_json(&save, Some(&with_art)).is_ok());
+    let hull = fs::read_to_string(example().join("hulls.toml")).unwrap();
+    fs::write(dir.path().join("hulls.toml"), hull.replace("400", "401")).unwrap();
+    assert!(GameState::load_campaign_json(&save, Some(&open(&paths))).is_err());
+}

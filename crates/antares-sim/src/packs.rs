@@ -148,7 +148,27 @@ fn merge_rows(
     Ok(())
 }
 
+fn fingerprint(docs: &Documents) -> Result<String, ContentError> {
+    let mut digest = Sha256::new();
+    digest.update(b"antares/rules/v1\0");
+    for (file, doc) in docs {
+        digest.update(file.as_bytes());
+        digest.update([0]);
+        digest.update(serde_json::to_vec(doc).map_err(|e| invalid(e.to_string()))?);
+        digest.update([0]);
+    }
+    Ok(format!("{:x}", digest.finalize()))
+}
+
 impl ContentRegistry {
+    pub(crate) fn accepts_pack_set(&self, saved: &PackSet) -> bool {
+        saved == &self.packs
+            || (saved.schema == 1
+                && saved.order == self.packs.order
+                && (saved.fingerprint == self.packs.fingerprint
+                    || saved.fingerprint == self.legacy_review_fingerprint))
+    }
+
     pub fn default_content() -> Result<&'static Self, ContentError> {
         static BASE: OnceLock<Result<ContentRegistry, String>> = OnceLock::new();
         BASE.get_or_init(|| Self::load_packs(None, &[]).map_err(|e| e.to_string()))
@@ -287,18 +307,21 @@ impl ContentRegistry {
                 return Err(invalid(format!("{src}: unknown race")));
             }
         }
-        let mut digest = Sha256::new();
-        digest.update(b"antares/rules/v1\0");
-        for (file, doc) in &docs {
-            digest.update(file.as_bytes());
-            digest.update([0]);
-            digest.update(serde_json::to_vec(doc).map_err(|e| invalid(e.to_string()))?);
-            digest.update([0]);
+        // M11–M17 hashed the complete merged documents, including Tech Review's
+        // installed artwork indices. Retain that exact digest only for v1 readers.
+        rules.legacy_review_fingerprint = fingerprint(&docs)?;
+        // M8–M10 already hashed this projection. Keep all other fields (including
+        // simulation indices), pack versions, and their overlay order significant.
+        for tech in docs.get_mut("techs.toml").unwrap()["techs"]
+            .as_array_mut()
+            .unwrap()
+        {
+            tech.as_table_mut().unwrap().remove("review");
         }
         rules.packs = PackSet {
-            schema: 1,
+            schema: 2,
             order,
-            fingerprint: format!("{:x}", digest.finalize()),
+            fingerprint: fingerprint(&docs)?,
         };
         rules.portraits = portraits;
         rules.authored = sources.into_keys().collect();
