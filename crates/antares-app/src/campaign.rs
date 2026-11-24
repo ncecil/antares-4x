@@ -45,6 +45,11 @@ pub struct Campaign {
     feed: VecDeque<Report>,
 }
 impl Campaign {
+    pub fn notice_space(&self) -> Option<(Rect, Option<Rect>)> {
+        (matches!(self.screen, Screen::Galaxy) && self.map.viewport.is_positive())
+            .then_some((self.map.viewport, self.map.popup_rect))
+    }
+
     pub fn new(game: GameState, c: &ContentRegistry) -> Self {
         let home = game
             .colonies()
@@ -117,7 +122,7 @@ impl Campaign {
             return;
         }
         self.screen = Screen::Galaxy;
-        self.map.fleet = None;
+        self.map.close_fleet();
         match target {
             Destination::Officer(id) => {
                 self.officers = Some(super::officers::Personnel { selected: Some(id) })
@@ -126,7 +131,7 @@ impl Campaign {
             Destination::Research => self.research = true,
             Destination::Ship(id, star) => {
                 let at = if let Some(f) = self.game.fleet_of(id) {
-                    self.map.fleet = Some(f.id);
+                    self.map.open_fleet(f.id, None);
                     self.detail = Some(id);
                     match f.location {
                         FleetLocation::Orbiting(at) => at,
@@ -148,7 +153,9 @@ impl Campaign {
                     _ => None,
                 });
                 self.map.focus(&self.game.stars()[&orbit.unwrap_or(at)]);
-                self.map.fleet = self.game.fleets().get(&id).map(|f| f.id);
+                if self.game.fleets().contains_key(&id) {
+                    self.map.open_fleet(id, None);
+                }
             }
             Destination::Colony(id) => {
                 let Some(col) = self
@@ -384,9 +391,13 @@ impl Campaign {
                         Screen::Colonies => Screen::Galaxy,
                         Screen::Colony(_) => Screen::Galaxy,
                         Screen::Galaxy => {
-                            self.map.fleet = None;
-                            self.map.star = None;
-                            self.map.course_fleet = None;
+                            if !self.map.selected_ships.is_empty() {
+                                self.map.selected_ships.clear();
+                            } else if self.map.fleet.is_some() {
+                                self.map.close_fleet();
+                            } else if self.map.world_order.take().is_none() {
+                                self.map.star = None;
+                            }
                             Screen::Galaxy
                         }
                     };
@@ -514,15 +525,18 @@ impl Campaign {
                             .fleet
                             .is_some_and(|id| self.game.fleets().contains_key(&id))
                         {
-                            inspector::fleet(
-                                ui,
-                                &self.game,
-                                c,
-                                a,
-                                &mut self.map,
-                                &mut command,
-                                &mut self.detail,
-                            );
+                            match super::fleet::show(ui, &self.game, c, a, &mut self.map) {
+                                Some(super::fleet::FleetAction::Detail(id)) => {
+                                    self.detail = Some(id);
+                                    audio.cue(41);
+                                }
+                                Some(super::fleet::FleetAction::Order(cmd)) => {
+                                    command = Some(cmd);
+                                    audio.cue(41);
+                                }
+                                Some(super::fleet::FleetAction::Cue(cue)) => audio.cue(cue),
+                                None => {}
+                            }
                         } else if let Some(world) =
                             inspector::system(ui, &self.game, c, a, &mut self.map)
                         {
@@ -537,11 +551,13 @@ impl Campaign {
                                     audio.cue(41);
                                 }
                                 inspector::WorldAction::Close => audio.cue(40),
-                                inspector::WorldAction::Move(fleet_id, destination) => {
-                                    command = Some(PlayerCommand::MoveFleet {
-                                        fleet_id,
-                                        destination,
-                                    })
+                                inspector::WorldAction::Fleet(id) => {
+                                    self.map.open_fleet(id, self.map.star);
+                                    audio.cue(41);
+                                }
+                                inspector::WorldAction::Order(cmd) => {
+                                    command = Some(cmd);
+                                    audio.cue(41);
                                 }
                                 inspector::WorldAction::Prospects(pid) => {
                                     let mut list = super::prospects::Prospects::default();
@@ -899,11 +915,14 @@ impl Campaign {
         super::encounter::show(ctx, &self.game, c, a, &mut command, &mut action);
         if let Some(cmd) = command {
             let before = self.game.turn();
-            let moved = if let PlayerCommand::MoveFleet { fleet_id, .. } = &cmd {
-                Some(*fleet_id)
-            } else {
-                None
-            };
+            let moved = matches!(
+                cmd,
+                PlayerCommand::MoveShips { .. } | PlayerCommand::MoveFleet { .. }
+            );
+            let world_order = matches!(
+                cmd,
+                PlayerCommand::UnloadTransports { .. } | PlayerCommand::DispatchSettler { .. }
+            );
             let build = if let PlayerCommand::ConfigureQueue { colony_id, .. } = &cmd {
                 Some(*colony_id)
             } else {
@@ -911,9 +930,12 @@ impl Campaign {
             };
             match self.game.apply_command(c, self.game.player_empire(), cmd) {
                 Ok(events) => {
-                    if let Some(id) = moved {
-                        self.map.fleet = Some(id);
-                        self.map.course_fleet = None;
+                    if world_order {
+                        self.map.world_order = None;
+                    }
+                    if moved {
+                        self.map.dock_origin = None;
+                        self.map.close_fleet();
                     }
                     if let Some(id) = build {
                         self.screen = if self.queue_from_list {
@@ -924,9 +946,10 @@ impl Campaign {
                     }
                     let mut count = 0;
                     for e in &events {
-                        if let TurnEvent::FleetDetached { fleet } = e {
-                            self.map.fleet = Some(*fleet);
-                            self.map.course_fleet = None;
+                        if let TurnEvent::FleetDetached { fleet } = e
+                            && !moved
+                        {
+                            self.map.open_fleet(*fleet, None);
                         }
                         if let Some(report) =
                             Report::from_event(&self.game, c, self.game.player_empire(), e)

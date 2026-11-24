@@ -3,14 +3,24 @@ use antares_sim::*;
 use eframe::egui::*;
 use std::collections::{BTreeMap, BTreeSet};
 
+pub enum WorldOrder {
+    Settle(ShipId),
+    Unload(FleetId, BTreeSet<ShipId>),
+}
 pub struct StarMap {
+    pub viewport: Rect,
+    pub popup_rect: Option<Rect>,
     pub star: Option<StarId>,
     pub remembered: BTreeMap<StarId, PlanetId>,
     pub system_window: Option<(StarId, Pos2)>,
     pub star_screen: Pos2,
     pub fleet: Option<FleetId>,
-    pub ship: Option<ShipId>,
-    pub course_fleet: Option<FleetId>,
+    pub selected_ships: BTreeSet<ShipId>,
+    pub fleet_window: Option<Pos2>,
+    pub fleet_row: usize,
+    pub dock_origin: Option<StarId>,
+    pub world_order: Option<WorldOrder>,
+    pub route_hint: Option<String>,
     fleet_list: Option<StarId>,
     clouds: Vec<(Vec2, usize)>,
     initial_view: bool,
@@ -29,13 +39,19 @@ impl StarMap {
             .map(|(pos, kind)| (Vec2::from(pos), kind))
             .collect();
         Self {
+            viewport: Rect::NOTHING,
+            popup_rect: None,
             star: None,
             remembered: Default::default(),
             system_window: None,
             star_screen: Pos2::ZERO,
             fleet: None,
-            ship: None,
-            course_fleet: None,
+            selected_ships: Default::default(),
+            fleet_window: None,
+            fleet_row: 0,
+            dock_origin: None,
+            world_order: None,
+            route_hint: None,
             fleet_list: None,
             initial_view: true,
             center,
@@ -44,6 +60,19 @@ impl StarMap {
             preview: None,
             target: None,
         }
+    }
+    pub fn open_fleet(&mut self, id: FleetId, dock: Option<StarId>) {
+        self.selected_ships.clear();
+        self.fleet_row = 0;
+        self.dock_origin = dock;
+        self.fleet = Some(id);
+        self.star = dock;
+        self.world_order = None;
+    }
+    pub fn close_fleet(&mut self) {
+        self.selected_ships.clear();
+        self.fleet = None;
+        self.star = self.dock_origin.take();
     }
     pub fn zoom_by(&mut self, factor: f32) {
         self.zoom = (self.zoom * factor).clamp(0.35, 8.);
@@ -70,9 +99,7 @@ impl StarMap {
                 .collect::<Vec<_>>();
             if let Some(id) = cycle_id(&ids, self.fleet, forward) {
                 let f = &g.fleets()[&id];
-                self.ship = None;
-                self.fleet = Some(id);
-                self.course_fleet = None;
+                self.open_fleet(id, None);
                 self.star = match f.location {
                     FleetLocation::Orbiting(s) => Some(s),
                     _ => None,
@@ -100,7 +127,8 @@ impl StarMap {
         self.target = None;
     }
     pub fn focus(&mut self, s: &Star) {
-        self.course_fleet = None;
+        self.selected_ships.clear();
+        self.world_order = None;
         self.star = Some(s.id);
         self.target = Some(s.position.into());
     }
@@ -128,6 +156,8 @@ impl StarMap {
         }
         let (r, p) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
         let rect = r.rect;
+        self.viewport = rect;
+        self.popup_rect = None;
         let [w, h] = g.galaxy_dimensions();
         let fit = (rect.width() / w).min(rect.height() / h).max(0.001);
         if self.initial_view {
@@ -136,11 +166,14 @@ impl StarMap {
             self.center = self.center.clamp(half, world - half);
             self.initial_view = false;
         }
-        let selected = self
-            .fleet
-            .or(self.course_fleet)
-            .and_then(|id| g.fleets().get(&id));
-        let friendly = selected.filter(|f| f.owner == g.player_empire());
+        let selected = self.fleet.and_then(|id| g.fleets().get(&id));
+        let friendly =
+            selected.filter(|f| f.owner == g.player_empire() && !self.selected_ships.is_empty());
+        let selected_range = friendly.and_then(|f| {
+            g.selected_fuel_range(c, f.owner, f.id, &self.selected_ships)
+                .ok()
+        });
+        self.route_hint = None;
         let input = if keyboard && self.preview.is_none() {
             ui.input(|i| {
                 let axis = |neg: Key, alt_neg: Key, pos: Key, alt_pos: Key| {
@@ -210,7 +243,8 @@ impl StarMap {
             .center
             .clamp(vec2(-w * 0.15, -h * 0.15), vec2(w * 1.15, h * 1.15));
         let scale = fit * self.zoom;
-        let project = |point: [f32; 2]| rect.center() + (Vec2::from(point) - self.center) * scale;
+        let center = self.center;
+        let project = |point: [f32; 2]| rect.center() + (Vec2::from(point) - center) * scale;
         a.backdrop(&p, rect, self.center * scale);
         for &(position, kind) in &self.clouds {
             let image = &a.nebulae[kind];
@@ -219,8 +253,7 @@ impl StarMap {
             p.image(image.id(), area, UV, Color32::from_gray(220));
         }
         let human = &g.empires()[&g.player_empire()];
-        if let Some(f) = friendly
-            && let Ok(range) = g.fleet_fuel_range_pc(c, f.id)
+        if let Some(range) = selected_range
             && range.is_finite()
         {
             let bases = g.supply_stars(human.id);
@@ -268,8 +301,7 @@ impl StarMap {
                 continue;
             }
             let known = g.charted(human.id, s.id);
-            let in_range =
-                friendly.is_none_or(|f| g.is_star_in_fuel_range(c, human.id, f.id, s.id));
+            let in_range = selected_range.is_none_or(|range| g.in_range(human.id, s.id, range));
             let diameter = (31. * self.zoom.sqrt()).clamp(18., 78.);
             let tint = if !in_range {
                 Color32::from_gray(80)
@@ -423,7 +455,7 @@ impl StarMap {
             }
             let marker =
                 Rect::from_center_size(at, vec2(23., 20.) * self.zoom.sqrt().clamp(0.9, 1.7));
-            p.rect_filled(marker, 4., Color32::from_rgb(26, 41, 57));
+
             let icon = a.fleet_icon(g.empires()[&f.owner].color_rgb);
             p.image(icon, marker.shrink(2.), UV, Color32::WHITE);
             p.line_segment(
@@ -440,6 +472,19 @@ impl StarMap {
             }
             if cursor.is_some_and(|pos| marker.contains(pos)) {
                 hit_fleet = Some(f.id);
+                let label = format!(
+                    "{} / {} visible ships",
+                    g.combatant_name(f.owner),
+                    g.detected_ships(c, human.id, f).len()
+                );
+                let size = vec2(173., 22.);
+                let card = Rect::from_min_size(
+                    (marker.left_top() - vec2(size.x * 0.35, size.y + 3.))
+                        .clamp(rect.min, (rect.max - size).max(rect.min)),
+                    size,
+                );
+                p.rect_filled(card, 2., Color32::from_rgb(10, 17, 28));
+                a.fonts[2].paint(&p, card, &label, 13., Color32::LIGHT_GREEN);
             }
         }
         for (&star, ids) in &stacks {
@@ -484,10 +529,7 @@ impl StarMap {
                                 ))
                                 .clicked()
                         {
-                            self.fleet = Some(f.id);
-                            self.star = Some(star);
-                            self.ship = None;
-                            self.course_fleet = None;
+                            self.open_fleet(f.id, None);
                             self.fleet_list = None;
                         }
                     }
@@ -528,40 +570,63 @@ impl StarMap {
             a.bezel(&p, rect);
             return cue;
         }
+        if let (Some(f), Some(star)) = (friendly, hit_star) {
+            let result = g.selected_course(c, human.id, f.id, &self.selected_ships, star);
+            let name = g
+                .star_name(c, human.id, star)
+                .unwrap_or("Unexplored system");
+            self.route_hint = Some(match &result {
+                Ok(eta) => format!("{name} - {eta} turn{}", if *eta == 1 { "" } else { "s" }),
+                Err(CommandError::OutOfRange) => format!("{name} / Out of range"),
+                Err(CommandError::AlreadyThere) => format!("{name} / Already in orbit"),
+                Err(err) => err.to_string(),
+            });
+            p.extend(Shape::dashed_line(
+                &[project(f.position), project(g.stars()[&star].position)],
+                Stroke::new(
+                    2_f32,
+                    if result.is_ok() {
+                        Color32::LIGHT_GREEN
+                    } else {
+                        Color32::LIGHT_RED
+                    },
+                ),
+                6.,
+                4.,
+            ));
+        }
         if r.clicked() {
-            if hit_star.is_some() || hit_fleet.is_some() || hit_stack.is_some() {
-                cue = Some(41);
-            }
-            if let Some(star) = hit_stack {
+            if let (Some(f), Some(star)) = (friendly, hit_star) {
+                *cmd = Some(PlayerCommand::MoveShips {
+                    fleet: f.id,
+                    ships: self.selected_ships.clone(),
+                    destination: star,
+                });
+            } else if let Some(star) = hit_stack {
                 self.fleet_list = Some(star);
             } else if let Some(id) = hit_fleet {
-                self.course_fleet = None;
-                self.fleet = Some(id);
-                if let FleetLocation::Orbiting(star) = g.fleets()[&id].location {
-                    self.star = Some(star);
-                }
+                self.open_fleet(id, None);
             } else if let Some(id) = hit_star {
-                self.course_fleet = friendly
-                    .filter(|f| matches!(f.location,FleetLocation::Orbiting(at) if at != id))
-                    .map(|f| f.id);
+                self.selected_ships.clear();
+                self.world_order = None;
                 self.fleet = None;
                 self.star = Some(id);
                 self.star_screen = project(g.stars()[&id].position);
                 self.system_window = None;
-            } else {
+            } else if self.selected_ships.is_empty() {
                 self.fleet = None;
                 self.star = None;
-                self.course_fleet = None;
+                self.world_order = None;
+            } else {
+                self.selected_ships.clear();
+            }
+            if hit_star.is_some() || hit_fleet.is_some() || hit_stack.is_some() {
+                cue = Some(41);
             }
         }
-        if r.secondary_clicked()
-            && let (Some(f), Some(star)) = (friendly, hit_star)
-        {
-            *cmd = Some(PlayerCommand::MoveFleet {
-                fleet_id: f.id,
-                destination: star,
-            });
-            self.star = Some(star);
+        if r.secondary_clicked() && !self.selected_ships.is_empty() {
+            self.selected_ships.clear();
+            cue = Some(40);
         }
         a.bezel(&p, rect);
         if hit_star.is_some() || hit_fleet.is_some() {

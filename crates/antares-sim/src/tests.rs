@@ -3903,3 +3903,192 @@ fn competing_local_yards_cannot_overwrite_a_new_colony() {
         GameState::load_from_json(&g.save_to_json().unwrap()).unwrap()
     );
 }
+
+#[test]
+fn selected_course_moves_exactly_the_quoted_group_and_resumes() {
+    let c = pack();
+    let base = GameState::new_campaign(
+        c,
+        config("small", 3, 7),
+        Civilization::Advanced,
+        ShipRules::Strategic,
+    )
+    .unwrap();
+    let owner = base.player_empire();
+    let fleet = base
+        .fleets
+        .values()
+        .find(|f| f.owner == owner && f.ships.len() >= 4)
+        .unwrap();
+    let id = fleet.id;
+    let FleetLocation::Orbiting(origin) = fleet.location else {
+        unreachable!()
+    };
+    let all = fleet.ships.iter().copied().collect::<BTreeSet<_>>();
+    let destination = base
+        .stars
+        .keys()
+        .copied()
+        .find(|at| base.selected_course(c, owner, id, &all, *at).is_ok())
+        .unwrap();
+    for n in [1, 2, all.len()] {
+        let mut g = base.clone();
+        let ships = all.iter().copied().take(n).collect::<BTreeSet<_>>();
+        let eta = g
+            .selected_course(c, owner, id, &ships, destination)
+            .unwrap();
+        let range = ships
+            .iter()
+            .map(|s| g.ship_movement(c, *s).unwrap().1)
+            .fold(f32::INFINITY, f32::min);
+        assert_eq!(g.selected_fuel_range(c, owner, id, &ships).unwrap(), range);
+        let events = run(
+            &mut g,
+            PlayerCommand::MoveShips {
+                fleet: id,
+                ships: ships.clone(),
+                destination,
+            },
+        );
+        let moving = g.fleet_of(*ships.first().unwrap()).unwrap();
+        assert_eq!(moving.ships.iter().copied().collect::<BTreeSet<_>>(), ships);
+        assert_eq!(
+            moving.location,
+            FleetLocation::InTransit {
+                origin,
+                destination
+            }
+        );
+        assert_eq!(Some(eta), g.fleet_eta_turns(c, moving.id, destination));
+        assert_eq!(
+            events
+                .iter()
+                .any(|e| matches!(e, TurnEvent::FleetDetached { .. })),
+            n != all.len()
+        );
+        let moving = moving.id;
+        if n < all.len() {
+            assert_eq!(g.fleets[&id].location, FleetLocation::Orbiting(origin));
+            assert_eq!(
+                g.fleets[&id].ships.iter().copied().collect::<BTreeSet<_>>(),
+                &all - &ships
+            );
+        } else {
+            assert_eq!(moving, id);
+        }
+        let mut loaded = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+        for turn in 1..=eta {
+            g.advance_fleets(c, &mut Vec::new()).unwrap();
+            loaded.advance_fleets(c, &mut Vec::new()).unwrap();
+            assert_eq!(g, loaded);
+            assert_eq!(
+                g.fleets[&moving].location == FleetLocation::Orbiting(destination),
+                turn == eta
+            );
+        }
+    }
+}
+
+#[test]
+fn selected_course_refusals_preserve_the_source_fleet() {
+    let c = pack();
+    let mut g = game();
+    let owner = g.player_empire();
+    let fleet = g.fleets.values().find(|f| f.owner == owner).unwrap().id;
+    let scout = g.add_ship(fleet, &c.hulls["scout"]).unwrap();
+    let warship = g.add_ship(fleet, &c.hulls["destroyer"]).unwrap();
+    let extended = BTreeSet::from([scout]);
+    let mixed = BTreeSet::from([scout, warship]);
+    let short = g.selected_fuel_range(c, owner, fleet, &mixed).unwrap();
+    assert!(g.selected_fuel_range(c, owner, fleet, &extended).unwrap() > short);
+    let FleetLocation::Orbiting(origin) = g.fleets[&fleet].location else {
+        unreachable!()
+    };
+    let at = *g.stars.keys().find(|at| **at != origin).unwrap();
+    let position = g.stars[&origin].position;
+    g.stars.get_mut(&at).unwrap().position =
+        [position[0] + (short + 0.25) * PARSECS_TO_WORLD, position[1]];
+    assert!(g.selected_course(c, owner, fleet, &extended, at).is_ok());
+    for (actor, ships, destination) in [
+        (owner, mixed, at),
+        (owner, extended.clone(), origin),
+        (owner, BTreeSet::new(), at),
+        (owner, BTreeSet::from([ShipId(u32::MAX)]), at),
+        (EmpireId(999), extended.clone(), at),
+    ] {
+        let before = g.clone();
+        assert!(
+            g.selected_course(c, actor, fleet, &ships, destination)
+                .is_err()
+        );
+        assert!(
+            g.apply_command(
+                c,
+                actor,
+                PlayerCommand::MoveShips {
+                    fleet,
+                    ships,
+                    destination
+                }
+            )
+            .is_err()
+        );
+        assert_eq!(g, before);
+    }
+    g.missions.insert(scout, g.stars[&origin].planets[0]);
+    let error = g
+        .selected_course(c, owner, fleet, &extended, at)
+        .unwrap_err();
+    rejected(
+        &mut g,
+        owner,
+        PlayerCommand::MoveShips {
+            fleet,
+            ships: extended,
+            destination: at,
+        },
+        error,
+    );
+}
+
+#[test]
+fn selected_transports_land_in_order_until_the_garrison_is_full() {
+    let c = pack();
+    let mut g = game();
+    let owner = g.player_empire();
+    let col = g.colonies.values().find(|col| col.owner == owner).unwrap();
+    let (id, planet, star) = (col.id, col.planet_id, col.star_id);
+    let cap = g.garrison_cap(c, id);
+    g.colonies.get_mut(&id).unwrap().occupation.marines = cap - 1;
+    let f = g.orbiting_fleet(owner, star).unwrap();
+    let a = g.add_ship(f, &c.hulls["transport"]).unwrap();
+    let b = g.add_ship(f, &c.hulls["transport"]).unwrap();
+    let escort = g.add_ship(f, &c.hulls["scout"]).unwrap();
+    let order = |ships| PlayerCommand::UnloadTransports {
+        fleet: f,
+        ships,
+        target: planet,
+    };
+    rejected(
+        &mut g,
+        owner,
+        order(BTreeSet::from([a, escort])),
+        CommandError::Order("Choose troop transports"),
+    );
+    run(&mut g, order(BTreeSet::from([a, b])));
+    assert_eq!(g.fleets[&f].ships, vec![b, escort]);
+    assert_eq!(
+        g.colonies[&id].occupation.marines,
+        cap - 1 + u32::from(c.hulls["transport"].landing_troops)
+    );
+    rejected(
+        &mut g,
+        owner,
+        order(BTreeSet::from([b])),
+        CommandError::Order("The garrison is full"),
+    );
+    assert_eq!(
+        GameState::load_from_json(&g.save_to_json().unwrap()).unwrap(),
+        g
+    );
+}

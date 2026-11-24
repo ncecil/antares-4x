@@ -489,7 +489,7 @@ impl GameState {
             },
         }
     }
-    fn garrison_cap(&self, c: &ContentRegistry, id: ColonyId) -> u32 {
+    pub(crate) fn garrison_cap(&self, c: &ContentRegistry, id: ColonyId) -> u32 {
         let col = &self.colonies[&id];
         let base = 5 * (1 + self.planets[&col.planet_id].size as u32);
         (base

@@ -14,6 +14,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M6 — Diplomacy, Espionage & Leaders** | Independently reviewed at `3d8c6cc` | Answer an emissary, finance a freighter through trade, steal a technology, choose whom to implicate and post officers to a colony or ship. |
 | **M7 — Events, Antarans, Council & Audio** | Independently reviewed at `2639b3d` | Survive a crisis, defeat the Guardian, defend against a raid, take a fleet through the portal, vote or fight the Council and finish in the local Hall of Fame. |
 | **M8 — 1.0 Polish, Modding SDK & Playthrough** | Playable alpha. Placeholder UI blocks 1.0 review. | Found a custom empire, activate ordered data packs, play Heliograph and take a fresh campaign to a scored ending. |
+| **M9 — Galaxy, System and Fleet presentation** | Ready for independent review and human playtest | Inspect Sol, visit its colonies, select ships and send the group shown in the fleet panel. |
 
 ## Launch
 
@@ -31,6 +32,28 @@ cargo run -p antares-app -- --save saves/quicksave.json
 ```
 
 **Save**, **Load**, and the title screen’s **Load Save** use `saves/quicksave.json` relative to the launch directory. Save your campaign before choosing **New Game**.
+
+## Milestone 9 strategic screens
+
+Start in the saved Human seed-7 Advanced opening. Sol has two inhabited worlds and Fleet 2 has four ships. From the repository root, use an isolated working directory so Game → Save writes to a playtest slot.
+
+```bash
+repo="$PWD"
+cargo build -p antares-app
+mkdir -p .local/playtests/m9-human
+cd .local/playtests/m9-human
+"$repo/target/debug/antares-app" --save "$repo/.local/playtests/m8-a431a4d/human-earned/start.json"
+```
+
+On another machine, the [M8 Turn 1 route](#full-routes-from-turn-1) produces the same opening. Spend about ten minutes across **1600×900** and **820×560**. Repeat the launch command above to reset a trial.
+
+1. Open Colonies, Planets, Fleets, Leaders, Races and Info from their illustrated keys. Open Game on the upper bezel and try Save, Load and Audio. Try pressing a key, moving off it and releasing. Use the rail to inspect BC, command points, food, freighters and research. Check that even a long loaded-save notice leaves Zoom and Turn visible.
+2. Click either half of Zoom, then right-click to cancel. Repeat and left-click a star to center. Home fits the galaxy. H visits the home colony. F1/F2 cycle fleets and F5/F6 cycle owned systems. Wheel and middle-drag still zoom and pan.
+3. Click Sol. Hover its inhabited and empty worlds, then left-click **Sol 1** to enter. Switch to **Sol 3** using the system strip, open Change and cancel. Return to the map and check the system, last orbit and camera. Repeat from Colonies and check that Return goes to the list. Right-click an orbit for inspection.
+4. Hover and open the ship silhouette in Sol's dock. Drag the fleet title out of the way. Left-click a portrait to select it. Right-click it for details, then return. Hover **Steinbok** for the two-turn estimate. Hover a distant star for a refusal. Right-click the map or press Esc to clear the selection. The dock's Close returns to Sol.
+5. Select the first battleship and left-click Steinbok. Game → Save records ship **8** en route and **9, 10, 11** at Sol. Advance twice and inspect the arrival at Steinbok. From fresh starts, try the first two ships and then All. Clicking All a second time clears the selection. Save after each order to check the exact ships under `state.fleets` in `saves/quicksave.json`.
+
+The [local comparison gallery](.local/playtests/m9/index.html) pairs the original frames with the two client sizes and includes the saved orders. Its additional launchable cases are disposable copies of the Turn 1 save. Use `--save "$repo/.local/playtests/m9/large.json"` to scroll a 16-ship fleet, `portal.json` to launch through a built portal, and `portal-civilian.json` to see why a civilian fleet cannot launch. In `transport.json`, select the transport, click its landing action and choose Sol 1. Its four marines join the garrison. In `cloak.json`, three of the four foreign ships appear to the observer. [Audit and original evidence](docs/presentation-audit.md#m9-strategic-control-observations)
 
 ## Milestone 8 engineering playthrough
 

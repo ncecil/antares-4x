@@ -131,6 +131,16 @@ pub enum PlayerCommand {
     ScrapFreight {
         units: u32,
     },
+    UnloadTransports {
+        fleet: FleetId,
+        ships: BTreeSet<ShipId>,
+        target: PlanetId,
+    },
+    MoveShips {
+        fleet: FleetId,
+        ships: BTreeSet<ShipId>,
+        destination: StarId,
+    },
     MoveFleet {
         fleet_id: FleetId,
         destination: StarId,
@@ -474,6 +484,7 @@ impl GameState {
             && matches!(
                 cmd,
                 PlayerCommand::MoveFleet { .. }
+                    | PlayerCommand::MoveShips { .. }
                     | PlayerCommand::LaunchInvasion { .. }
                     | PlayerCommand::Intercept { .. }
             )
@@ -547,6 +558,48 @@ impl GameState {
             PlayerCommand::SplitFleet { fleet, ships } => {
                 let fleet = self.detach(empire, fleet, &ships)?;
                 events.push(TurnEvent::FleetDetached { fleet });
+            }
+            PlayerCommand::UnloadTransports {
+                fleet,
+                ships,
+                target,
+            } => {
+                let group = self.selected_group(empire, fleet, &ships)?;
+                let planet = self
+                    .planets
+                    .get(&target)
+                    .ok_or(CommandError::UnknownPlanet(target))?;
+                if group.location != FleetLocation::Orbiting(planet.star_id) {
+                    return Err(CommandError::WrongSystem);
+                }
+                let col = planet
+                    .colony_id
+                    .and_then(|id| self.colonies.get(&id))
+                    .filter(|col| col.owner == empire && !col.outpost)
+                    .ok_or(CommandError::Order(
+                        "Choose an inhabited colony of your empire",
+                    ))?;
+                if group
+                    .ships
+                    .iter()
+                    .any(|id| self.troops_aboard(content, *id) == 0)
+                {
+                    return Err(CommandError::Order("Choose troop transports"));
+                }
+                let id = col.id;
+                let cap = self.garrison_cap(content, id);
+                if col.occupation.marines >= cap {
+                    return Err(CommandError::Order("The garrison is full"));
+                }
+                for ship in group.ships {
+                    if self.colonies[&id].occupation.marines >= cap {
+                        break;
+                    }
+                    let troops = self.troops_aboard(content, ship);
+                    self.colonies.get_mut(&id).unwrap().occupation.marines += troops;
+                    self.release_ship_post(empire, ship);
+                    self.take_ship(ship);
+                }
             }
             PlayerCommand::DispatchSettler { ship, target } => {
                 let (fleet, destination) = self.settlement_order(content, empire, ship, target)?;
@@ -749,26 +802,27 @@ impl GameState {
                 destination,
             } => {
                 let fleet = self.owned_fleet(empire, fleet_id)?;
-                if fleet.ships.iter().any(|s| self.missions.contains_key(s)) {
-                    return Err(CommandError::Order("This fleet has a settlement order"));
-                }
-                if !self.stars.contains_key(&destination) {
-                    return Err(CommandError::UnknownStar(destination));
-                }
-                let FleetLocation::Orbiting(origin) = fleet.location else {
-                    return Err(CommandError::InTransit);
-                };
-                if origin == destination {
-                    return Err(CommandError::AlreadyThere);
-                }
-                let (_, range) = self.fleet_stats(content, fleet)?;
-                if !self.in_range(empire, destination, range) {
-                    return Err(CommandError::OutOfRange);
-                }
+                let (origin, _) = self.course(content, fleet, destination)?;
                 self.fleets.get_mut(&fleet_id).unwrap().location = FleetLocation::InTransit {
                     origin,
                     destination,
                 };
+            }
+            PlayerCommand::MoveShips {
+                fleet,
+                ships,
+                destination,
+            } => {
+                let group = self.selected_group(empire, fleet, &ships)?;
+                let (origin, _) = self.course(content, &group, destination)?;
+                let moving = self.detach(empire, fleet, &ships)?;
+                self.fleets.get_mut(&moving).unwrap().location = FleetLocation::InTransit {
+                    origin,
+                    destination,
+                };
+                if moving != fleet {
+                    events.push(TurnEvent::FleetDetached { fleet: moving });
+                }
             }
             PlayerCommand::ColonizePlanet {
                 fleet_id,
@@ -1105,6 +1159,84 @@ impl GameState {
         Ok((speed + self.navigator(content, fleet) as f32, range))
     }
 
+    fn selected_group(
+        &self,
+        owner: EmpireId,
+        fleet: FleetId,
+        ships: &BTreeSet<ShipId>,
+    ) -> Result<Fleet, CommandError> {
+        let original = self.owned_fleet(owner, fleet)?;
+        if ships.is_empty() || !ships.iter().all(|id| original.ships.contains(id)) {
+            return Err(CommandError::Order(
+                "Select available ships from this fleet",
+            ));
+        }
+        let mut group = original.clone();
+        group.ships.retain(|ship| ships.contains(ship));
+        Ok(group)
+    }
+
+    fn course(
+        &self,
+        c: &ContentRegistry,
+        group: &Fleet,
+        destination: StarId,
+    ) -> Result<(StarId, u32), CommandError> {
+        if group.ships.iter().any(|s| self.missions.contains_key(s)) {
+            return Err(CommandError::Order("This fleet has a settlement order"));
+        }
+        let star = self
+            .stars
+            .get(&destination)
+            .ok_or(CommandError::UnknownStar(destination))?;
+        let FleetLocation::Orbiting(origin) = group.location else {
+            return Err(CommandError::InTransit);
+        };
+        if origin == destination {
+            return Err(CommandError::AlreadyThere);
+        }
+        if self.flux_blocks(c, group.owner) {
+            return Err(CommandError::Order(
+                "Hyperspace flux prevents departure until the disturbance clears",
+            ));
+        }
+        let (speed, range) = self.fleet_stats(c, group)?;
+        if !self.in_range(group.owner, destination, range) {
+            return Err(CommandError::OutOfRange);
+        }
+        Ok((origin, self.travel_turns(group, star, speed)))
+    }
+
+    pub fn selected_course(
+        &self,
+        c: &ContentRegistry,
+        owner: EmpireId,
+        fleet: FleetId,
+        ships: &BTreeSet<ShipId>,
+        destination: StarId,
+    ) -> Result<u32, CommandError> {
+        self.course(c, &self.selected_group(owner, fleet, ships)?, destination)
+            .map(|(_, eta)| eta)
+    }
+
+    pub fn selected_fuel_range(
+        &self,
+        c: &ContentRegistry,
+        owner: EmpireId,
+        fleet: FleetId,
+        ships: &BTreeSet<ShipId>,
+    ) -> Result<f32, CommandError> {
+        self.fleet_stats(c, &self.selected_group(owner, fleet, ships)?)
+            .map(|(_, range)| range)
+    }
+
+    fn travel_turns(&self, group: &Fleet, star: &Star, speed: f32) -> u32 {
+        if self.wormhole_transit(group, star.id) {
+            return 1;
+        }
+        (distance(group.position, star.position) / (speed * PARSECS_TO_WORLD)).ceil() as u32
+    }
+
     /// Reach of the limiting ship, including its empire's researched range bonuses.
     pub fn fleet_fuel_range_pc(
         &self,
@@ -1115,8 +1247,11 @@ impl GameState {
         self.fleet_stats(content, fleet).map(|(_, range)| range)
     }
 
-    pub(crate) fn in_range(&self, empire: EmpireId, destination: StarId, range: f32) -> bool {
-        let dest = self.stars[&destination].position;
+    pub fn in_range(&self, empire: EmpireId, destination: StarId, range: f32) -> bool {
+        let Some(star) = self.stars.get(&destination) else {
+            return false;
+        };
+        let dest = star.position;
         self.supply_stars(empire).iter().any(|id| {
             distance(self.stars[id].position, dest) <= range * PARSECS_TO_WORLD
                 || self
@@ -1152,12 +1287,8 @@ impl GameState {
         destination: StarId,
     ) -> Option<u32> {
         let fleet = self.fleets.get(&fleet_id)?;
-        if self.wormhole_transit(fleet, destination) {
-            return Some(1);
-        }
         let (speed, _) = self.fleet_stats(content, fleet).ok()?;
-        let d = distance(fleet.position, self.stars.get(&destination)?.position);
-        Some((d / (speed * PARSECS_TO_WORLD)).ceil() as u32)
+        Some(self.travel_turns(fleet, self.stars.get(&destination)?, speed))
     }
 
     pub(crate) fn advance_fleets(

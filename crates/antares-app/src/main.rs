@@ -15,6 +15,7 @@ mod designer;
 mod diplomacy;
 mod encounter;
 mod endgame;
+mod fleet;
 mod fleet_ops;
 mod hall;
 mod info;
@@ -326,12 +327,38 @@ impl eframe::App for Client {
         if let Some((message, start)) = &self.notice {
             let lifetime = Duration::from_secs(6);
             if let Some(remaining) = lifetime.checked_sub(start.elapsed()) {
+                let (space, popup) = self
+                    .campaign
+                    .as_ref()
+                    .and_then(Campaign::notice_space)
+                    .unwrap_or((ctx.screen_rect(), None));
+                let width = (space.width() * 0.46).clamp(160., 550.);
+                let font = TextStyle::Body.resolve(&ctx.style());
+                let size = ctx
+                    .debug_painter()
+                    .layout(message.clone(), font, AMBER, width)
+                    .size()
+                    + vec2(18., 18.);
+                let left = space.left() + 18.;
+                let top = space.top() + 38.;
+                let right = (space.right() - size.x - 18.).max(left);
+                let bottom = (space.bottom() - size.y - 18.).max(top);
+                let pos = [
+                    pos2(left, top),
+                    pos2(right, top),
+                    pos2(left, bottom),
+                    pos2(right, bottom),
+                ]
+                .into_iter()
+                .find(|pos| popup.is_none_or(|p| !p.intersects(Rect::from_min_size(*pos, size))))
+                .unwrap_or(pos2(left, top));
                 Area::new("notice".into())
                     .order(Order::Tooltip)
-                    .anchor(Align2::CENTER_BOTTOM, [0., -14.])
+                    .fixed_pos(pos)
                     .interactable(false)
                     .show(ctx, |ui| {
                         Frame::popup(ui.style()).show(ui, |ui| {
+                            ui.set_max_width(width);
                             ui.colored_label(AMBER, message);
                         });
                     });

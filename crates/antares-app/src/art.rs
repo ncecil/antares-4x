@@ -19,7 +19,7 @@ pub struct Art {
     pub ambassadors: Vec<TextureHandle>,
     pub greetings: Vec<String>,
     pub treaty_labels: Vec<String>,
-    pub hull_images: Vec<TextureHandle>,
+    fleet_hulls: BTreeMap<(usize, usize), Vec<TextureHandle>>,
     pub council_delegates: Vec<TextureHandle>,
     pub antaran_room: Vec<TextureHandle>,
     pub antares_planet: TextureHandle,
@@ -45,6 +45,7 @@ pub struct Art {
     pub rings: Vec<TextureHandle>,
     pub belts: Vec<TextureHandle>,
     pub system_flags: Vec<TextureHandle>,
+    pub fleet_keys: BTreeMap<usize, [TextureHandle; 2]>,
     pub system_close: [TextureHandle; 2],
     pub gas_giant: TextureHandle,
     pub console_keys: Vec<[TextureHandle; 2]>,
@@ -191,11 +192,19 @@ impl Art {
                         .collect()
                 })
                 .collect(),
-            hull_images: a
-                .hull_images
+            fleet_hulls: a
+                .fleet_hulls
                 .iter()
-                .enumerate()
-                .map(|(i, h)| pixel_art(format!("Hull {i}"), h))
+                .map(|(&(builder, owner), hulls)| {
+                    (
+                        (builder, owner),
+                        hulls
+                            .iter()
+                            .enumerate()
+                            .map(|(i, h)| pixel_art(format!("Fleet hull {builder}/{owner}/{i}"), h))
+                            .collect(),
+                    )
+                })
                 .collect(),
             research_headers: a
                 .research_headers
@@ -285,6 +294,18 @@ impl Art {
                 .enumerate()
                 .map(|(i, v)| pixel_art(format!("Settlement marker {i}"), v))
                 .collect(),
+            fleet_keys: a
+                .fleet_keys
+                .iter()
+                .map(|(&id, frames)| {
+                    (
+                        id,
+                        std::array::from_fn(|i| {
+                            pixel_art(format!("Fleet key {id} {i}"), &frames[i])
+                        }),
+                    )
+                })
+                .collect(),
             system_close: std::array::from_fn(|i| {
                 pixel_art(format!("System close {i}"), &a.system_close[i])
             }),
@@ -333,6 +354,9 @@ impl Art {
         }
     }
     pub fn ship(&self, hull: &Hull) -> &TextureHandle {
+        self.fleet_ship(hull, 4, 4)
+    }
+    pub fn fleet_ship(&self, hull: &Hull, builder: usize, owner: usize) -> &TextureHandle {
         let class = match hull.hull_class.as_str() {
             "Frigate" => 0,
             "Destroyer" => 1,
@@ -345,7 +369,7 @@ impl Art {
             "Transport" => 8,
             _ => 0,
         };
-        &self.hull_images[class]
+        &self.fleet_hulls[&(builder, owner)][class]
     }
     pub fn project(
         &self,

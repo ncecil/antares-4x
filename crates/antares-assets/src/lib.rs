@@ -156,7 +156,11 @@ pub enum PanelArt {
     FleetCells,
     FleetSelection,
     FleetStatus,
+    FleetHeaderLarge,
+    FleetCellsLarge,
+    FleetStatusLarge,
     FleetClose,
+    FleetScroll,
     System,
     OrbitSelector,
     Colony,
@@ -176,6 +180,7 @@ pub struct AssetAtlas {
     pub rings: Vec<RgbaImage>,
     pub belts: Vec<RgbaImage>,
     pub system_flags: Vec<RgbaImage>,
+    pub fleet_keys: BTreeMap<usize, [RgbaImage; 2]>,
     pub system_close: [RgbaImage; 2],
     pub gas_giant: RgbaImage,
     pub console_keys: Vec<[RgbaImage; 2]>,
@@ -190,6 +195,7 @@ pub struct AssetAtlas {
     pub greetings: Vec<String>,
     pub treaty_labels: Vec<String>,
     pub hull_images: Vec<RgbaImage>,
+    pub fleet_hulls: BTreeMap<(usize, usize), Vec<RgbaImage>>,
     pub council_delegates: Vec<RgbaImage>,
     pub antaran_room: Vec<RgbaImage>,
     pub antares_planet: RgbaImage,
@@ -244,8 +250,8 @@ impl AssetAtlas {
                     .collect(),
             })
         })?;
-        let keys = |archive: &InstalledArchive, end| {
-            (1..=end)
+        let keys = |archive: &InstalledArchive, entries: std::ops::RangeInclusive<usize>| {
+            entries
                 .map(|i| {
                     archive.decode(i, |e| {
                         Ok([
@@ -256,14 +262,26 @@ impl AssetAtlas {
                 })
                 .collect::<Result<Vec<_>, _>>()
         };
-        let console_keys = keys(&buffer, 10)?;
+        let console_keys = keys(&buffer, 1..=10)?;
         let game = install.archive("GAME.LBX")?;
         let game_menu = game.decode(0, |e| decode_sprite(e, &palette))?;
-        let game_keys = keys(&game, 6)?;
+        let game_keys = keys(&game, 1..=6)?;
         let starbg = install.archive("STARBG.LBX")?;
         let names = install.archive("STARNAME.LBX")?;
         let ships = install.archive("SHIPS.LBX")?;
         let ship_palette = ships.decode(249, |e| lbx::sprite_palette(e, &palette))?;
+        // SHIPS stores shape banks by builder and a separate palette entry per owner.
+        let mut fleet_hulls = BTreeMap::new();
+        for owner in 0..8 {
+            let colors = ships.decode(owner * 50 + 49, |e| lbx::sprite_palette(e, &palette))?;
+            for builder in 0..8 {
+                let shapes = [0, 8, 16, 24, 32, 43, 45, 46, 47].map(|i| builder * 50 + i);
+                fleet_hulls.insert(
+                    (builder, owner),
+                    ships.sprites(&colors, shapes.into_iter())?,
+                );
+            }
+        }
         let picture = |name, index, pal: &Palette| {
             install
                 .archive(name)?
@@ -276,7 +294,11 @@ impl AssetAtlas {
             (FleetCells, 54),
             (FleetSelection, 11),
             (FleetStatus, 56),
+            (FleetHeaderLarge, 51),
+            (FleetCellsLarge, 53),
+            (FleetStatusLarge, 55),
             (FleetClose, 72),
+            (FleetScroll, 57),
             (System, 73),
             (OrbitSelector, 75),
         ] {
@@ -422,10 +444,8 @@ impl AssetAtlas {
             antaran_room,
             antares_planet,
             monster_hulls,
-            hull_images: ships.sprites(
-                &ship_palette,
-                [200, 208, 216, 224, 232, 243, 245, 246, 247].into_iter(),
-            )?,
+            hull_images: fleet_hulls[&(4, 4)].clone(),
+            fleet_hulls,
             research_headers: install.archive("TECHSEL.LBX")?.sprites(&base, 15..23)?,
             technology_names: install
                 .archive("TECHNAME.LBX")?
@@ -461,6 +481,7 @@ impl AssetAtlas {
                 .map(|i| buffer.decode(91, |e| lbx::decode_keyframe(e, &palette, i)))
                 .collect::<Result<_, _>>()?,
             system_flags: buffer.sprites(&palette, 35..51)?,
+            fleet_keys: (58..=72).zip(keys(&buffer, 58..=72)?).collect(),
             system_close: [
                 buffer.decode(82, |e| decode_sprite(e, &palette))?,
                 buffer.decode(82, |e| lbx::decode_keyframe(e, &palette, 1))?,
