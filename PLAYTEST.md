@@ -19,6 +19,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M11 — Empire management and information** | Ready for independent review and human playtest | Move a resident, direct a settlement ship, manage the fleet roster, find an application and respond to an approach report. |
 | **M12 — Title, setup, custom races and Game** | Ready for independent review and human playtest | Found a stock or custom empire, choose a banner, name two saves, resume a checkpoint and change session settings. |
 | **M13 — Research, design and refit** | Ready for independent review and human playtest | Inspect an application, make a mandatory research or Mutation choice, edit a blueprint and follow one veteran through refit and purchase. |
+| **M14 — Races, spies and officers** | Ready for independent review and human playtest | Negotiate a conditional pact, deploy spies between governments, resolve an accusation and hire or transfer an officer. |
 
 ## Launch
 
@@ -36,6 +37,24 @@ cargo run -p antares-app -- --save saves/quicksave.json
 ```
 
 **Game → Save** and **Load Game** show nine named manual slots and a reserved **Continue** checkpoint in the active profile. For older playtests that refer to `saves/quicksave.json`, select **Quicksave** and then **Save** or **Load**. That path is relative to the working directory. The CLI accepts either kind of save.
+
+## Milestone 14 diplomacy, espionage and officers
+
+Allow about ten minutes. Compare the same checkpoint at **820×560** and **1600×900** by resizing the game window. Launch each checkpoint separately from the repository root. If the saves are missing, the [M6 checkpoint generator](#milestone-6-agent-playtest) creates all three.
+
+```bash
+cargo build -p antares-app
+target/debug/antares-app --save saves/m6/emissary.json
+target/debug/antares-app --save saves/m6/incident.json
+target/debug/antares-app --save saves/m6/command.json
+```
+
+1. **Negotiate with Alkari.** In the emissary checkpoint, Reject the visiting officer to leave them available in Leaders. Open Races and click the Alkari portrait. Refuse the incoming pact, then propose non-aggression twice. The second proposal opens the counteroffer for **400 BC**. Agree, read the reply, say Goodbye, and Return to the galaxy. The treasury should show **912 BC**. Relaunch to refuse the counteroffer. Report and Audience each operate on the *next portrait you click*. In the incident checkpoint, compare the Alkari and Bulrathi portraits and reports.
+2. **Deploy and recall spies.** In the incident checkpoint, Reject the visiting officer and open Races. Click a Bulrathi spy to pick up that figure and the ones to its right. Drop six on home defense. Move the five remaining agents to Alkari and select **Sabotage**. Right-click a control while holding spies to try Help. Escape closes Help. An outside drop cancels a pickup. The board keeps completed drops private until Return, Report, Audience, a war order or Save. Ignore discards the draft. Click the Bulrathi portrait and choose **Implicate Alkari**. Acknowledge the receipt, Return and inspect Treasury. Advance one turn, acknowledge the news, Reject Captain Jarred’s visit and close the summary. Expect **six at home, four at Alkari and 10 BC of spy upkeep**. Relaunch the incident to try **Leave evidence intact**.
+3. **Hire or let an officer wait.** The command checkpoint opens with Director Black Razor over the galaxy. Hire for **380 BC** and **4 BC per turn**, or Reject and open **Leaders**. The second administrator portrait then shows a 30-turn wait. Select it and click Hire to reopen the offer. Reject here returns to the roster with the applicant still waiting. Hire places Black Razor in the officer pool. Dismiss removes the selected applicant or employee after confirmation.
+4. **Post an administrator and inspect a captain.** With Black Razor selected, use the destination arrows until **Alcyone** appears. Click the orbital view. Read the five-turn quote and choose No, then reopen it and choose Yes. Return and advance five turns, closing each summary. The arrival report opens Black Razor at Alcyone with **65 XP** on turn **171**. On the Ship Officers tab, Kher is assigned to **Destroyer 13 (#12)**. Right-click Weaponry to inspect the skill. Pool him, then click his ship to see the immediate same-site assignment. Posting an administrator to an occupied system names the officer who will return to the pool.
+
+[Original comparisons, installed screenshots and remaining gaps](docs/presentation-audit.md#m14-contacts-and-audience)
 
 ## Milestone 13 research, design and refit
 
@@ -385,7 +404,7 @@ cargo run -p antares-app -- --save saves/m6/incident.json
 
 The same generator hires Houri for **40 BC** plus **1 BC per turn** and Kher for **200 BC** plus **2 BC per turn**. Returning Houri from Alcyone to Haedus takes five turns. On turn 165 Haedus 1 has **9 PP** before she arrives, **10 PP** on duty and **9 PP** if recalled. Alcyone's smaller workforce rounds to the same output on either branch.
 
-To inspect the ship comparison, open the generator’s additional `saves/m6/command.json` with the same `--save` option. In **Officers**, select **Kher**, on duty aboard Destroyer 13 (#12). His Weaponry adds **10**. In the two generator battles at Uridim, the identical destroyer defeated Bulrathi Scout 8 (#7) in **three rounds with zero damage** with Kher, or in **six rounds with eight structure damage** after recall. The same checkpoint also has Black Razor’s offer. **Decline for now**, **Hire**, and **Assign to Alcyone** exercise the 30-turn wait, 380 BC fee, 4 BC salary and five-turn transfer. After five turns, click the administrator arrival report. It opens Black Razor on duty at Alcyone with 65 XP and a 4 BC salary.
+To inspect the ship comparison, open the generator’s additional `saves/m6/command.json` with the same `--save` option. In **Officers**, select **Kher**, on duty aboard Destroyer 13 (#12). His Weaponry adds **10**. In the two generator battles at Uridim, the identical destroyer defeated Bulrathi Scout 8 (#7) in **three rounds with zero damage** with Kher, or in **six rounds with eight structure damage** after recall. The same checkpoint also has Black Razor’s offer. **Reject**, then **Leaders → Black Razor → Hire** and selecting Alcyone in the orbital view exercise the 30-turn wait, 380 BC fee, 4 BC salary and five-turn transfer. After five turns, click the administrator arrival report. It opens Black Razor on duty at Alcyone with 65 XP and a 4 BC salary.
 
 ### Continue historical saves
 

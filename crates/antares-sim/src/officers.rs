@@ -497,6 +497,19 @@ impl GameState {
         id: LeaderId,
         p: OfficerPost,
     ) -> Result<u8, CommandError> {
+        let (eta, occupant) = self.posting_quote(a, id, p)?;
+        if occupant.is_some() {
+            return Err(CommandError::Order("This posting is occupied"));
+        }
+        Ok(eta)
+    }
+    /// The incumbent must still match this preview when the player confirms a replacement.
+    pub fn posting_quote(
+        &self,
+        a: EmpireId,
+        id: LeaderId,
+        p: OfficerPost,
+    ) -> Result<(u8, Option<LeaderId>), CommandError> {
         let o = self
             .officers
             .people
@@ -506,11 +519,12 @@ impl GameState {
         if !self.officer_sites(a, o.profession).contains(&p) {
             return Err(CommandError::Order("This posting is unavailable"));
         }
-        if self
+        let occupant = self
             .staff(a)
-            .any(|other| matches!(other.service,Service::Posted{post,..} if post==p))
-        {
-            return Err(CommandError::Order("This posting is occupied"));
+            .find(|other| matches!(other.service,Service::Posted{post,..} if post==p))
+            .map(|o| o.id);
+        if occupant == Some(id) {
+            return Err(CommandError::Order("Already assigned here"));
         }
         let origin = match o.service {
             Service::Posted { post, eta: 0 } => self.post_site(post),
@@ -524,11 +538,14 @@ impl GameState {
                 .or_else(|| self.colonies.values().find(|col| col.owner == a))
                 .map(|col| col.star_id),
         };
-        Ok(if origin.is_some() && origin == self.post_site(p) {
-            0
-        } else {
-            5
-        })
+        Ok((
+            if origin.is_some() && origin == self.post_site(p) {
+                0
+            } else {
+                5
+            },
+            occupant,
+        ))
     }
     pub(crate) fn rescue_officer(
         &mut self,
@@ -619,6 +636,14 @@ impl GameState {
                 Service::Free
             }
             OfficerOrder::Recall if matches!(o.service, Service::Posted { .. }) => Service::Reserve,
+            OfficerOrder::Replace { post, incumbent } => {
+                let (eta, occupant) = self.posting_quote(a, id, post)?;
+                if occupant != Some(incumbent) {
+                    return Err(CommandError::Order("The previous posting has changed"));
+                }
+                self.officers.people.get_mut(&incumbent).unwrap().service = Service::Reserve;
+                Service::Posted { post, eta }
+            }
             OfficerOrder::Post(post) => Service::Posted {
                 post,
                 eta: self.transfer_eta(a, id, post)?,
@@ -645,6 +670,10 @@ pub enum OfficerOrder {
     Dismiss,
     Recall,
     Post(OfficerPost),
+    Replace {
+        post: OfficerPost,
+        incumbent: LeaderId,
+    },
 }
 impl GameState {
     pub fn ship_officer_bonus(&self, c: &ContentRegistry, ship: ShipId) -> (i32, i32) {

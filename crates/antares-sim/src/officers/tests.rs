@@ -292,3 +292,52 @@ fn captain_retreat_capture_and_survival_pods() {
         }
     );
 }
+
+#[test]
+fn replacement_validates_the_incumbent_before_either_officer_moves() {
+    let c = ContentRegistry::vanilla().unwrap();
+    let mut g = campaign(&c, Civilization::Average, "small", 3);
+    let a = g.player_empire();
+    let post = g.officer_sites(a, Profession::Administrator)[0];
+    status(&mut g, 1, a, Service::Posted { post, eta: 0 });
+    status(&mut g, 4, a, Service::Reserve);
+    assert_eq!(
+        g.posting_quote(a, LeaderId(4), post).unwrap(),
+        (0, Some(LeaderId(1)))
+    );
+    let before = g.clone();
+    assert!(
+        command(
+            &mut g,
+            &c,
+            a,
+            4,
+            OfficerOrder::Replace {
+                post,
+                incumbent: LeaderId(6)
+            }
+        )
+        .is_err()
+    );
+    assert_eq!(g, before);
+    command(
+        &mut g,
+        &c,
+        a,
+        4,
+        OfficerOrder::Replace {
+            post,
+            incumbent: LeaderId(1),
+        },
+    )
+    .unwrap();
+    assert_eq!(g.officers()[&LeaderId(1)].service, Service::Reserve);
+    assert_eq!(
+        g.officers()[&LeaderId(4)].service,
+        Service::Posted { post, eta: 0 }
+    );
+    assert_eq!(
+        g,
+        GameState::load_from_json(&g.save_to_json().unwrap()).unwrap()
+    );
+}

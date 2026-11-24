@@ -138,7 +138,6 @@ pub fn system(
 ) -> Option<WorldAction> {
     let id = map.star?;
     let viewer = g.player_empire();
-    let star = &g.stars()[&id];
     let space = ui.max_rect().shrink(14.);
     let scale = (ui.max_rect().height() / 420.).min(space.width() / 347.);
     let size = vec2(347., 273.) * scale;
@@ -207,69 +206,11 @@ pub fn system(
     }
     let ring = p.area(29., 59., 288., 154.);
     if g.charted(viewer, id) {
-        for image in &a.rings {
-            picture(ui, image, ring);
-        }
-        let center = ring.center();
-        fitted(
-            ui,
-            &a.suns[star.class as usize],
-            Rect::from_center_size(center, a.suns[star.class as usize].size_vec2() * scale),
-        );
-        let radii = [
-            (46.4, 24.2),
-            (70.4, 37.2),
-            (94.9, 50.2),
-            (119.9, 63.2),
-            (142.3, 75.1),
-        ];
-        let mut bodies = Vec::new();
-        for pid in &star.planets {
-            let Some(survey) = g.planet_survey(viewer, *pid) else {
-                continue;
-            };
-            let planet = &survey.planet;
-            let slot = usize::from(planet.orbit);
-            if planet.body == Body::AsteroidBelt
-                && let Some(belt) = a.belts.get(slot)
-            {
-                picture(ui, belt, ring);
-                continue;
-            }
-            let (rx, ry) = radii.get(slot).copied().unwrap_or((142.3, 75.1));
-            let phase = (u64::from(g.turn()) + 34999 + u64::from(id.0) * 7) * 5311;
-            let angle = ((phase / (150 + 100 * slot as u64 + u64::from(id.0))) % 360) as f32;
-            let point = center
-                + vec2(
-                    rx * angle.to_radians().cos(),
-                    -ry * angle.to_radians().sin(),
-                ) * scale;
-            let tex = match planet.body {
-                Body::Planet => &a.planets[planet.climate as usize * 5 + planet.size as usize],
-                Body::GasGiant => &a.gas_giant,
-                Body::AsteroidBelt => &a.colony_planets[51],
-            };
-            let area = Rect::from_center_size(point, tex.size_vec2() * scale);
-            bodies.push((area, tex, survey));
-        }
-        bodies.sort_by(|l, r| l.0.top().total_cmp(&r.0.top()));
+        let bodies = orbital_view(ui, a, g, id, ring, scale);
         let mut hover = None;
         let mut action = None;
-        for (area, tex, survey) in &bodies {
+        for (area, survey) in &bodies {
             let planet = &survey.planet;
-            picture(ui, tex, *area);
-            if let Some(owner) = survey.owner {
-                let flag = &a.system_flags
-                    [Art::livery(g.empires()[&owner].color_rgb) + 8 * usize::from(survey.outpost)];
-                picture(
-                    ui,
-                    flag,
-                    Rect::from_min_size(
-                        area.min - vec2(flag.size_vec2().x - 2., 0.) * scale,
-                        flag.size_vec2() * scale,
-                    ),
-                );
-            }
             let resp = ui.interact(*area, ui.id().with(("world", planet.id)), Sense::click());
             let hovering = resp.hovered()
                 && resp.hover_pos().is_some_and(|pos| {
@@ -386,4 +327,83 @@ pub fn system(
         );
     }
     opened
+}
+
+/// Draw surveyed bodies and return their hit areas in painting order.
+pub fn orbital_view(
+    ui: &Ui,
+    a: &Art,
+    g: &GameState,
+    id: StarId,
+    ring: Rect,
+    scale: f32,
+) -> Vec<(Rect, Survey)> {
+    let viewer = g.player_empire();
+    let star = &g.stars()[&id];
+    for image in &a.rings {
+        picture(ui, image, ring);
+    }
+    let center = ring.center();
+    fitted(
+        ui,
+        &a.suns[star.class as usize],
+        Rect::from_center_size(center, a.suns[star.class as usize].size_vec2() * scale),
+    );
+    let radii = [
+        (46.4, 24.2),
+        (70.4, 37.2),
+        (94.9, 50.2),
+        (119.9, 63.2),
+        (142.3, 75.1),
+    ];
+    let mut bodies = Vec::new();
+    for pid in &star.planets {
+        let Some(survey) = g.planet_survey(viewer, *pid) else {
+            continue;
+        };
+        let planet = &survey.planet;
+        let slot = usize::from(planet.orbit);
+        if planet.body == Body::AsteroidBelt
+            && let Some(belt) = a.belts.get(slot)
+        {
+            picture(ui, belt, ring);
+            continue;
+        }
+        let (rx, ry) = radii.get(slot).copied().unwrap_or((142.3, 75.1));
+        let phase = (u64::from(g.turn()) + 34999 + u64::from(id.0) * 7) * 5311;
+        let angle = ((phase / (150 + 100 * slot as u64 + u64::from(id.0))) % 360) as f32;
+        let point = center
+            + vec2(
+                rx * angle.to_radians().cos(),
+                -ry * angle.to_radians().sin(),
+            ) * scale;
+        let tex = match planet.body {
+            Body::Planet => &a.planets[planet.climate as usize * 5 + planet.size as usize],
+            Body::GasGiant => &a.gas_giant,
+            Body::AsteroidBelt => &a.colony_planets[51],
+        };
+        let area = Rect::from_center_size(point, tex.size_vec2() * scale);
+        bodies.push((area, tex, survey));
+    }
+    bodies.sort_by(|l, r| l.0.top().total_cmp(&r.0.top()));
+    bodies
+        .into_iter()
+        .map(|(rect, tex, survey)| {
+            let area = &rect;
+            picture(ui, tex, *area);
+            if let Some(owner) = survey.owner {
+                let flag = &a.system_flags
+                    [Art::livery(g.empires()[&owner].color_rgb) + 8 * usize::from(survey.outpost)];
+                picture(
+                    ui,
+                    flag,
+                    Rect::from_min_size(
+                        area.min - vec2(flag.size_vec2().x - 2., 0.) * scale,
+                        flag.size_vec2() * scale,
+                    ),
+                );
+            }
+            (rect, survey)
+        })
+        .collect()
 }

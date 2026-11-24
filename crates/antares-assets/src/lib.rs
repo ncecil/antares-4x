@@ -190,6 +190,10 @@ pub enum PanelArt {
     Designer,
     Relations,
     RaceReport,
+    Personnel,
+    CaptainGrid,
+    AdministratorSystem,
+    OfficerOffer,
     RefitBay,
     RefitTemplates,
     TurnSummary,
@@ -225,6 +229,9 @@ pub struct AssetAtlas {
     pub colony_officers: Vec<RgbaImage>,
     pub officer_portraits: Vec<RgbaImage>,
     pub officer_names: Vec<(String, String)>,
+    pub officer_keys: Vec<[RgbaImage; 2]>,
+    pub offer_keys: Vec<[RgbaImage; 2]>,
+    pub skill_icons: Vec<RgbaImage>,
     pub officer_labels: Vec<String>,
     pub relations_keys: Vec<[RgbaImage; 2]>,
     pub relations_pictures: BTreeMap<usize, RgbaImage>,
@@ -630,6 +637,15 @@ impl AssetAtlas {
                 .collect::<Result<_, _>>()?;
             monster_hulls.insert(entry, frames);
         }
+        let officers = install.archive("OFFICER.LBX")?;
+        let officer_palette = officers.decode(0, |e| lbx::sprite_palette(e, &palette))?;
+        for (entry, panel) in [(0, Personnel), (1, CaptainGrid), (2, AdministratorSystem)] {
+            panels.insert(
+                panel,
+                officers.decode(entry, |e| decode_sprite(e, &officer_palette))?,
+            );
+        }
+        panels.insert(OfficerOffer, picture("MAINPUPS.LBX", 48, &palette)?);
         let races = install.archive("RACES.LBX")?;
         let colors = races.decode(0, |e| lbx::sprite_palette(e, &palette))?;
         panels.insert(Relations, races.decode(0, |e| decode_sprite(e, &colors))?);
@@ -684,6 +700,9 @@ impl AssetAtlas {
                     .decode(0, |e| lbx::sprite_palette(e, &base))?,
                 15..28,
             )?,
+            officer_keys: keys(&officers, 3..=13, &officer_palette)?,
+            offer_keys: keys(&install.archive("MAINPUPS.LBX")?, 49..=50, &palette)?,
+            skill_icons: officers.sprites(&officer_palette, 88..115)?,
             officer_names: install
                 .archive("HERODATA.LBX")?
                 .decode(0, lbx::officer_names)?,

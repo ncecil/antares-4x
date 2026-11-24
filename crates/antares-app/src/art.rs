@@ -27,6 +27,9 @@ pub struct Art {
     pub colony_officers: Vec<TextureHandle>,
     pub officer_portraits: Vec<TextureHandle>,
     pub officer_names: Vec<(String, String)>,
+    pub officer_keys: Vec<[TextureHandle; 2]>,
+    pub offer_keys: Vec<[TextureHandle; 2]>,
+    pub skill_icons: Vec<TextureHandle>,
     pub officer_labels: Vec<String>,
     pub relations_keys: Vec<[TextureHandle; 2]>,
     pub relations_pictures: BTreeMap<usize, TextureHandle>,
@@ -112,6 +115,15 @@ impl Art {
                 (id, tex)
             })
             .collect();
+    }
+    /// OFFICER entries 88..115 in installed enhanced ESTRINGS label order.
+    pub fn skill_icon(&self, enhanced_label: usize) -> Option<&TextureHandle> {
+        const LABELS: [usize; 27] = [
+            725, 727, 728, 730, 732, 734, 736, 738, 740, 742, 744, 746, 748, 750, 752, 754, 756,
+            758, 760, 762, 763, 765, 767, 769, 771, 773, 775,
+        ];
+        self.skill_icons
+            .get(LABELS.binary_search(&enhanced_label).ok()?)
     }
     pub fn portrait(&self, r: &antares_sim::Race) -> Option<&TextureHandle> {
         self.mod_portraits
@@ -256,6 +268,14 @@ impl Art {
                 .iter()
                 .enumerate()
                 .map(|(i, p)| pixel_art(format!("Race {i}"), p))
+                .collect(),
+            officer_keys: button_textures("Officer control", &a.officer_keys),
+            offer_keys: button_textures("Applicant decision", &a.offer_keys),
+            skill_icons: a
+                .skill_icons
+                .iter()
+                .enumerate()
+                .map(|(i, img)| pixel_art(format!("Officer skill {i}"), img))
                 .collect(),
             officer_names: a.officer_names.clone(),
             officer_labels: a.officer_labels.clone(),

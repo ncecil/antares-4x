@@ -43,6 +43,7 @@ pub struct Campaign {
     summary: Option<usize>,
     quiet_since: Option<std::time::Instant>,
     officers: Option<super::officers::Personnel>,
+    officer_offer: Option<super::officers::Offer>,
     diplomacy: Option<super::diplomacy::Races>,
     info: super::info::Info,
     defense: Option<StarId>,
@@ -121,6 +122,7 @@ impl Campaign {
             help: None,
             colonies: Colonies::default(),
             officers: None,
+            officer_offer: None,
             diplomacy: None,
             accounts: None,
             from_list: false,
@@ -181,7 +183,7 @@ impl Campaign {
         self.map.close_fleet();
         match target {
             Destination::Officer(id) => {
-                self.officers = Some(super::officers::Personnel { selected: Some(id) })
+                self.officers = Some(super::officers::Personnel::new(Some(id)))
             }
             Destination::Government(_) => unreachable!(),
             Destination::Research => self.research = true,
@@ -453,6 +455,23 @@ impl Campaign {
                 None => None,
             };
         }
+        if self.officer_offer.is_none()
+            && matches!(self.screen, Screen::Galaxy)
+            && !self.managing()
+            && !self.research
+            && !self.breakthrough
+            && self.game.encounter().is_none()
+            && self.accounts.is_none()
+            && self.detail.is_none()
+            && self.help.is_none()
+            && !self.game_menu.open
+            && let Some(visitor) = self.game.officers().values().find(|o| {
+                o.owner == Some(self.game.player_empire()) && o.service == Service::Visiting
+            })
+        {
+            self.officer_offer = Some(super::officers::Offer::new(visitor.id));
+            self.quiet_since = None;
+        }
         self.battlefield = Default::default();
         let mut command = None;
         let mut action = None;
@@ -468,7 +487,8 @@ impl Campaign {
                     })
             })
             .map(|(ship, planet)| (*ship, *planet));
-        if self.game.encounter().is_none()
+        if self.officer_offer.is_none()
+            && self.game.encounter().is_none()
             && !self.game_menu.open
             && self.help.is_none()
             && !ctx.wants_keyboard_input()
@@ -590,7 +610,8 @@ impl Campaign {
             Screen::Galaxy => {
                 self.from_list = false;
                 self.queue_from_list = false;
-                let active = self.game.encounter().is_none()
+                let active = self.officer_offer.is_none()
+                    && self.game.encounter().is_none()
                     && self.summary.is_none()
                     && !self.research
                     && !self.info.open
@@ -827,7 +848,7 @@ impl Campaign {
                         self.accounts = Some(super::accounts::Account::Sale(id, key))
                     }
                     Some(colony::ColonyAction::Leaders(selected)) => {
-                        self.officers = Some(super::officers::Personnel { selected })
+                        self.officers = Some(super::officers::Personnel::new(selected))
                     }
                     Some(colony::ColonyAction::Transport) => {
                         if let [r] = self.resident.as_slice() {
@@ -896,7 +917,10 @@ impl Campaign {
         if let Some(ops) = &mut self.ops
             && std::mem::take(&mut ops.roster.leaders)
         {
-            self.officers = Some(Default::default());
+            self.officers = Some(super::officers::Personnel::from_fleet(
+                &self.game,
+                ops.roster.group,
+            ));
         }
         if open_list {
             self.screen = Screen::Colonies;
@@ -931,7 +955,9 @@ impl Campaign {
         if let Some(target) = visit {
             self.visit(target);
         }
-        if let Some(first) = self.summary {
+        if let Some(first) = self.summary
+            && self.officer_offer.is_none()
+        {
             let mut close = false;
             let mut jump = None;
             let modal = Modal::new("turn summary".into())
@@ -1046,7 +1072,8 @@ impl Campaign {
                 self.detail = None;
             }
         }
-        if self.summary.is_none()
+        if self.officer_offer.is_none()
+            && self.summary.is_none()
             && matches!(self.screen, Screen::Galaxy)
             && !self.info.open
             && self.defense.is_none()
@@ -1104,6 +1131,17 @@ impl Campaign {
                         ));
                     });
                 });
+        }
+        if let Some(offer) = &mut self.officer_offer {
+            if let Some(super::officers::Action::Order(cmd)) =
+                offer.show(ctx, &self.game, c, a, false)
+            {
+                match self.game.apply_command(c, self.game.player_empire(), cmd) {
+                    Ok(_) => self.officer_offer = None,
+                    Err(e) => return Some(MenuAction::Notice(e.to_string())),
+                }
+            }
+            return None;
         }
         super::encounter::show(ctx, &self.game, c, a, &mut command, &mut action);
         if let Some(cmd) = command {
