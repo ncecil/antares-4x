@@ -134,7 +134,10 @@ impl Info {
                     (p.rect.height() * 0.024).clamp(13., 22.),
                 ));
                 match self.tab {
-                    Tab::Technology => self.library.tech(ui, p, a, g, c),
+                    Tab::Technology => {
+                        self.library
+                            .tech(ui, p, a, &g.empires()[&g.player_empire()], c)
+                    }
                     Tab::Reference => self.library.reference(ui, p, a),
                     Tab::Statistics => statistics(ui, p, a, g, c, &mut self.stats_page),
                     Tab::History => {

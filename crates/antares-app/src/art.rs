@@ -28,6 +28,8 @@ pub struct Art {
     pub officer_portraits: Vec<TextureHandle>,
     pub officer_names: Vec<(String, String)>,
     pub officer_labels: Vec<String>,
+    pub relations_keys: Vec<[TextureHandle; 2]>,
+    pub relations_pictures: BTreeMap<usize, TextureHandle>,
     pub ambassadors: Vec<TextureHandle>,
     pub greetings: Vec<String>,
     pub treaty_labels: Vec<String>,
@@ -268,6 +270,12 @@ impl Art {
                 .iter()
                 .enumerate()
                 .map(|(i, p)| pixel_art(format!("Officer {i}"), p))
+                .collect(),
+            relations_keys: button_textures("Relations", &a.relations_keys),
+            relations_pictures: a
+                .relations_pictures
+                .iter()
+                .map(|(&i, img)| (i, pixel_art(format!("Relations {i}"), img)))
                 .collect(),
             ambassadors: a
                 .ambassadors

@@ -210,6 +210,94 @@ impl GameState {
         }
         value
     }
+    pub(crate) fn treaty_payment(
+        &mut self,
+        c: &ContentRegistry,
+        payer: EmpireId,
+        receiver: EmpireId,
+        terms: Terms,
+        severity: usize,
+    ) -> Result<Option<Deal>, CommandError> {
+        let rank = |owner| {
+            self.empires[&owner]
+                .known_techs
+                .iter()
+                .filter_map(|t| c.research_field(t))
+                .map(|f| f.rank)
+                .max()
+                .unwrap_or(1)
+                .max(1)
+        };
+        let relative = (rank(payer).saturating_mul(10) / rank(receiver)).clamp(1, 10);
+        let mut techs = self.transferable(c, payer, receiver);
+        techs.sort_by_cached_key(|t| std::cmp::Reverse(self.deal_value(c, receiver, t)));
+        let technology = severity <= relative && !techs.is_empty();
+        let costs = self.empire_summary(c, receiver)?;
+        let facilities = self
+            .forecast(c, receiver)?
+            .colonies
+            .values()
+            .map(|v| i64::from(v.maintenance))
+            .sum::<i64>();
+        let expense = facilities
+            + [
+                costs.command_cost,
+                costs.freight_upkeep,
+                costs.spy_upkeep,
+                costs.officer_upkeep,
+            ]
+            .into_iter()
+            .map(i64::from)
+            .sum::<i64>();
+        let price = expense.max(10) * severity as i64 * 10;
+        let gold = price <= i64::from(self.empires[&payer].treasury);
+        let tribute = terms == Terms::Peace && severity <= 6;
+        if terms == Terms::Peace
+            && severity >= 6
+            && (self.rng.index(3) == 0 || !(technology || gold))
+        {
+            let sites: Vec<_> = self
+                .stars
+                .keys()
+                .copied()
+                .filter(|s| self.cession_possible(c, payer, receiver, *s))
+                .collect();
+            return Ok(
+                (!sites.is_empty()).then(|| Deal::GiveSystem(sites[self.rng.index(sites.len())]))
+            );
+        }
+        if technology && (self.rng.index(3) == 0 || !(tribute || gold)) {
+            let offset =
+                (techs.len() * severity / relative) as isize + self.rng.index(3) as isize - 1;
+            let index =
+                (techs.len() as isize - 1 - offset).clamp(0, techs.len() as isize - 1) as usize;
+            return Ok(Some(Deal::GiftTech(techs.swap_remove(index))));
+        }
+        if tribute && (self.rng.index(2) == 0 || !gold) {
+            return Ok(Some(Deal::PayTribute(2)));
+        }
+        Ok(gold.then(|| Deal::GiftCash((price / 100 * 100).min(32000) as i32)))
+    }
+    pub(crate) fn pay_counteroffer(
+        &mut self,
+        c: &ContentRegistry,
+        a: EmpireId,
+        b: EmpireId,
+        payment: &Deal,
+        events: &mut Vec<TurnEvent>,
+    ) -> Result<(), CommandError> {
+        let eligible = match payment {
+            Deal::GiftCash(n) => *n > 0 && self.empires[&a].treasury >= *n,
+            Deal::GiftTech(t) => self.transferable(c, a, b).contains(t),
+            Deal::GiveSystem(s) => self.cession_possible(c, a, b, *s),
+            Deal::PayTribute(rate) => (1..=2).contains(rate),
+            _ => false,
+        };
+        if !eligible {
+            return Err(CommandError::Order("The requested payment is unavailable"));
+        }
+        self.resolve_deal(c, a, b, payment, true, events)
+    }
     fn exchange_choices(&self, c: &ContentRegistry, a: EmpireId, b: EmpireId) -> Vec<Deal> {
         let r = &self.empires[&a];
         let rel = self.relationship(a, b).unwrap();

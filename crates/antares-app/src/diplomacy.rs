@@ -1,21 +1,120 @@
-use super::art::{ACCENT, AMBER, Art};
+use super::art::*;
+use super::management::{PointerEnter, field, label, metal_action};
 use antares_sim::*;
 use eframe::egui::*;
+
 pub enum Action {
     Close,
     Save,
     Order(PlayerCommand),
 }
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum View {
+    #[default]
+    Board,
+    Room,
+    Report,
+    Agents,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Target {
+    Audience,
+    Report,
+    War,
+    Ignore,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Menu {
+    Propose,
+    Break,
+    Demand,
+    Gift,
+    Exchange,
+}
+impl Menu {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Propose => "Propose treaty",
+            Self::Break => "Break treaty",
+            Self::Demand => "Demand",
+            Self::Gift => "Offer gift",
+            Self::Exchange => "Exchange technology",
+        }
+    }
+    fn deal(self, d: &Deal) -> bool {
+        self == match d {
+            Deal::GiftCash(_) | Deal::GiftTech(_) | Deal::GiveSystem(_) | Deal::PayTribute(_) => {
+                Self::Gift
+            }
+            Deal::Exchange { .. } => Self::Exchange,
+            Deal::Surrender => return false,
+            _ => Self::Demand,
+        }
+    }
+    fn treaty(self, t: Terms) -> bool {
+        match t {
+            Terms::Trade
+            | Terms::Research
+            | Terms::Peace
+            | Terms::NonAggression
+            | Terms::Alliance => self == Self::Propose,
+            Terms::BreakPact | Terms::EndTrade | Terms::EndResearch | Terms::EndTribute => {
+                self == Self::Break
+            }
+            _ => false,
+        }
+    }
+}
 #[derive(Default)]
 pub struct Races {
     selected: Option<EmpireId>,
-    audience: bool,
-    agents: bool,
-    report: bool,
+    view: View,
+    target: Option<Target>,
+    help: Option<usize>,
+    menu: Option<Menu>,
     confirm: Option<Terms>,
     deal: Option<Deal>,
-    dealing: bool,
+    page: usize,
+    library: super::info_library::Library,
     pub reply: String,
+}
+fn text(
+    ui: &Ui,
+    a: &Art,
+    p: Panel,
+    rect: [f32; 4],
+    value: impl AsRef<str>,
+    size: f32,
+    color: Color32,
+) {
+    let [x, y, w, h] = rect;
+    label(
+        ui,
+        a,
+        p.area(x, y, w, h),
+        value,
+        p.area(0., 0., 0., size).height(),
+        color,
+    );
+}
+fn choice(ui: &mut Ui, a: &Art, value: &str, enabled: bool) -> bool {
+    let size = ui.spacing().interact_size.y.max(20.);
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), size), Sense::hover());
+    let mut child = ui.new_child(UiBuilder::new().max_rect(r));
+    if !enabled {
+        child.disable();
+    }
+    let resp = plate(&mut child, r, value, value);
+    let col = if !enabled {
+        Color32::GRAY
+    } else if resp.hovered() || resp.has_focus() {
+        AMBER
+    } else {
+        Color32::from_rgb(150, 236, 109)
+    };
+    a.fonts[1].paint_aligned(ui.painter(), r, value, r.height() * 0.85, col, Align::LEFT);
+    resp.activated()
 }
 impl Races {
     pub fn at(id: EmpireId) -> Self {
@@ -24,18 +123,33 @@ impl Races {
             ..Default::default()
         }
     }
+    fn back(&mut self) -> Option<Action> {
+        if self.deal.take().is_some()
+            || self.confirm.take().is_some()
+            || self.menu.take().is_some()
+            || self.target.take().is_some()
+        {
+            return None;
+        }
+        if self.view == View::Board {
+            return Some(Action::Close);
+        }
+        self.view = View::Board;
+        self.reply.clear();
+        None
+    }
     pub fn show(
         &mut self,
         ctx: &Context,
         g: &GameState,
         c: &ContentRegistry,
-        art: &Art,
+        a: &Art,
     ) -> Option<Action> {
         let owner = g.player_empire();
         let contacts: Vec<_> = g
             .empires()
             .values()
-            .filter(|e| g.relationship(owner, e.id).is_some() && !e.eliminated)
+            .filter(|e| g.relationship(owner, e.id).is_some())
             .collect();
         if self.selected.is_none() {
             self.selected = g
@@ -46,317 +160,734 @@ impl Races {
                 .or_else(|| g.incoming_deals(owner).next().map(|o| o.from))
                 .or_else(|| contacts.first().map(|e| e.id));
         }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::S)) {
+            return Some(Action::Save);
+        }
         let mut action = None;
-        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
-            && self.deal.take().is_none()
-            && self.confirm.take().is_none()
-        {
-            if self.agents {
-                self.agents = false;
-            } else if self.dealing {
-                self.dealing = false;
-            } else if self.audience || self.report {
-                self.audience = false;
-                self.report = false;
-                self.reply.clear()
-            } else {
-                return Some(Action::Close);
+        CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+            let p = Panel::scene(ui);
+            let other = self.selected.and_then(|id| g.empires().get(&id));
+            match (self.view, other) {
+                (View::Board, _) | (_, None) => action = self.board(ui, p, g, c, a, &contacts),
+                (View::Room, Some(e)) => action = self.room(ui, p, g, c, a, e),
+                (View::Report, Some(e)) => self.report(ui, p, g, c, a, e),
+                (View::Agents, Some(e)) => action = self.agents(ui, p, g, a, e),
+            }
+        });
+        if let Some(topic) = self.help {
+            if super::management::notice(
+                ctx,
+                a,
+                "diplomacy help",
+                &a.help_titles[topic],
+                &a.help_topics[topic],
+            ) {
+                self.help = None;
+            }
+            return None;
+        }
+        if let Some(t) = self.confirm {
+            let e = &g.empires()[&self.selected.unwrap()];
+            if let Some(yes) = super::management::session_question(
+                ctx,
+                a,
+                t.label(),
+                &format!("{} · {}", e.name, t.label()),
+            ) {
+                self.confirm = None;
+                if yes {
+                    action = Some(Action::Order(PlayerCommand::Negotiate {
+                        other: e.id,
+                        terms: t,
+                    }));
+                }
+            }
+        } else if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            if self.view == View::Room
+                && let Some(o) = g
+                    .incoming_offers(owner)
+                    .find(|o| Some(o.from) == self.selected && o.payment.is_some())
+            {
+                return Some(Action::Order(PlayerCommand::Answer {
+                    offer: o.id,
+                    accept: false,
+                }));
+            }
+            return self.back();
+        }
+        action
+    }
+    fn board(
+        &mut self,
+        ui: &mut Ui,
+        p: Panel,
+        g: &GameState,
+        c: &ContentRegistry,
+        a: &Art,
+        contacts: &[&Empire],
+    ) -> Option<Action> {
+        let owner = g.player_empire();
+        let mut action = None;
+        picture(ui, &a.panels[&PanelArt::Relations], p.rect);
+        let active = contacts.iter().any(|e| !e.eliminated);
+        if ui.input(|i| i.key_pressed(Key::F1)) {
+            self.help = Some(257);
+        }
+        for (mode, x, y, i, key, topic, name) in [
+            (Target::Audience, 334., 423., 2, Key::A, 262, "Audience"),
+            (Target::Report, 429., 423., 1, Key::R, 261, "Report"),
+            (Target::War, 334., 444., 25, Key::D, 572, "Declare war"),
+            (Target::Ignore, 429., 444., 0, Key::I, 260, "Ignore"),
+        ] {
+            let hit = field(
+                ui,
+                p,
+                [x, y],
+                &a.relations_keys[i],
+                name,
+                self.target == Some(mode),
+                active,
+            );
+            if hit.secondary_clicked() {
+                self.help = Some(topic);
+            }
+            if hit.activated()
+                || (active
+                    && self.confirm.is_none()
+                    && self.help.is_none()
+                    && ui.input_mut(|i| i.consume_key(Modifiers::NONE, key)))
+            {
+                self.target = if self.target == Some(mode) {
+                    None
+                } else {
+                    Some(mode)
+                };
+                self.reply.clear();
             }
         }
-        TopBottomPanel::top("diplomatic navigation").show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                if ui.button("Return").clicked() {
-                    action = Some(Action::Close)
+        if field(
+            ui,
+            p,
+            [535., 433.],
+            &a.relations_keys[3],
+            "Return",
+            false,
+            true,
+        )
+        .activated()
+        {
+            return Some(Action::Close);
+        }
+        if metal_action(ui, a, p.area(550., 14., 61., 21.), "Save", true).activated() {
+            return Some(Action::Save);
+        }
+        let pages = contacts.len().div_ceil(7).max(1);
+        if pages > 1 {
+            for (x, delta, enabled) in [(32., -1, self.page > 0), (107., 1, self.page + 1 < pages)]
+            {
+                if metal_action(
+                    ui,
+                    a,
+                    p.area(x, 12., 55., 25.),
+                    if delta < 0 { "Previous" } else { "Next" },
+                    enabled,
+                )
+                .activated()
+                {
+                    self.page = self.page.saturating_add_signed(delta);
                 }
-                ui.heading("Races");
-                ui.separator();
-                ui.label(format!("Stardate {:.1}", g.stardate()));
-                if ui.button("Save").clicked() {
-                    action = Some(Action::Save);
-                }
-            });
-        });
-        SidePanel::left("known governments")
-            .resizable(false)
-            .exact_width((ctx.screen_rect().width() * 0.21).clamp(145., 250.))
-            .show(ctx, |ui| {
-                ui.heading("Governments");
-                ui.label(format!("{} agents on home defense", g.home_agents(owner)));
-                ScrollArea::vertical().show(ui, |ui| {
-                    for e in &contacts {
-                        let pending = g.incoming_offers(owner).any(|o| o.from == e.id)
-                            || g.incoming_deals(owner).any(|o| o.from == e.id);
-                        let label = if pending {
-                            format!("{} · Emissary", e.name)
-                        } else {
-                            e.name.clone()
-                        };
-                        if ui
-                            .selectable_label(self.selected == Some(e.id), label)
-                            .clicked()
-                        {
-                            *self = Self::at(e.id);
-                        }
-                    }
-                });
-            });
-        CentralPanel::default().show(ctx, |ui| {
-            ScrollArea::vertical().show(ui, |ui| {
-                let Some(other) = self
-                    .selected
-                    .and_then(|id| contacts.iter().find(|e| e.id == id))
-                    .copied()
-                else {
-                    ui.label("Explore or expand into communication range to meet another ruler.");
-                    return;
-                };
-                let b = other.id;
-                let r = g.relationship(owner, b).unwrap();
-                ui.heading(&other.name);
-                ui.colored_label(
+            }
+        }
+        for i in 0..7 {
+            let x = if i < 4 { 20. } else { 541. };
+            let y = [49., 155., 261., 368.][i % 4];
+            let sx = if i < 4 { 120. } else { 333. };
+            let Some(e) = contacts.get(self.page * 7 + i) else {
+                text(
+                    ui,
+                    a,
+                    p,
+                    [sx, y + 5., 185., 24.],
+                    "◆ No contact ◆",
+                    13.,
                     ACCENT,
-                    if g.at_war(owner, b) {
-                        "At war"
-                    } else {
-                        match r.pact {
-                            Pact::None => "No political pact",
-                            Pact::NonAggression => "Non-aggression pact",
-                            Pact::Alliance => "Alliance · shared fuel range",
-                        }
-                    },
                 );
-                for (name, account) in [("Trade", r.trade), ("Research", r.research)] {
-                    if let Some(account) = account {
-                        let rev = g
-                            .relationship(b, owner)
-                            .and_then(|r| if name == "Trade" { r.trade } else { r.research });
-                        let unit = |v| {
-                            if name == "Research" && v > 0 {
-                                "RP"
-                            } else {
-                                "BC"
+                continue;
+            };
+            let rel = g.relationship(owner, e.id).unwrap();
+            let portrait = p.area(x, y, 76., 88.);
+            let race = e.race(c);
+            if let Some(tex) = a.mod_portraits.get(&race.id).or_else(|| {
+                race.original_index
+                    .and_then(|j| a.relations_pictures.get(&(32 + j)))
+            }) {
+                picture(ui, tex, portrait);
+            }
+            if e.eliminated {
+                picture(ui, &a.relations_pictures[&31], portrait);
+            }
+            let [r, gr, b] = e.color_rgb;
+            ui.painter().rect_stroke(
+                portrait,
+                0.,
+                Stroke::new(2_f32, Color32::from_rgb(r, gr, b)),
+                StrokeKind::Inside,
+            );
+            text(
+                ui,
+                a,
+                p,
+                [x, y + 73., 76., 15.],
+                &e.name,
+                11.,
+                Color32::WHITE,
+            );
+            let pending = g.incoming_offers(owner).any(|o| o.from == e.id)
+                || g.incoming_deals(owner).any(|o| o.from == e.id);
+            let incident = g.pending_frames(owner).any(|o| o.victim == e.id);
+            let status = if e.eliminated {
+                "Eliminated"
+            } else if rel.ignored {
+                "Messages ignored"
+            } else if g.at_war(owner, e.id) {
+                "At war"
+            } else {
+                match rel.pact {
+                    Pact::None => "No pact",
+                    Pact::Alliance => "Alliance",
+                    Pact::NonAggression => "Non-aggression pact",
+                }
+            };
+            text(ui, a, p, [sx, y, 185., 19.], status, 12., ACCENT);
+            let details = if incident {
+                "Intelligence decision".into()
+            } else if pending {
+                "Incoming emissary".into()
+            } else {
+                [(rel.trade, "Trade"), (rel.research, "Research")]
+                    .into_iter()
+                    .filter_map(|(v, n)| {
+                        v.map(|v| {
+                            format!(
+                                "{n} {:+} {}",
+                                v.current,
+                                if n == "Research" && v.current > 0 {
+                                    "RP"
+                                } else {
+                                    "BC"
+                                }
+                            )
+                        })
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            };
+            text(ui, a, p, [sx, y + 20., 185., 23.], details, 12., AMBER);
+            let bar = if i < 4 { 105. } else { 528. };
+            picture(ui, &a.relations_pictures[&3], p.area(bar, y, 8., 88.));
+            let offset = (100. - f32::from(rel.disposition.clamp(-100, 100))) * 0.38;
+            picture(
+                ui,
+                &a.relations_pictures[&2],
+                p.area(bar - 8., y + offset - 2., 25., 13.),
+            );
+            let row = p.area(
+                if i < 4 { 18. } else { 331. },
+                y,
+                291.,
+                if self.target.is_some() { 88. } else { 45. },
+            );
+            let hit = plate(ui, row, ("contact", e.id), &e.name)
+                .on_hover_text(format!("{} · {status}", e.name));
+            let portrait_lower = p.area(x, y + 45., 76., 43.);
+            let hit2 = plate(ui, portrait_lower, ("portrait", e.id), &e.name);
+            if hit.secondary_clicked() || hit2.secondary_clicked() {
+                self.help = Some(258);
+            }
+            if !e.eliminated && (hit.activated() || hit2.activated()) {
+                self.selected = Some(e.id);
+                self.reply.clear();
+                match self.target.take().unwrap_or(Target::Audience) {
+                    Target::Audience => {
+                        if pending || g.audience(owner, e.id).is_ok() {
+                            self.view = View::Room;
+                            if rel.ignored {
+                                action = Some(Action::Order(PlayerCommand::IgnoreMessages {
+                                    other: e.id,
+                                    ignored: false,
+                                }));
                             }
-                        };
-                        ui.label(format!(
-                            "{name} · you {:+} {} (target +{}) · {} {:+} {}",
-                            account.current,
-                            unit(account.current),
-                            account.target,
-                            other.name,
-                            rev.map_or(0, |a| a.current),
-                            unit(rev.map_or(0, |a| a.current))
-                        ));
+                        } else if let Err(err) = g.audience(owner, e.id) {
+                            self.reply = err.to_string();
+                        }
+                    }
+                    Target::Report => {
+                        self.library = Default::default();
+                        self.view = View::Report;
+                    }
+                    Target::Ignore => {
+                        action = Some(Action::Order(PlayerCommand::IgnoreMessages {
+                            other: e.id,
+                            ignored: !rel.ignored,
+                        }))
+                    }
+                    Target::War => {
+                        if g.political_actions(c, owner, e.id).contains(&Terms::War) {
+                            self.confirm = Some(Terms::War)
+                        } else {
+                            self.reply = "War declaration unavailable".into()
+                        }
                     }
                 }
-                ui.separator();
-                let width = (ui.available_width() * 0.4).min(390.);
-                ui.horizontal_top(|ui| {
-                    if let Some(tex) = art.ambassador(&other.race(c))
-                    {
-                        ui.image((tex.id(), tex.size_vec2() * (width / tex.size_vec2().x)));
+            }
+            if !e.eliminated
+                && self.target.is_none()
+                && metal_action(
+                    ui,
+                    a,
+                    p.area(sx, y + 49., 185., 23.),
+                    &format!("{} spies · {}", g.network(owner, e.id).count, e.name),
+                    true,
+                )
+                .activated()
+            {
+                self.selected = Some(e.id);
+                self.view = View::Agents;
+            }
+        }
+        let hint = self
+            .target
+            .map(|m| match m {
+                Target::Audience => "Choose a ruler for an audience",
+                Target::Report => "Choose a ruler to inspect",
+                Target::Ignore => "Choose a ruler to toggle messages",
+                Target::War => "Choose the target of the declaration",
+            })
+            .unwrap_or(&self.reply);
+        text(
+            ui,
+            a,
+            p,
+            [334., 390., 283., 26.],
+            if hint.is_empty() {
+                format!("Home defense · {} agents", g.home_agents(owner))
+            } else {
+                hint.to_owned()
+            },
+            13.,
+            AMBER,
+        );
+        action
+    }
+    fn room(
+        &mut self,
+        ui: &mut Ui,
+        p: Panel,
+        g: &GameState,
+        c: &ContentRegistry,
+        a: &Art,
+        e: &Empire,
+    ) -> Option<Action> {
+        let owner = g.player_empire();
+        let b = e.id;
+        let r = g.relationship(owner, b)?;
+        if let Some(room) = a.ambassador(&e.race(c)) {
+            picture(ui, room, p.rect)
+        } else {
+            a.backdrop(ui.painter(), p.rect, Vec2::ZERO);
+        }
+        text(
+            ui,
+            a,
+            p,
+            [125., 4., 390., 27.],
+            format!("{} ambassador", e.name),
+            16.,
+            AMBER,
+        );
+        let greeting = a.greetings[2 + usize::from(r.disposition < -12)]
+            .replace(['\u{80}', '\u{81}'], &g.empires()[&owner].name)
+            .replace(['\u{82}', '\u{83}'], &e.name);
+        let mut speech = if self.reply.is_empty() {
+            greeting
+        } else {
+            self.reply.clone()
+        };
+        let area = p.area(16., 112., 250., 265.);
+        let mut child = ui.new_child(UiBuilder::new().max_rect(area));
+        child.spacing_mut().interact_size.y = p.area(0., 0., 0., 18.).height();
+        let mut action = None;
+        ScrollArea::vertical()
+            .id_salt(("audience", b, self.menu.map(|m| m.name())))
+            .show(&mut child, |ui| {
+                if let Some(i) = g.pending_frames(owner).find(|i| i.victim == b) {
+                    speech = i.outcome.clone();
+                    for (frame, name) in [
+                        (
+                            true,
+                            format!("Implicate {}", g.empires()[&i.candidate].name),
+                        ),
+                        (false, "Leave evidence intact".into()),
+                    ] {
+                        if choice(ui, a, &name, true) {
+                            action = Some(Action::Order(PlayerCommand::ResolveFrame {
+                                incident: i.id,
+                                frame,
+                            }));
+                        }
                     }
-                    ui.vertical(|ui| {
-                        if !self.reply.is_empty() {
-                            ui.colored_label(AMBER, &self.reply);
-                            ui.separator();
-                        }
-                        for incident in g.pending_frames(owner).filter(|i|i.victim==b) {
-                            ui.heading("Intelligence decision");ui.label(&incident.outcome);
-                            for (frame,label) in [(true,format!("Implicate {}",g.empires()[&incident.candidate].name)),(false,"Leave evidence intact".into())]{
-                                if ui.button(label).clicked(){action=Some(Action::Order(PlayerCommand::ResolveFrame{incident:incident.id,frame}));}
-                            }ui.separator();
-                        }
-                        let offer = g
-                            .incoming_offers(owner)
-                            .find(|o| o.from == b)
-                            .map(|o| {
-                                (
-                                    o.id,
-                                    format!("{} proposes a {}.", other.name, o.terms.label()),
+                } else if let Some((id, desc, counter)) = g
+                    .incoming_offers(owner)
+                    .find(|o| o.from == b)
+                    .map(|o| {
+                        (
+                            o.id,
+                            if let Some(d) = &o.payment {
+                                format!(
+                                    "{} in return for {}.",
+                                    d.describe(g, c, owner, b),
+                                    o.terms.label()
                                 )
-                            })
-                            .or_else(|| {
-                                g.incoming_deals(owner)
-                                    .find(|o| o.from == b)
-                                    .map(|o| (o.id, o.deal.describe(g, c, b, owner)))
-                            });
-                        if let Some((id, description)) = offer {
-                            ui.heading("Incoming emissary");
-                            ui.label(description);
-                            ui.horizontal_wrapped(|ui| {
-                                for (label, accept) in [("Accept", true), ("Refuse", false)] {
-                                    if ui.button(label).clicked() {
-                                        action = Some(Action::Order(PlayerCommand::Answer {
-                                            offer: id,
-                                            accept,
-                                        }));
-                                    }
-                                }
-                            });
-                            ui.separator();
+                            } else {
+                                format!("{} proposes a {}.", e.name, o.terms.label())
+                            },
+                            o.payment.is_some(),
+                        )
+                    })
+                    .or_else(|| {
+                        g.incoming_deals(owner)
+                            .find(|o| o.from == b)
+                            .map(|o| (o.id, o.deal.describe(g, c, b, owner), false))
+                    })
+                {
+                    speech = desc;
+                    for (yes, name) in [
+                        (true, if counter { "Agree" } else { "Accept" }),
+                        (false, if counter { "Forget it" } else { "Refuse" }),
+                    ] {
+                        if choice(ui, a, name, true) {
+                            action = Some(Action::Order(PlayerCommand::Answer {
+                                offer: id,
+                                accept: yes,
+                            }));
                         }
-                        let actions = g.political_actions(c, owner, b);
-                        if self.agents{
-                            ui.heading("Intelligence network");
-                            let net=g.network(owner,b);let home=g.home_agents(owner);let suspension=g.spy_suspension(owner,b);
-                            ui.label(format!("{home} home · {} assigned to {} · 1 BC per agent each turn",net.count,other.name));
-                            if suspension>0 {ui.label(format!("Spying suspended for {suspension} turns"));}
-                            ui.horizontal_wrapped(|ui|{
-                                if ui.add_enabled(home>0 && suspension==0,Button::new("Assign one")).clicked(){action=Some(Action::Order(PlayerCommand::AssignSpies{target:b,count:net.count+1,mission:net.mission}));}
-                                if ui.add_enabled(net.count>0,Button::new("Recall one")).clicked(){action=Some(Action::Order(PlayerCommand::AssignSpies{target:b,count:net.count-1,mission:net.mission}));}
-                            });
-                            ui.horizontal_wrapped(|ui|{for m in [SpyMission::Hide,SpyMission::Espionage,SpyMission::Sabotage]{if ui.add_enabled(net.count>0,Button::new(format!("{m:?}")).selected(net.mission==m)).clicked(){action=Some(Action::Order(PlayerCommand::AssignSpies{target:b,count:net.count,mission:m}));}}});
-                            ui.label("Train spies in colony construction. New agents begin on home defense.");
-                            if ui.button("Back to Races").clicked(){self.agents=false;}
-                        }else if let Some(deal) = self.deal.clone() {
-                            ui.heading("Review terms");
-                            ui.label(deal.describe(g, c, owner, b));
-                            if ui.button("Deliver terms").clicked() {
-                                action = Some(Action::Order(PlayerCommand::OfferDeal {
-                                    other: b,
-                                    deal,
-                                }));
-                                self.deal = None;
-                                self.dealing = false;
-                            }
-                            if ui.button("Cancel").clicked() {
-                                self.deal = None;
-                            }
-                        } else if self.dealing {
-                            ui.heading("Gifts, exchanges and demands");
-                            let choices = g.deal_choices(c, owner, b);
-                            for group in ["Exchange technology", "Gifts", "Demands", "Surrender"] {
-                                ui.collapsing(group, |ui| {
-                                    for d in &choices {
-                                        let kind = match d {
-                                            Deal::Exchange { .. } => "Exchange technology",
-                                            Deal::Surrender => "Surrender",
-                                            Deal::GiftTech(_)
-                                            | Deal::GiftCash(_)
-                                            | Deal::GiveSystem(_)
-                                            | Deal::PayTribute(_) => "Gifts",
-                                            _ => "Demands",
-                                        };
-                                        if kind == group
-                                            && ui.button(d.describe(g, c, owner, b)).clicked()
-                                        {
-                                            self.deal = Some(d.clone());
-                                        }
-                                    }
-                                });
-                            }
-                            if ui.button("Back to audience").clicked() {
-                                self.dealing = false;
-                            }
-                        } else if let Some(terms) = self.confirm {
-                            ui.label(format!("{} with {}?", terms.label(), other.name));
-                            if ui.button("Confirm").clicked() {
-                                action = Some(Action::Order(PlayerCommand::Negotiate {
-                                    other: b,
-                                    terms,
-                                }));
-                                self.confirm = None;
-                            }
-                            if ui.button("Cancel").clicked() {
-                                self.confirm = None;
-                            }
-                        } else if self.report {
-                            ui.heading("Diplomatic report");
-                            ui.label(format!(
-                                "Last reported relationship · {}",
-                                r.reported.label()
-                            ));
-                            ui.label(format!("Ceasefire remaining · {} turns", r.ceasefire));
-                            for notice in g.empires()[&owner]
-                                .intel
-                                .reports
-                                .iter()
-                                .rev()
-                                .filter(|n| n.target == Destination::Government(b))
-                                .take(12)
-                            {
-                                ui.label(&notice.message);
-                            }
-                            if ui.button("Return to Races").clicked() {
-                                self.report = false;
-                            }
-                        } else if self.audience {
-                            ui.heading("Audience");
-                            let line = &art.greetings[2 + usize::from(r.disposition < -12)];
-                            ui.label(
-                                line.replace(['\u{80}', '\u{81}'], &g.empires()[&owner].name)
-                                    .replace(['\u{82}', '\u{83}'], &other.name),
-                            );
-                            for terms in actions
-                                .iter()
-                                .copied()
-                                .filter(|x| !matches!(x, Terms::Recall | Terms::SendAmbassador))
-                            {
-                                let label = match terms {
-                                    Terms::Trade => &art.treaty_labels[0],
-                                    Terms::Research => &art.treaty_labels[1],
-                                    Terms::Peace => &art.treaty_labels[2],
-                                    Terms::NonAggression => &art.treaty_labels[3],
-                                    Terms::Alliance => &art.treaty_labels[4],
-                                    Terms::BreakPact => {
-                                        &art.treaty_labels
-                                            [if r.pact == Pact::Alliance { 6 } else { 5 }]
-                                    }
-                                    _ => terms.label(),
-                                };
-                                if ui.button(label).clicked() {
-                                    if matches!(
-                                        terms,
-                                        Terms::War
-                                            | Terms::BreakPact
-                                            | Terms::EndTrade
-                                            | Terms::EndResearch
-                                            | Terms::EndTribute
-                                    ) {
-                                        self.confirm = Some(terms)
-                                    } else {
-                                        action = Some(Action::Order(PlayerCommand::Negotiate {
-                                            other: b,
-                                            terms,
-                                        }));
-                                    }
+                    }
+                } else if let Some(d) = self.deal.clone() {
+                    speech = d.describe(g, c, owner, b);
+                    if choice(ui, a, "Deliver terms", true) {
+                        self.deal = None;
+                        self.menu = None;
+                        action = Some(Action::Order(PlayerCommand::OfferDeal {
+                            other: b,
+                            deal: d,
+                        }));
+                    }
+                    if choice(ui, a, "Cancel", true) {
+                        self.deal = None;
+                    }
+                } else {
+                    let terms = g.political_actions(c, owner, b);
+                    let deals = g.deal_choices(c, owner, b);
+                    if let Some(m) = self.menu {
+                        ui.colored_label(AMBER, m.name());
+                        for t in terms.iter().copied().filter(|t| m.treaty(*t)) {
+                            let label = match t {
+                                Terms::Trade => &a.treaty_labels[0],
+                                Terms::Research => &a.treaty_labels[1],
+                                Terms::Peace => &a.treaty_labels[2],
+                                Terms::NonAggression => &a.treaty_labels[3],
+                                Terms::Alliance => &a.treaty_labels[4],
+                                Terms::BreakPact => {
+                                    &a.treaty_labels[if r.pact == Pact::Alliance { 6 } else { 5 }]
                                 }
-                            }
-                            if ui.button("Gifts, exchanges and demands").clicked() {
-                                self.dealing = true;
-                            }
-                            if ui.button("Goodbye").clicked() {
-                                self.audience = false;
-                                self.reply.clear();
-                            }
-                        } else {
-                            if ui.button("Report").clicked() {
-                                self.report = true;
-                            }
-                            if ui.button("Intelligence network").clicked(){self.agents=true;self.reply.clear();}
-                            let admission = g.audience(owner, b);
-                            if ui
-                                .add_enabled(admission.is_ok(), Button::new("Audience"))
-                                .clicked()
-                            {
-                                self.audience = true;
-                                self.reply.clear();
-                            }
-                            if let Err(e) = admission {
-                                ui.label(e.to_string());
-                            }
-                            for terms in actions.iter().copied().filter(|x| {
-                                matches!(x, Terms::Recall | Terms::SendAmbassador | Terms::War)
-                            }) {
-                                if ui.button(terms.label()).clicked() {
-                                    self.confirm = Some(terms);
+                                _ => t.label(),
+                            };
+                            if choice(ui, a, label, true) {
+                                if m == Menu::Break {
+                                    self.confirm = Some(t);
+                                } else {
+                                    action = Some(Action::Order(PlayerCommand::Negotiate {
+                                        other: b,
+                                        terms: t,
+                                    }));
                                 }
+                                self.menu = None;
                             }
                         }
-                    });
-                });
+                        for d in deals.iter().filter(|d| m.deal(d)) {
+                            if choice(ui, a, &d.describe(g, c, owner, b), true) {
+                                self.deal = Some(d.clone());
+                            }
+                        }
+                        if choice(ui, a, "Cancel", true) {
+                            self.menu = None;
+                        }
+                    } else {
+                        for m in [
+                            Menu::Propose,
+                            Menu::Break,
+                            Menu::Demand,
+                            Menu::Gift,
+                            Menu::Exchange,
+                        ] {
+                            if choice(
+                                ui,
+                                a,
+                                m.name(),
+                                terms.iter().any(|t| m.treaty(*t))
+                                    || deals.iter().any(|d| m.deal(d)),
+                            ) {
+                                self.menu = Some(m);
+                            }
+                        }
+                        if choice(ui, a, "Declare war", terms.contains(&Terms::War)) {
+                            self.confirm = Some(Terms::War);
+                        }
+                        if choice(ui, a, "Surrender", deals.contains(&Deal::Surrender)) {
+                            self.deal = Some(Deal::Surrender);
+                        }
+                        if choice(ui, a, "Goodbye", true) {
+                            self.view = View::Board;
+                            self.reply.clear();
+                        }
+                    }
+                }
+            });
+        let r = p.area(24., 392., 592., 71.);
+        ui.painter()
+            .rect_filled(r, 3., Color32::from_black_alpha(150));
+        let mut caption = ui.new_child(UiBuilder::new().max_rect(r.shrink(3.)));
+        ScrollArea::vertical().show(&mut caption, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.label(
+                    RichText::new(speech)
+                        .color(Color32::from_rgb(174, 247, 148))
+                        .size(p.area(0., 0., 0., 15.).height()),
+                );
             });
         });
         action
+    }
+    fn report(
+        &mut self,
+        ui: &mut Ui,
+        p: Panel,
+        g: &GameState,
+        c: &ContentRegistry,
+        a: &Art,
+        e: &Empire,
+    ) {
+        picture(ui, &a.panels[&PanelArt::RaceReport], p.rect);
+        let owner = g.player_empire();
+        let r = g.relationship(owner, e.id).unwrap();
+        let race = e.race(c);
+        if let Some(tex) = a.mod_portraits.get(&race.id).or_else(|| {
+            race.original_index
+                .and_then(|j| a.relations_pictures.get(&(32 + j)))
+        }) {
+            picture(ui, tex, p.area(70., 28., 76., 88.));
+        }
+        text(ui, a, p, [32., 131., 148., 25.], &e.name, 17., AMBER);
+        if let Some((personality, objective)) = e.diplomatic_profile() {
+            for (y, base, index) in [(163., 616, personality), (182., 623, objective)] {
+                if let Some(name) = a.officer_labels.get(base + index) {
+                    text(ui, a, p, [22., y, 166., 21.], name, 14., ACCENT);
+                }
+            }
+        }
+        let well = p.area(213., 23., 406., 430.);
+        ui.painter()
+            .rect_filled(well, 0., Color32::from_rgb(5, 17, 11));
+        text(ui, a, p, [223., 23., 382., 28.], "Tech review", 17., ACCENT);
+        let net = g.network(owner, e.id);
+        text(
+            ui,
+            a,
+            p,
+            [24., 216., 162., 25.],
+            format!("{} assigned spies", net.count),
+            13.,
+            ACCENT,
+        );
+        let mut lines = vec![
+            format!("Last report · {}", r.reported.label()),
+            format!("Ceasefire · {} turns", r.ceasefire),
+        ];
+        for (name, account, reverse) in [
+            (
+                "Trade",
+                r.trade,
+                g.relationship(e.id, owner).and_then(|v| v.trade),
+            ),
+            (
+                "Research",
+                r.research,
+                g.relationship(e.id, owner).and_then(|v| v.research),
+            ),
+        ] {
+            if let Some(v) = account {
+                let unit = |n| {
+                    if name == "Research" && n > 0 {
+                        "RP"
+                    } else {
+                        "BC"
+                    }
+                };
+                let them = reverse.map_or(0, |v| v.current);
+                lines.push(format!(
+                    "{name} · you {:+} {} (target +{}), {} {:+} {}",
+                    v.current,
+                    unit(v.current),
+                    v.target,
+                    e.name,
+                    them,
+                    unit(them)
+                ));
+            }
+        }
+        for (title, war) in [("Allies", false), ("Wars", true)] {
+            let names = g
+                .empires()
+                .values()
+                .filter(|other| {
+                    other.id != e.id
+                        && (other.id == owner || g.relationship(owner, other.id).is_some())
+                        && if war {
+                            g.at_war(e.id, other.id)
+                        } else {
+                            g.allied(e.id, other.id)
+                        }
+                })
+                .map(|e| e.name.as_str())
+                .collect::<Vec<_>>();
+            if !names.is_empty() {
+                lines.push(format!("{title} · {}", names.join(", ")));
+            }
+        }
+        lines.extend(
+            g.empires()[&owner]
+                .intel
+                .reports
+                .iter()
+                .rev()
+                .filter(|n| n.target == Destination::Government(e.id))
+                .map(|n| n.message.clone()),
+        );
+        super::info_library::paragraph(
+            ui,
+            p.area(24., 257., 163., 143.),
+            "diplomatic history",
+            &lines.join(
+                "
+",
+            ),
+        );
+        self.library.tech(ui, p, a, e, c);
+        let t = if r.recalled {
+            Terms::SendAmbassador
+        } else {
+            Terms::Recall
+        };
+        if metal_action(
+            ui,
+            a,
+            p.area(25., 419., 161., 28.),
+            t.label(),
+            g.political_actions(c, owner, e.id).contains(&t),
+        )
+        .activated()
+        {
+            self.confirm = Some(t);
+        }
+        if metal_action(ui, a, p.area(518., 421., 100., 39.), "Return", true).activated() {
+            self.view = View::Board;
+            self.reply.clear();
+        }
+    }
+    fn agents(
+        &mut self,
+        ui: &mut Ui,
+        p: Panel,
+        g: &GameState,
+        a: &Art,
+        e: &Empire,
+    ) -> Option<Action> {
+        a.backdrop(ui.painter(), p.rect, Vec2::ZERO);
+        let owner = g.player_empire();
+        let n = g.network(owner, e.id);
+        let home = g.home_agents(owner);
+        text(
+            ui,
+            a,
+            p,
+            [80., 48., 480., 45.],
+            format!("Intelligence · {}", e.name),
+            23.,
+            AMBER,
+        );
+        text(
+            ui,
+            a,
+            p,
+            [80., 98., 480., 40.],
+            format!("{home} home · {} deployed · 1 BC per agent", n.count),
+            16.,
+            ACCENT,
+        );
+        for (i, (name, count, enabled)) in [
+            (
+                "Assign one",
+                n.count.saturating_add(1),
+                home > 0 && g.spy_suspension(owner, e.id) == 0,
+            ),
+            ("Recall one", n.count.saturating_sub(1), n.count > 0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if metal_action(
+                ui,
+                a,
+                p.area(95. + 230. * i as f32, 160., 210., 32.),
+                name,
+                enabled,
+            )
+            .activated()
+            {
+                return Some(Action::Order(PlayerCommand::AssignSpies {
+                    target: e.id,
+                    count,
+                    mission: n.mission,
+                }));
+            }
+        }
+        for (i, m) in [
+            SpyMission::Espionage,
+            SpyMission::Sabotage,
+            SpyMission::Hide,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if metal_action(
+                ui,
+                a,
+                p.area(60. + 175. * i as f32, 220., 170., 30.),
+                &format!("{m:?}"),
+                n.count > 0,
+            )
+            .activated()
+            {
+                return Some(Action::Order(PlayerCommand::AssignSpies {
+                    target: e.id,
+                    count: n.count,
+                    mission: m,
+                }));
+            }
+        }
+        if metal_action(ui, a, p.area(265., 355., 110., 32.), "Return", true).activated() {
+            self.view = View::Board;
+        }
+        None
     }
 }

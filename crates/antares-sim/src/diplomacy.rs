@@ -45,6 +45,8 @@ pub struct Relationship {
     pub disposition: i16,
     pub ceasefire: u16,
     pub recalled: bool,
+    #[serde(default)]
+    pub ignored: bool,
     pub last_incident: Option<EmpireId>,
     pub war_since: Option<u32>,
     age: u16,
@@ -95,6 +97,8 @@ pub struct Emissary {
     pub from: EmpireId,
     pub to: EmpireId,
     pub terms: Terms,
+    #[serde(default)]
+    pub payment: Option<Deal>,
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Diplomacy {
@@ -106,6 +110,12 @@ pub(crate) struct Diplomacy {
     #[serde(default)]
     pub(crate) concessions: Vec<Concession>,
     wars: BTreeMap<EmpireId, Vec<EmpireId>>,
+}
+impl Empire {
+    pub fn diplomatic_profile(&self) -> Option<(usize, usize)> {
+        self.government_plan
+            .map(|p| (usize::from(p.personality), p.objective))
+    }
 }
 impl GameState {
     pub fn relationship(&self, a: EmpireId, b: EmpireId) -> Option<&Relationship> {
@@ -268,12 +278,9 @@ impl GameState {
             ));
         }
         if terms.proposal() {
-            if self
-                .diplomacy
-                .offers
-                .values()
-                .any(|o| o.from == a && o.to == b)
-            {
+            if self.diplomacy.offers.values().any(|o| {
+                (o.from == a && o.to == b) || (o.payment.is_some() && o.from == b && o.to == a)
+            }) {
                 return Err(CommandError::Order("An emissary already awaits a reply"));
             }
             if self.empires[&b].is_human {
@@ -286,6 +293,7 @@ impl GameState {
                         from: a,
                         to: b,
                         terms,
+                        payment: None,
                     },
                 );
                 events.push(self.diplomatic_notice(
@@ -294,7 +302,39 @@ impl GameState {
                     format!("{} proposes a {}.", self.empires[&a].name, terms.label()),
                 ));
             } else {
-                let accept = self.evaluate(c, a, b, terms);
+                let score = self.proposal_score(c, a, b, terms);
+                let accept = score >= 0;
+                if self.empires[&a].is_human
+                    && (-75..0).contains(&score)
+                    && matches!(terms, Terms::Peace | Terms::Alliance | Terms::NonAggression)
+                    && (terms == Terms::Peace
+                        || self.rng.index(if terms == Terms::Alliance { 4 } else { 2 }) == 0)
+                    && let Some(payment) =
+                        self.treaty_payment(c, a, b, terms, if score < -50 { 8 } else { 4 })?
+                {
+                    let id = self.diplomacy.next;
+                    self.diplomacy.next = id.checked_add(1).ok_or(CommandError::LimitReached)?;
+                    self.diplomacy.offers.insert(
+                        id,
+                        Emissary {
+                            id,
+                            from: b,
+                            to: a,
+                            terms,
+                            payment: Some(payment),
+                        },
+                    );
+                    events.push(self.diplomatic_notice(
+                        a,
+                        b,
+                        format!(
+                            "{} requests a concession for {}",
+                            self.empires[&b].name,
+                            terms.label()
+                        ),
+                    ));
+                    return Ok(());
+                }
                 self.settle_proposal(c, a, b, terms, accept, events);
             }
         } else {
@@ -337,13 +377,13 @@ impl GameState {
         }
         Ok(())
     }
-    pub(crate) fn evaluate(
+    fn proposal_score(
         &mut self,
         c: &ContentRegistry,
         a: EmpireId,
         b: EmpireId,
         terms: Terms,
-    ) -> bool {
+    ) -> i32 {
         let r = self.relationship(b, a).cloned().unwrap_or_default();
         let race = self.empires[&a].race(c);
         let bonus = self.empire_skill(c, a, 4, false) + 50 * i32::from(race.trait_levels[20])
@@ -368,11 +408,16 @@ impl GameState {
         let cost = 21 + self.rng.index(30) as i16;
         let other = self.foreign_office(b, a);
         other.willingness = (other.willingness - cost).max(-200);
-        score >= 0
-            && (terms != Terms::Alliance || r.disposition >= 50)
-            && (terms != Terms::Peace
-                || r.war_since
-                    .is_some_and(|t| self.turn.saturating_sub(t) >= 10))
+        if terms == Terms::Alliance && r.disposition < 50
+            || terms == Terms::Peace
+                && !r
+                    .war_since
+                    .is_some_and(|t| self.turn.saturating_sub(t) >= 10)
+        {
+            i32::MIN
+        } else {
+            score
+        }
     }
     pub(crate) fn answer(
         &mut self,
@@ -394,13 +439,25 @@ impl GameState {
         if o.to != actor {
             return Err(CommandError::NotOwner);
         }
-        if accept && !self.political_actions(c, o.from, o.to).contains(&o.terms) {
+        let (proposer, recipient) = if o.payment.is_some() {
+            (o.to, o.from)
+        } else {
+            (o.from, o.to)
+        };
+        if accept
+            && !self
+                .political_actions(c, proposer, recipient)
+                .contains(&o.terms)
+        {
             return Err(CommandError::Order(
                 "The terms changed. Dismiss this offer.",
             ));
         }
+        if accept && let Some(payment) = &o.payment {
+            self.pay_counteroffer(c, proposer, recipient, payment, events)?;
+        }
         self.diplomacy.offers.remove(&id);
-        self.settle_proposal(c, o.from, o.to, o.terms, accept, events);
+        self.settle_proposal(c, proposer, recipient, o.terms, accept, events);
         Ok(())
     }
     fn settle_proposal(
@@ -652,6 +709,7 @@ impl GameState {
                     .values()
                     .any(|o| o.from == a && o.to == b)
                 || self.incoming_deals(b).any(|o| o.from == a)
+                || self.relationship(b, a).is_some_and(|rel| rel.ignored)
                 || r.age < 2
             {
                 continue;
@@ -770,6 +828,15 @@ impl GameState {
                     || *id >= self.diplomacy.next
                     || !valid(o.from, o.to)
                     || !o.terms.proposal()
+                    || o.payment.as_ref().is_some_and(|d| match d {
+                        Deal::GiftCash(n) => !(1..=32000).contains(n),
+                        Deal::GiftTech(t) => t.is_empty(),
+                        Deal::GiveSystem(s) => {
+                            o.terms != Terms::Peace || !self.stars.contains_key(s)
+                        }
+                        Deal::PayTribute(n) => o.terms != Terms::Peace || !(1..=2).contains(n),
+                        _ => true,
+                    })
             })
             || self
                 .diplomacy
@@ -806,6 +873,47 @@ mod tests {
         }
         g.register_contacts(true, &mut vec![]);
         g
+    }
+    #[test]
+    fn conditional_treaty_is_paid_once_and_can_be_refused_after_reload() {
+        let c = ContentRegistry::vanilla().unwrap();
+        let mut g = setup(&c);
+        let [a, b] = [0, 1].map(EmpireId);
+        g.empires.get_mut(&a).unwrap().treasury = 1000;
+        g.diplomacy.offers.insert(
+            0,
+            Emissary {
+                id: 0,
+                from: b,
+                to: a,
+                terms: Terms::NonAggression,
+                payment: Some(Deal::GiftCash(400)),
+            },
+        );
+        g.diplomacy.next = 1;
+        let mut refused = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+        refused
+            .apply_command(
+                &c,
+                a,
+                PlayerCommand::Answer {
+                    offer: 0,
+                    accept: false,
+                },
+            )
+            .unwrap();
+        assert_eq!(refused.empires[&a].treasury, 1000);
+        assert_eq!(refused.relationship(a, b).unwrap().pact, Pact::None);
+        let before = g.empires[&b].treasury;
+        let answer = PlayerCommand::Answer {
+            offer: 0,
+            accept: true,
+        };
+        g.apply_command(&c, a, answer.clone()).unwrap();
+        assert_eq!(g.empires[&a].treasury, 600);
+        assert_eq!(g.empires[&b].treasury, before + 400);
+        assert_eq!(g.relationship(a, b).unwrap().pact, Pact::NonAggression);
+        assert!(g.apply_command(&c, a, answer).is_err());
     }
     #[test]
     fn competing_emissaries_witnessed_breach_and_restricted_audience() {

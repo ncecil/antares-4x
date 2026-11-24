@@ -29,6 +29,10 @@ pub enum PlayerCommand {
         other: EmpireId,
         deal: Deal,
     },
+    IgnoreMessages {
+        other: EmpireId,
+        ignored: bool,
+    },
     Negotiate {
         other: EmpireId,
         terms: Terms,
@@ -551,8 +555,16 @@ impl GameState {
                 next.offer_deal(content, empire, other, deal, &mut events)?;
                 *self = next;
             }
+            PlayerCommand::IgnoreMessages { other, ignored } => {
+                if self.relationship(empire, other).is_none() || self.empires[&other].eliminated {
+                    return Err(CommandError::Order("Select a living contact"));
+                }
+                self.foreign_office(empire, other).ignored = ignored;
+            }
             PlayerCommand::Negotiate { other, terms } => {
-                self.negotiate(content, empire, other, terms, &mut events)?
+                let mut next = self.clone();
+                next.negotiate(content, empire, other, terms, &mut events)?;
+                *self = next;
             }
             PlayerCommand::Answer { offer, accept } => {
                 let mut next = self.clone();

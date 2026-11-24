@@ -188,6 +188,8 @@ pub enum PanelArt {
     Tax,
     Construction,
     Designer,
+    Relations,
+    RaceReport,
     RefitBay,
     RefitTemplates,
     TurnSummary,
@@ -224,6 +226,8 @@ pub struct AssetAtlas {
     pub officer_portraits: Vec<RgbaImage>,
     pub officer_names: Vec<(String, String)>,
     pub officer_labels: Vec<String>,
+    pub relations_keys: Vec<[RgbaImage; 2]>,
+    pub relations_pictures: BTreeMap<usize, RgbaImage>,
     pub ambassadors: Vec<RgbaImage>,
     pub greetings: Vec<String>,
     pub treaty_labels: Vec<String>,
@@ -626,6 +630,17 @@ impl AssetAtlas {
                 .collect::<Result<_, _>>()?;
             monster_hulls.insert(entry, frames);
         }
+        let races = install.archive("RACES.LBX")?;
+        let colors = races.decode(0, |e| lbx::sprite_palette(e, &palette))?;
+        panels.insert(Relations, races.decode(0, |e| decode_sprite(e, &colors))?);
+        panels.insert(RaceReport, picture("RACERPRT.LBX", 0, &palette)?);
+        let mut relations_keys = keys(&races, 6..=30, &colors)?;
+        relations_keys.extend(keys(&races, 60..=60, &colors)?);
+        let relations_pictures = [2, 3]
+            .into_iter()
+            .chain(31..59)
+            .map(|i| Ok((i, races.decode(i, |e| decode_sprite(e, &colors))?)))
+            .collect::<Result<_, AssetError>>()?;
         let court = install.archive("DIPLOMAT.LBX")?;
         let ambassadors = (0..13)
             .map(|race| {
@@ -683,6 +698,8 @@ impl AssetAtlas {
                 }
                 Ok(bank)
             })?,
+            relations_keys,
+            relations_pictures,
             ambassadors,
             greetings: (126..=129)
                 .map(|i| statements.decode(i, lbx::audience_greeting))

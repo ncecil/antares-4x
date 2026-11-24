@@ -179,7 +179,7 @@ impl Library {
         self.how_to = None;
     }
 
-    pub fn tech(&mut self, ui: &mut Ui, p: Panel, a: &Art, g: &GameState, c: &ContentRegistry) {
+    pub fn tech(&mut self, ui: &mut Ui, p: Panel, a: &Art, empire: &Empire, c: &ContentRegistry) {
         for (i, (x, title)) in [
             (216., "Achievements"),
             (318., "Colony"),
@@ -203,7 +203,7 @@ impl Library {
                 self.group = i;
             }
         }
-        let mut known = g.empires()[&g.player_empire()]
+        let mut known = empire
             .known_techs
             .iter()
             .filter_map(|id| c.techs().get(id))
