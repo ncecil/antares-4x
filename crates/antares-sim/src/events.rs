@@ -1127,13 +1127,6 @@ impl GameState {
     pub(crate) fn flux_blocks(&self, c: &ContentRegistry, a: EmpireId) -> bool {
         self.flux() && self.empires[&a].race(c).trait_levels[29] == 0
     }
-    pub(crate) fn wormhole_transit(&self, f: &Fleet, destination: StarId) -> bool {
-        let origin = match f.location {
-            FleetLocation::Orbiting(s) | FleetLocation::InTransit { origin: s, .. } => s,
-        };
-        f.position == self.stars[&origin].position
-            && self.known_wormhole(f.owner, origin) == Some(destination)
-    }
     pub(crate) fn populate_discoveries(
         &mut self,
         c: &ContentRegistry,

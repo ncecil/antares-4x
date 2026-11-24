@@ -64,7 +64,7 @@ pub fn show(
         FleetLocation::Orbiting(s) => Some(s),
         _ => None,
     };
-    let selectable = own && orbit.is_some();
+    let selectable = own && g.fleet_order_permission(f).is_ok();
     let available = detected
         .iter()
         .copied()
@@ -350,7 +350,11 @@ pub fn show(
     } else if selectable {
         "Select ships / Right-click to inspect".into()
     } else if own {
-        "Right-click a ship to inspect".into()
+        if f.returning {
+            "Fleet is withdrawing".into()
+        } else {
+            "Outside communications range".into()
+        }
     } else {
         "Detected hulls".into()
     };

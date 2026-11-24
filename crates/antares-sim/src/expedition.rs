@@ -139,14 +139,7 @@ impl GameState {
                 if fleet.position == self.stars[&origin].position {
                     FleetLocation::Orbiting(origin)
                 } else {
-                    if !self.empires[&owner]
-                        .known_techs
-                        .contains("hyperspace_communications")
-                    {
-                        return Err(CommandError::Order(
-                            "Hyperspace Communications required after departure",
-                        ));
-                    }
+                    self.fleet_order_permission(fleet)?;
                     if self.flux_blocks(c, owner) {
                         return Err(CommandError::Order("Hyperspace flux prevents redirection"));
                     }
@@ -176,37 +169,30 @@ impl GameState {
         fleet: FleetId,
         selected: &BTreeSet<ShipId>,
     ) -> Result<FleetId, CommandError> {
-        let f = self
-            .fleets
-            .get(&fleet)
-            .ok_or(CommandError::UnknownFleet(fleet))?;
-        if f.owner != owner {
-            return Err(CommandError::NotOwner);
-        }
-        let FleetLocation::Orbiting(star) = f.location else {
+        let group = self.selected_group(owner, fleet, selected)?;
+        if !matches!(group.location, FleetLocation::Orbiting(_)) {
             return Err(CommandError::InTransit);
-        };
-        if selected.is_empty() || !selected.iter().all(|id| f.ships.contains(id)) {
-            return Err(CommandError::Order(
-                "Select available ships from this fleet",
-            ));
         }
         if selected.iter().any(|id| self.missions.contains_key(id)) {
             return Err(CommandError::Order(
                 "A selected ship has a settlement order",
             ));
         }
-        if selected.len() == f.ships.len() {
-            return Ok(fleet);
+        self.detach_group(group)
+    }
+
+    /// Split a validated selection at its current position, preserving the sisters' course.
+    pub(crate) fn detach_group(&mut self, mut group: Fleet) -> Result<FleetId, CommandError> {
+        let source = self.fleets.get_mut(&group.id).unwrap();
+        if group.ships.len() == source.ships.len() {
+            return Ok(group.id);
         }
-        let target = self.orbiting_fleet(owner, star)?;
-        self.fleets
-            .get_mut(&fleet)
-            .unwrap()
-            .ships
-            .retain(|id| !selected.contains(id));
-        self.fleets.get_mut(&target).unwrap().ships.extend(selected);
-        Ok(target)
+        let id = FleetId(crate::galaxy::next_id(&mut self.next_fleet_id)?);
+        let selected: BTreeSet<_> = group.ships.iter().copied().collect();
+        source.ships.retain(|ship| !selected.contains(ship));
+        group.id = id;
+        self.fleets.insert(id, group);
+        Ok(id)
     }
     pub(crate) fn deploy(
         &mut self,

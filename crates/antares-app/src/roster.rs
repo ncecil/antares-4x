@@ -119,11 +119,23 @@ impl Roster {
                             destination: star,
                         },
                         vec![
-                            format!("Send {} selected ships?", self.selected.len()),
+                            format!(
+                                "Issue orders to {} {}?",
+                                self.selected.len(),
+                                if self.selected.len() == 1 {
+                                    "ship"
+                                } else {
+                                    "ships"
+                                }
+                            ),
                             g.star_name(c, owner, star)
                                 .unwrap_or("Unexplored system")
                                 .to_owned(),
-                            format!("Arrival in {eta} turns"),
+                            match eta {
+                                0 => "Hold here".into(),
+                                1 => "Arrival in 1 turn".into(),
+                                n => format!("Arrival in {n} turns"),
+                            },
                         ],
                     ))
                 }

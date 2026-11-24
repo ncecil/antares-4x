@@ -110,6 +110,16 @@ impl FleetOps {
                     q.refund,
                     q.command
                 ),
+                PlayerCommand::Relocate {
+                    target: Some(star), ..
+                } => {
+                    format!(
+                        "Relocate future construction to {}? Guarded by {}.",
+                        g.stars()[star].name,
+                        g.guarded_by(*star)
+                            .map_or("a guardian", |guard| guard.name.as_str())
+                    )
+                }
                 PlayerCommand::RemoveRefit { colony, ship } => {
                     let name = g.colonies()[colony]
                         .build_queue
@@ -478,13 +488,18 @@ impl FleetOps {
                             .map_or("local orbit", |id| g.stars()[&id].name.as_str())
                     ));
                     ui.horizontal(|ui| {
-                        if self.destination.is_some()
+                        if let Some(dest) = self.destination
                             && action_key(ui, a, "Set relocation", true).clicked()
                         {
-                            *cmd = Some(PlayerCommand::Relocate {
+                            let order = PlayerCommand::Relocate {
                                 colony: y.id,
-                                target: self.destination,
-                            });
+                                target: Some(dest),
+                            };
+                            if dest != y.star_id && g.guarded_by(dest).is_some() {
+                                self.confirm = Some(order);
+                            } else {
+                                *cmd = Some(order);
+                            }
                         }
                         if y.relocation.is_some()
                             && action_key(ui, a, "Clear relocation", true).clicked()
@@ -517,6 +532,7 @@ impl FleetOps {
                     let ships = f.ships.iter().copied().collect();
                     let quote = g.selected_course(c, e.id, f.id, &ships, dest);
                     let label = match &quote {
+                        Ok(0) => format!("Hold fleet {} at {}", f.id.0, g.stars()[&dest].name),
                         Ok(eta) => format!(
                             "Send fleet {} to {} · {eta}t",
                             f.id.0,

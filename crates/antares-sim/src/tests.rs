@@ -263,7 +263,7 @@ fn fleet_arrives_once_and_needs_a_colony_to_extend_range() {
     assert_eq!(g.fleets[&scout].position, [220.0, 200.0]);
     assert_eq!(g.fleets[&transport].position, [220.0, 200.0]);
     assert!(!g.empires[&player].explored_stars.contains(&waypoint));
-    rejected(&mut g, player, fly(scout, home), CommandError::InTransit);
+    rejected(&mut g, player, fly(scout, home), CommandError::OutOfContact);
     assert!(run(&mut g, PlayerCommand::EndTurn).is_empty());
     let events = run(&mut g, PlayerCommand::EndTurn);
     assert_eq!(
@@ -4398,4 +4398,165 @@ fn owned_gate_endpoints_and_departed_jump_lane_use_the_selected_trip() {
     );
     assert!(!g.fleets[&moving].jump_lane);
     assert_eq!(g.fleets[&fleet.id].location, fleet.location);
+}
+
+#[test]
+fn communications_cover_the_ship_position_and_preserve_sister_orders() {
+    let (mut g, home, waypoint, _) = navigation_fixture();
+    let owner = g.player_empire;
+    let id = FleetId(0);
+    let ship = g.fleets[&id].ships[0];
+    let selected = BTreeSet::from([ship]);
+    let send = |destination| PlayerCommand::MoveFleet {
+        fleet_id: id,
+        destination,
+    };
+    run(&mut g, send(waypoint));
+    assert_eq!(g.selected_course(pack(), owner, id, &selected, home), Ok(0));
+    run(&mut g, send(home));
+    assert_eq!(g.fleets[&id].location, FleetLocation::Orbiting(home));
+    run(&mut g, send(waypoint));
+    run(&mut g, PlayerCommand::EndTurn);
+    let next = PlayerCommand::MoveShips {
+        fleet: id,
+        ships: selected.clone(),
+        destination: home,
+    };
+    rejected(&mut g, owner, next.clone(), CommandError::OutOfContact);
+    let start = g.stars[&home].position;
+    for (tech, range) in [
+        ("tachyon_communications", 2.),
+        ("sub_space_communications", 5.),
+    ] {
+        g.empires
+            .get_mut(&owner)
+            .unwrap()
+            .known_techs
+            .insert(tech.into());
+        g.fleets.get_mut(&id).unwrap().position =
+            [start[0] + range * PARSECS_TO_WORLD + 1., start[1]];
+        rejected(&mut g, owner, next.clone(), CommandError::OutOfContact);
+        g.fleets.get_mut(&id).unwrap().position[0] -= 1.;
+        for base in ["star_base", "battlestation", "star_fortress"] {
+            g.colonies
+                .get_mut(&ColonyId(0))
+                .unwrap()
+                .buildings
+                .insert(base.into());
+            assert!(
+                g.selected_course(pack(), owner, id, &selected, home)
+                    .is_ok()
+            );
+            g.colonies
+                .get_mut(&ColonyId(0))
+                .unwrap()
+                .buildings
+                .remove(base);
+            rejected(&mut g, owner, next.clone(), CommandError::OutOfContact);
+        }
+    }
+    g.empires
+        .get_mut(&owner)
+        .unwrap()
+        .known_techs
+        .insert("hyperspace_communications".into());
+    assert_eq!(g.selected_course(pack(), owner, id, &selected, home), Ok(3));
+    run(&mut g, next);
+    let moved = g.fleet_of(ship).unwrap().id;
+    assert_ne!(moved, id);
+    assert_eq!(g.fleets[&id].position, g.fleets[&moved].position);
+    assert_eq!(
+        g.fleets[&id].location,
+        FleetLocation::InTransit {
+            origin: home,
+            destination: waypoint
+        }
+    );
+    let mut twin = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+    for _ in 0..3 {
+        assert_eq!(
+            run(&mut g, PlayerCommand::EndTurn),
+            run(&mut twin, PlayerCommand::EndTurn)
+        );
+    }
+    assert_eq!(g, twin);
+    assert_eq!(g.fleets[&moved].location, FleetLocation::Orbiting(home));
+    assert_eq!(g.fleets[&id].location, FleetLocation::Orbiting(waypoint));
+}
+
+#[test]
+fn completing_and_selling_an_interdictor_changes_a_foreign_approach() {
+    let c = pack();
+    let mut g = GameState::new_game(c, config("small", 2, 42)).unwrap();
+    let owner = g.player_empire;
+    let yard = g
+        .colonies
+        .values()
+        .find(|col| col.owner == owner)
+        .unwrap()
+        .id;
+    let target = g.colonies[&yard].star_id;
+    let building = "warp_interdictor";
+    let queue = PlayerCommand::SetBuildQueue {
+        colony_id: yard,
+        queue: vec![BuildItem::Building(building.into())],
+    };
+    rejected(
+        &mut g,
+        owner,
+        queue.clone(),
+        CommandError::MissingTech(building.into()),
+    );
+    let e = g.empires.get_mut(&owner).unwrap();
+    e.research_fields
+        .as_mut()
+        .unwrap()
+        .insert("electromagnetic_refraction".into());
+    e.research_progress = 4000;
+    run(
+        &mut g,
+        PlayerCommand::SelectResearch {
+            tech_id: building.into(),
+        },
+    );
+    run(&mut g, PlayerCommand::EndTurn);
+    assert!(g.empires[&owner].known_techs.contains(building));
+    g.colonies.get_mut(&yard).unwrap().production_stored = 300;
+    run(&mut g, queue);
+    let foreign = g.fleets.values().find(|f| f.owner != owner).unwrap().id;
+    let fleet = g.fleets.get_mut(&foreign).unwrap();
+    let origin = match fleet.location {
+        FleetLocation::Orbiting(s) => s,
+        FleetLocation::InTransit { origin, .. } => origin,
+    };
+    let pos = g.stars[&target].position;
+    let sign = if pos[0] > 180. { -1. } else { 1. };
+    fleet.position = [pos[0] + 180. * sign, pos[1]];
+    fleet.location = FleetLocation::InTransit {
+        origin,
+        destination: target,
+    };
+    let before = g.fleets[&foreign].clone();
+    assert_eq!(g.fleet_eta_turns(c, foreign, target), Some(2));
+    g.resolve_economy(c, &mut vec![]).unwrap();
+    assert!(g.colonies[&yard].buildings.contains(building));
+    assert_eq!(g.fleets[&foreign], before);
+    assert_eq!(g.fleet_eta_turns(c, foreign, target), Some(3));
+    let mut open = g.clone();
+    run(
+        &mut open,
+        PlayerCommand::Sell {
+            colony_id: yard,
+            building: building.into(),
+        },
+    );
+    assert_eq!(open.fleet_eta_turns(c, foreign, target), Some(2));
+    let mut own = before.clone();
+    own.owner = owner;
+    assert_eq!(g.travel_turns(&own, &g.stars[&target], 2.), 2);
+    for remaining in (1..=3).rev() {
+        assert_eq!(g.fleet_eta_turns(c, foreign, target), Some(remaining));
+        g.advance_fleets(c, &mut vec![]).unwrap();
+    }
+    assert_eq!(g.fleets[&foreign].location, FleetLocation::Orbiting(target));
 }

@@ -630,6 +630,7 @@ impl StarMap {
                 .star_name(c, human.id, star)
                 .unwrap_or("Unexplored system");
             self.route_hint = Some(match &result {
+                Ok(0) => format!("{name} / Hold here"),
                 Ok(eta) => format!("{name} - {eta} turn{}", if *eta == 1 { "" } else { "s" }),
                 Err(CommandError::OutOfRange) => format!("{name} / Out of range"),
                 Err(CommandError::AlreadyThere) => format!("{name} / Already in orbit"),

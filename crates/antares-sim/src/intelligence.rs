@@ -450,18 +450,17 @@ impl GameState {
         if f.owner == owner {
             return self.fleet_eta_turns(c, f.id, star);
         }
-        if self.wormhole_transit(f, star) && self.charted(owner, star) {
-            return Some(1);
-        }
         let visible = self.detected_ships(c, owner, f);
         let speed = visible
             .iter()
             .filter_map(|s| self.ship_movement(c, *s).ok().map(|v| v.0))
             .reduce(f32::min)?;
-        Some(
-            (distance(f.position, self.stars.get(&star)?.position) / (speed * PARSECS_TO_WORLD))
-                .ceil() as u32,
-        )
+        let dest = self.stars.get(&star)?;
+        if self.charted(owner, star) {
+            Some(self.travel_turns(f, dest, speed))
+        } else {
+            Some((distance(f.position, dest.position) / (speed * PARSECS_TO_WORLD)).ceil() as u32)
+        }
     }
     pub fn known_route(&self, c: &ContentRegistry, owner: EmpireId, f: &Fleet) -> Option<StarId> {
         let FleetLocation::InTransit { destination, .. } = f.location else {

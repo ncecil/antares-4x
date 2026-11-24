@@ -25,6 +25,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M17 — Council, ending films, Score and Hall** | Ready for independent review and human playtest | Hear each delegate, decide the ruling, play the films and follow a campaign score into the persistent Hall of Fame. |
 | **M18 — Save compatibility and secondary controls** | Ready for independent review and human playtest | Reopen historical campaigns, repair an ordered pack load, inspect shipyard orders and operate the tactical dialogs. |
 | **M19 — Colony founding and surface detail** | Ready for independent review and human playtest | Choose an orbit at arrival, name the system, enter the new colony and inspect or sell individual installations on developed terrain. |
+| **M20 — Strategic route previews and arrival** | Ready for independent review and human playtest | Compare gate and interdictor arrivals, correct a fleet order, redirect a single ship after research and confirm a guarded yard route. |
 
 ## Launch
 
@@ -42,6 +43,32 @@ cargo run -p antares-app -- --save saves/quicksave.json
 ```
 
 **Game → Save** and **Load Game** show nine named manual slots and a reserved **Continue** checkpoint in the active profile. For older playtests that refer to `saves/quicksave.json`, select **Quicksave** and then **Save** or **Load**. That path is relative to the working directory. The CLI accepts either kind of save.
+
+## Milestone 20 strategic route previews and arrival
+
+Start in the checkout on this machine. These local checkpoints contain the coordinator’s Human opening and controlled variants for gates, research progress, production and foreign ownership. The built interdictor and redirected fleet checkpoints were saved through the installed client. Use a disposable profile for the replay.
+
+```bash
+repo="$PWD"
+cargo build -p antares-app
+app="$repo/target/debug/antares-app"
+cases="$repo/.local/playtests/m20"
+run=$(mktemp -d)
+export ANTARES_PROFILE_DIR="$run/profile"
+cd "$run"
+replay() { "$app" --save "$cases/$1.json"; }
+replay gate
+```
+
+1. **Gate or ordinary drive.** Press **Home** to fit the map. Open the fleet marker just above and right of Sol. Choose **All**, hover Monius, click it, then press **Space**. The four ships arrive at **3500.1 (T2)** as quoted. Relaunch with `replay control` and repeat. On T2 the map still shows one turn to go. Use **Game → Save Game**, select an empty row and press **Save**. **Game → Load Game** on that row, then **Space**, reaches Monius on **3500.2 (T3)**. With `replay gate`, choosing Ruba instead takes two turns.
+2. **Jump Gate and the selected ship.** Run `replay lane` at **1600×900**. Press **F**. In the Sol group select the first hull, Battleship 9 (#8), then the Altair star on the inset near **(136, 200)**. The quote is three turns. Accept, return to the map and advance. For the final step, `replay lane-in-flight` opens the named T3 save. Space brings just #8 to the encounter at shared Altair. The three other Human ships still orbit Sol.
+3. **Correct or redirect.** Run `replay control-departing` at **820×560**. Press **Home** and click the departing fleet on Sol itself. Select only the first hull and click Ruba. Two turns later the summary lists Fleet 4 at Ruba and Fleet 2 at Monius. With `replay control-t2`, the fleet is already in space. Click its marker between Sol and Monius. Fleets → select the first hull → click Sol on the inset gives **Outside communications range**. Dismiss the message, return and advance to the original destination.
+4. **Earn communications and return one ship.** Run `replay subspace-research`. Send all four ships from Sol to Monius. Space completes Sub-Space Communications. Acknowledge the scientist and choose the first application in the upper-left research field. The map shows one step left to Monius. Click the moving marker, select only Battleship 9 and hover Sol for **1 turn**. Click Sol, save, reload and advance. The summary reports the three sisters at Monius and #8 back at Sol on T3. To jump to that decision or its saved result, use `replay earned-subspace-flight` or `replay redirected`.
+5. **Fly into a protected system.** Run `replay foreign-open` and send all four Sol ships to Alkari Monius. The quote is **2 turns**. Repeat with `replay foreign-protected` for **4 turns**. The encounter lists the same four ships and the same target. **Pass this target** completes the arrival turn, T3 or T5 respectively.
+6. **Build the defense with a fleet already approaching.** Run `replay interdictor-research`. Space completes Warp Fields research. Acknowledge, choose the upper-left research application, then read the **Algenib / Fleet 1 / ETA 2** approach report. Close it and press **H → Change**. Click **Warp Interdictor** once. The yard shows **299/300 PP**, **1 turn** and **3 BC/turn**. Accept with **OK**, Escape to the system and advance once. The completion report names Algenib 1. Close the report and any empty yard or system panel. The foreign route now shows **3t**. The same state opens with `replay built-field`.
+7. **Guarded relocation.** Launch `"$app" --save "$repo/.local/playtests/m11/guarded.json"`. Pass at Orion, close the summary and press **F → Relocate**. On the 820×560 inset click Zubenelgenubi **(346, 110)**, then Orion **(202, 123)**. **No** retains the source. Dubhe **(116, 116)** gives a survey refusal. Retry Orion and accept. The roster shows **Shipyard route to Orion**. Selecting the source twice in Relocate clears it. For the yard variant run `replay yard-guard`, then **H → Change → Refit → Fleet orders → Destination → Orion → Set relocation**. No leaves completions in local orbit. Yes sends future construction to Orion.
+
+The audit records the movement evidence, including the discrepancy between the installed interdictor description and the recovered radius. [M20 comparisons](docs/presentation-audit.md#m20-gate-travel)
 
 ## Milestone 19 colony founding and surface detail
 

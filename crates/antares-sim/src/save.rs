@@ -601,9 +601,9 @@ impl GameState {
                     origin,
                     destination,
                 } => {
-                    origin != destination
-                        && self.stars.contains_key(&origin)
-                        && self.stars.contains_key(&destination)
+                    self.stars.get(&origin).is_some_and(|star| {
+                        origin != destination || fleet.position != star.position
+                    }) && self.stars.contains_key(&destination)
                 }
             };
             if !valid_location

@@ -395,6 +395,8 @@ pub enum CommandError {
     NotOwner,
     #[error("the fleet is in transit")]
     InTransit,
+    #[error("Outside communications range")]
+    OutOfContact,
     #[error("the fleet is empty")]
     EmptyFleet,
     #[error("the fleet already orbits the destination")]
@@ -560,10 +562,7 @@ impl GameState {
         if self.flux_blocks(content, empire)
             && matches!(
                 cmd,
-                PlayerCommand::MoveFleet { .. }
-                    | PlayerCommand::MoveShips { .. }
-                    | PlayerCommand::LaunchInvasion { .. }
-                    | PlayerCommand::Intercept { .. }
+                PlayerCommand::LaunchInvasion { .. } | PlayerCommand::Intercept { .. }
             )
         {
             return Err(CommandError::Order(
@@ -706,7 +705,7 @@ impl GameState {
             }
             PlayerCommand::CancelSettlementOrder { ship, target } => {
                 let (fleet, course) = self.settlement_recall(content, empire, ship, target)?;
-                self.fleets.get_mut(&fleet).unwrap().location = course;
+                self.fleets.get_mut(&fleet).unwrap().set_course(course);
                 self.missions.remove(&ship);
             }
             PlayerCommand::DispatchGuardedSettler { ship, target }
@@ -1001,11 +1000,8 @@ impl GameState {
                 destination,
             } => {
                 let fleet = self.owned_fleet(empire, fleet_id)?;
-                let (origin, _) = self.course(content, fleet, destination)?;
-                self.fleets.get_mut(&fleet_id).unwrap().location = FleetLocation::InTransit {
-                    origin,
-                    destination,
-                };
+                let (course, _) = self.course(content, fleet, destination)?;
+                self.fleets.get_mut(&fleet_id).unwrap().set_course(course);
             }
             PlayerCommand::MoveShips {
                 fleet,
@@ -1013,12 +1009,9 @@ impl GameState {
                 destination,
             } => {
                 let group = self.selected_group(empire, fleet, &ships)?;
-                let (origin, _) = self.course(content, &group, destination)?;
-                let moving = self.detach(empire, fleet, &ships)?;
-                self.fleets.get_mut(&moving).unwrap().location = FleetLocation::InTransit {
-                    origin,
-                    destination,
-                };
+                let (course, _) = self.course(content, &group, destination)?;
+                let moving = self.detach_group(group)?;
+                self.fleets.get_mut(&moving).unwrap().set_course(course);
                 if moving != fleet {
                     events.push(TurnEvent::FleetDetached { fleet: moving });
                 }
@@ -1381,7 +1374,7 @@ impl GameState {
         Ok((speed + self.navigator(content, fleet) as f32, range))
     }
 
-    fn selected_group(
+    pub(crate) fn selected_group(
         &self,
         owner: EmpireId,
         fleet: FleetId,
@@ -1403,7 +1396,7 @@ impl GameState {
         c: &ContentRegistry,
         group: &Fleet,
         destination: StarId,
-    ) -> Result<(StarId, u32), CommandError> {
+    ) -> Result<(FleetLocation, u32), CommandError> {
         if group.ships.iter().any(|s| self.missions.contains_key(s)) {
             return Err(CommandError::Order("This fleet has a settlement order"));
         }
@@ -1411,12 +1404,19 @@ impl GameState {
             .stars
             .get(&destination)
             .ok_or(CommandError::UnknownStar(destination))?;
-        let FleetLocation::Orbiting(origin) = group.location else {
-            return Err(CommandError::InTransit);
+        self.fleet_order_permission(group)?;
+        let origin = match group.location {
+            FleetLocation::Orbiting(at) if at == destination => {
+                return Err(CommandError::AlreadyThere);
+            }
+            FleetLocation::Orbiting(at) => at,
+            FleetLocation::InTransit { origin, .. } => {
+                if origin == destination && group.position == star.position {
+                    return Ok((FleetLocation::Orbiting(origin), 0));
+                }
+                origin
+            }
         };
-        if origin == destination {
-            return Err(CommandError::AlreadyThere);
-        }
         if self.flux_blocks(c, group.owner) {
             return Err(CommandError::Order(
                 "Hyperspace flux prevents departure until the disturbance clears",
@@ -1426,7 +1426,16 @@ impl GameState {
         if !self.in_range(group.owner, destination, range) {
             return Err(CommandError::OutOfRange);
         }
-        Ok((origin, self.travel_turns(group, star, speed)))
+        if speed <= 0. {
+            return Err(CommandError::Order("Fleet needs a working drive"));
+        }
+        Ok((
+            FleetLocation::InTransit {
+                origin,
+                destination,
+            },
+            self.travel_turns(group, star, speed),
+        ))
     }
 
     pub fn selected_course(
@@ -1521,18 +1530,15 @@ impl GameState {
             .collect();
         for (id, destination) in moving {
             let (speed, _) = self.fleet_stats(content, &self.fleets[&id])?;
-            let drive = self.route_drive(&self.fleets[&id], destination);
-            let step = drive.step(speed);
-            let dest = self.stars[&destination].position;
-            let fleet = self.fleets.get_mut(&id).unwrap();
-            let remaining = distance(fleet.position, dest);
-            if remaining <= step {
+            let fleet = &self.fleets[&id];
+            let travel = self.travel(fleet, &self.stars[&destination], speed);
+            let next = travel.next(fleet.position);
+            if next == self.stars[&destination].position {
                 self.arrive(content, id, destination, events)?;
             } else {
-                fleet.jump_lane = drive == crate::travel::RouteDrive::JumpLane;
-                for (pos, target) in fleet.position.iter_mut().zip(dest) {
-                    *pos += (target - *pos) * (step / remaining);
-                }
+                let fleet = self.fleets.get_mut(&id).unwrap();
+                fleet.jump_lane = travel.drive == crate::travel::RouteDrive::JumpLane;
+                fleet.position = next;
             }
         }
         Ok(())
