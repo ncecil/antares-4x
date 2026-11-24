@@ -6,7 +6,9 @@ Antares targets **1.0 spiritual and functional parity** with Master of Orion II 
 
 **Current status after M8 engineering.** The playable alpha supports campaigns from New Game to the Hall of Fame. Placeholder UI across the client blocks 1.0 review. The release decision requires a cohesive widescreen MOO2 presentation across the campaign as well as a successful human playthrough.
 
-The [whole-game design](game-design.md) describes the original campaign and its evidence. Detailed subsystem specs are written **just-in-time** before each milestone begins, keeping design grounded in the actual codebase.
+The [presentation and release audit](presentation-audit.md) tracks individual controls and gameplay gaps, including command lettering, the galaxy deck, direct colony entry and which ships a fleet order moves. Presentation work is grouped by screen, starting with the Galaxy screen and its System and Fleet popups. Screens can be reviewed directly from a menu or saved state.
+
+The [whole-game design](game-design.md) describes the original campaign and its evidence. The M1–M8 subsystem specs are linked below. For presentation milestones, the screen inventory and original references supply the brief. The implementing agent fills in control-level acceptance checks while working on the assigned screens.
 
 ---
 
