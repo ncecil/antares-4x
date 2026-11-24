@@ -37,7 +37,8 @@ pub struct Art {
     pub antares_planet: TextureHandle,
     pub monster_hulls: std::collections::BTreeMap<usize, Vec<TextureHandle>>,
     pub combat_hulls: Vec<Vec<TextureHandle>>,
-    pub research_headers: Vec<TextureHandle>,
+    pub research_keys: BTreeMap<usize, [TextureHandle; 2]>,
+    pub scientists: Vec<TextureHandle>,
     pub panels: BTreeMap<PanelArt, TextureHandle>,
     pub landscapes: Vec<TextureHandle>,
     pub nebulae: Vec<TextureHandle>,
@@ -326,11 +327,21 @@ impl Art {
                     )
                 })
                 .collect(),
-            research_headers: a
-                .research_headers
+            research_keys: a
+                .research_keys
+                .iter()
+                .map(|(&i, pair)| {
+                    (
+                        i,
+                        std::array::from_fn(|j| pixel_art(format!("Research {i}/{j}"), &pair[j])),
+                    )
+                })
+                .collect(),
+            scientists: a
+                .scientists
                 .iter()
                 .enumerate()
-                .map(|(i, header)| pixel_art(format!("Research discipline {i}"), header))
+                .map(|(i, img)| upload(format!("Scientist {i}"), img))
                 .collect(),
             panels: a
                 .panels

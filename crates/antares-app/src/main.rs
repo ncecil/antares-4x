@@ -117,6 +117,12 @@ type ActivePacks = (
     Vec<PathBuf>,
     std::collections::BTreeMap<String, TextureHandle>,
 );
+struct Notice {
+    message: String,
+    started: Instant,
+    save_success: bool,
+}
+
 struct Client {
     intro: Option<endgame::Film>,
     hall: Option<hall::Hall>,
@@ -133,7 +139,7 @@ struct Client {
     preferences: preferences::Preferences,
     campaign: Option<Campaign>,
     in_setup: bool,
-    notice: Option<(String, Instant)>,
+    notice: Option<Notice>,
     load_error: Option<(PathBuf, String)>,
 }
 impl Client {
@@ -188,14 +194,26 @@ impl Client {
         client
     }
     fn notify(&mut self, s: impl Into<String>) {
-        self.notice = Some((s.into(), Instant::now()));
+        self.notice = Some(Notice {
+            message: s.into(),
+            started: Instant::now(),
+            save_success: false,
+        });
     }
     fn slot_notice(&mut self, verb: &str, path: &Path) {
-        let mut message = format!("{verb} {}", path.display());
+        let message = format!("{verb} {}", path.display());
         if let Err(e) = slots::remember(path) {
-            message.push_str(&format!(" · Could not remember selected slot: {e}"));
+            self.notify(format!("{message} · Could not remember selected slot: {e}"));
+            return;
         }
-        self.notify(message);
+        self.save_feedback(message);
+    }
+    fn save_feedback(&mut self, message: String) {
+        self.notice = Some(Notice {
+            message,
+            started: Instant::now(),
+            save_success: true,
+        });
     }
     fn load(&mut self, path: &Path) {
         let result = std::fs::read_to_string(path)
@@ -230,6 +248,19 @@ impl Client {
 }
 impl eframe::App for Client {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        if self.notice.as_ref().is_some_and(|n| n.save_success)
+            && ctx.input(|i| {
+                i.pointer.any_pressed()
+                    || i.events.iter().any(|ev| {
+                        matches!(
+                            ev,
+                            Event::Key { pressed: true, .. } | Event::MouseWheel { .. }
+                        )
+                    })
+            })
+        {
+            self.notice = None;
+        }
         if let Some(film) = &mut self.intro {
             let result = CentralPanel::default()
                 .frame(Frame::NONE.fill(Color32::BLACK))
@@ -293,9 +324,10 @@ impl eframe::App for Client {
                                     campaign.finish_menu(&self.content, &mut self.preferences);
                                 self.slot_notice("Saved", &path);
                                 if let Err(e) = settings
-                                    && let Some((notice, _)) = &mut self.notice
+                                    && let Some(notice) = &mut self.notice
                                 {
-                                    notice.push_str(&format!(" · {e}"));
+                                    notice.save_success = false;
+                                    notice.message.push_str(&format!(" · {e}"));
                                 }
                             }
                             Err(e) => {
@@ -351,7 +383,7 @@ impl eframe::App for Client {
                 if self
                     .notice
                     .as_ref()
-                    .is_some_and(|(text, _)| text.starts_with("Turn held."))
+                    .is_some_and(|n| n.message.starts_with("Turn held."))
                 {
                     self.notice = None;
                 }
@@ -368,7 +400,7 @@ impl eframe::App for Client {
                 },
                 Some(MenuAction::Audio) => self.audio.settings_open = true,
                 Some(MenuAction::Save) => match campaign.game.save_to_file(QUICK_SAVE) {
-                    Ok(()) => self.notify(format!("Saved {QUICK_SAVE}")),
+                    Ok(()) => self.save_feedback(format!("Saved {QUICK_SAVE}")),
                     Err(e) => self.notify(e.to_string()),
                 },
                 Some(MenuAction::Load) => self.load(Path::new(QUICK_SAVE)),
@@ -485,19 +517,13 @@ impl eframe::App for Client {
                 .and_then(|c| c.track(self.preferences.gnn)),
         );
         self.audio.controls(ctx);
-        if self
-            .notice
-            .as_ref()
-            .is_some_and(|(text, _)| text.starts_with("Loaded "))
-            && self
-                .campaign
-                .as_ref()
-                .is_some_and(|campaign| campaign.managing())
+        if self.notice.as_ref().is_some_and(|n| n.save_success)
+            && self.campaign.as_ref().is_some_and(Campaign::covers_map)
         {
             self.notice = None;
         }
         if self.campaign.as_ref().is_some_and(Campaign::managing)
-            && let Some((message, _)) = &self.notice
+            && let Some(Notice { message, .. }) = &self.notice
         {
             if management::notice(
                 ctx,
@@ -508,7 +534,12 @@ impl eframe::App for Client {
             ) {
                 self.notice = None;
             }
-        } else if let Some((message, start)) = &self.notice {
+        } else if let Some(Notice {
+            message,
+            started: start,
+            ..
+        }) = &self.notice
+        {
             let lifetime = Duration::from_secs(6);
             if let Some(remaining) = lifetime.checked_sub(start.elapsed()) {
                 let (space, popup) = self

@@ -37,7 +37,8 @@ pub struct Campaign {
     detail: Option<ShipId>,
     ops: Option<super::fleet_ops::FleetOps>,
     research: bool,
-    evolution: Option<Vec<TraitChoice>>,
+    selector: research::Selector,
+    breakthrough: bool,
     resident: Vec<ResidentId>,
     summary: Option<usize>,
     quiet_since: Option<std::time::Instant>,
@@ -73,6 +74,16 @@ impl Campaign {
             || self.info.open
             || self.defense.is_some()
     }
+    pub fn covers_map(&self) -> bool {
+        self.managing()
+            || self.research
+            || self.breakthrough
+            || self.summary.is_some()
+            || self.game.encounter().is_some()
+            || self.game.pending_news().is_some()
+            || self.game.council().meeting.is_some()
+            || self.game.ending().is_some()
+    }
     pub fn notice_space(&self, screen: Rect) -> Option<(Rect, Option<Rect>)> {
         match self.screen {
             Screen::Galaxy if self.map.viewport.is_positive() => {
@@ -91,6 +102,7 @@ impl Campaign {
             .find(|c| c.owner == game.player_empire())
             .map(|c| c.star_id);
         let map = StarMap::new(&game, home);
+        let breakthrough = game.empires()[&game.player_empire()].can_evolve();
         let mut feed = game.empires()[&game.player_empire()].intel.reports.clone();
         if feed.is_empty() {
             feed.extend(
@@ -118,7 +130,8 @@ impl Campaign {
             detail: None,
             ops: None,
             research: false,
-            evolution: None,
+            selector: Default::default(),
+            breakthrough,
             resident: Vec::new(),
             summary: None,
             quiet_since: None,
@@ -993,11 +1006,19 @@ impl Campaign {
                 self.defense = None;
             }
         }
+        if self.breakthrough
+            && self.summary.is_none()
+            && self.game.encounter().is_none()
+            && self.game.pending_news().is_none()
+        {
+            self.research = true;
+            self.selector.mandatory = true;
+            self.breakthrough = false;
+        }
         if self.research {
-            self.research =
-                research::show(ctx, &self.game, c, a, &mut command, &mut self.evolution);
+            self.research = self.selector.show(ctx, &self.game, c, a, &mut command);
             if !self.research {
-                self.evolution = None;
+                self.selector = Default::default();
             }
         }
         if let Some(prospects) = &mut self.prospects
@@ -1143,6 +1164,12 @@ impl Campaign {
                             self.feed.push_back(report);
                             count += 1;
                         }
+                    }
+                    let empire = &self.game.empires()[&self.game.player_empire()];
+                    if empire.active_research.is_none()
+                        && events.iter().any(|ev| matches!(ev, TurnEvent::TechResearched {empire: id, ..} if *id == empire.id))
+                        && c.techs().values().any(|t| empire.can_research(c, t)) {
+                        self.breakthrough = true;
                     }
                     while self.feed.len() > 100 {
                         self.feed.pop_front();

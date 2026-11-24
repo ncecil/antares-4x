@@ -2,6 +2,7 @@ use super::*;
 mod front;
 mod people;
 use antares_sim::{Founding, GalaxyAge, RaceDraft};
+pub(crate) use people::trait_grid;
 pub(super) enum SetupAction {
     Intro,
     RetryLoad,

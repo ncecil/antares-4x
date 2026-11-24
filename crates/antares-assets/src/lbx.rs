@@ -351,8 +351,12 @@ pub(crate) fn animation_frames(entry: &[u8], palette: &Palette) -> Result<Vec<Rg
     Ok(frames)
 }
 pub(crate) fn animation_still(entry: &[u8], palette: &Palette) -> Result<RgbaImage> {
+    let last = entry.get(6).copied().unwrap_or_default().saturating_sub(1);
+    animation_frame(entry, palette, usize::from(last))
+}
+pub(crate) fn animation_frame(entry: &[u8], palette: &Palette, index: usize) -> Result<RgbaImage> {
     let mut still = decode_sprite(entry, palette)?;
-    for i in 1..usize::from(entry[6]) {
+    for i in 1..=index {
         draw_frame(sprite_frame(entry, palette, i)?, &mut still.pixels)?;
     }
     Ok(still)

@@ -199,81 +199,15 @@ impl Setup {
             p.area(279., 10., 175., 26.),
             TextEdit::singleline(&mut draft.name),
         );
-        for group in 0..=10 {
-            let (x, top, header) = if group == 10 {
-                (422., 72., 41)
-            } else {
-                (
-                    if group < 5 { 60. } else { 234. },
-                    72. + 75. * (group % 5) as f32,
-                    group * 4,
-                )
-            };
-            let heading = p.area(x - 2., top - 24., 163., 21.);
-            a.fonts[2].paint_aligned(
-                ui.painter(),
-                heading,
-                &a.trait_labels[header],
-                heading.height() * 0.83,
-                AMBER,
-                Align::Min,
-            );
-            let count = match group {
-                9 => 4,
-                10 => 22,
-                _ => 3,
-            };
-            for n in 0..count {
-                let slot = if group == 10 { 31 + n } else { group * 3 + n };
-                let label = &a.trait_labels[header + 1 + n];
-                let y = top + n as f32 * if group == 10 { 16. } else { 13. };
-                let area = p.area(x, y - 2., if group == 10 { 173. } else { 151. }, 13.);
-                let cost = c.pick_cost(slot).unwrap_or_default();
-                let mut after = draft.clone();
-                let result = after.edit(c, slot);
-                let selected = draft.selected(slot);
-                let color = if selected {
-                    ACCENT
-                } else if result.is_err() || after.remaining(c) < 0 {
-                    art::MUTED
-                } else {
-                    Color32::WHITE
-                };
-                let hit = plate(ui, area, ("pick", slot), label);
-                picture(
-                    ui,
-                    &a.custom_keys[0][usize::from(selected)],
-                    p.area(x, y, 14., 9.),
-                );
-                a.fonts[1].paint_aligned(
-                    ui.painter(),
-                    p.area(x + 19., y - 2., if group == 10 { 134. } else { 112. }, 13.),
-                    label,
-                    area.height() * 0.94,
-                    color,
-                    Align::Min,
-                );
-                caption(
-                    ui,
-                    a,
-                    Rect::from_min_max(
-                        pos2(area.right() - area.width() * 0.13, area.top()),
-                        area.max,
-                    ),
-                    &format!("{cost:+}"),
-                    color,
-                );
-                let effect = if slot < 27 {
-                    pick_label(slot)
-                } else {
-                    ABILITIES[slot - 27].1.to_string()
-                };
-                let hit = hit.on_hover_text(format!("{effect}. Pick cost {cost:+}."));
-                if hit.activated() {
-                    *draft = after;
-                    self.error = result.err().map_or(String::new(), |e| e.to_string());
-                }
-            }
+        if let Some(slot) = trait_grid(ui, p, c, a, |slot| {
+            let mut after = draft.clone();
+            let valid = after.edit(c, slot).is_ok();
+            (draft.selected(slot), true, valid && after.remaining(c) >= 0)
+        }) {
+            self.error = draft
+                .edit(c, slot)
+                .err()
+                .map_or(String::new(), |e| e.to_string());
         }
         let remaining = draft.remaining(c);
         caption(
@@ -520,4 +454,92 @@ fn traits_panel(ui: &mut Ui, rect: Rect, draft: &RaceDraft) {
                 .join("  ·  ");
             ui.add(Label::new(RichText::new(traits).size(font).color(Color32::WHITE)).wrap());
         });
+}
+
+pub(crate) fn trait_grid(
+    ui: &mut Ui,
+    p: Panel,
+    c: &ContentRegistry,
+    a: &Art,
+    state: impl Fn(usize) -> (bool, bool, bool),
+) -> Option<usize> {
+    let mut clicked = None;
+    for group in 0..=10 {
+        let (x, top, header) = if group == 10 {
+            (422., 72., 41)
+        } else {
+            (
+                if group < 5 { 60. } else { 234. },
+                72. + 75. * (group % 5) as f32,
+                group * 4,
+            )
+        };
+        let heading = p.area(x - 2., top - 24., 163., 21.);
+        a.fonts[2].paint_aligned(
+            ui.painter(),
+            heading,
+            &a.trait_labels[header],
+            heading.height() * 0.83,
+            AMBER,
+            Align::Min,
+        );
+        let count = match group {
+            9 => 4,
+            10 => 22,
+            _ => 3,
+        };
+        for n in 0..count {
+            let slot = if group == 10 { 31 + n } else { group * 3 + n };
+            let label = &a.trait_labels[header + 1 + n];
+            let y = top + n as f32 * if group == 10 { 16. } else { 13. };
+            let area = p.area(x, y - 2., if group == 10 { 173. } else { 151. }, 13.);
+            let cost = c.pick_cost(slot).unwrap_or_default();
+            let (selected, enabled, affordable) = state(slot);
+            let color = if selected {
+                ACCENT
+            } else if !enabled || !affordable {
+                art::MUTED
+            } else {
+                Color32::WHITE
+            };
+            let mut child = ui.new_child(UiBuilder::new().max_rect(area));
+            if !enabled {
+                child.disable();
+            }
+            let hit = plate(&mut child, area, ("pick", slot), label);
+            picture(
+                ui,
+                &a.custom_keys[if enabled || selected { 0 } else { 3 }][usize::from(selected)],
+                p.area(x, y, 14., 9.),
+            );
+            a.fonts[1].paint_aligned(
+                ui.painter(),
+                p.area(x + 19., y - 2., if group == 10 { 134. } else { 112. }, 13.),
+                label,
+                area.height() * 0.94,
+                color,
+                Align::Min,
+            );
+            caption(
+                ui,
+                a,
+                Rect::from_min_max(
+                    pos2(area.right() - area.width() * 0.13, area.top()),
+                    area.max,
+                ),
+                &format!("{cost:+}"),
+                color,
+            );
+            let effect = if slot < 27 {
+                pick_label(slot)
+            } else {
+                ABILITIES[slot - 27].1.to_string()
+            };
+            let hit = hit.on_hover_text(format!("{effect}. Pick cost {cost:+}."));
+            if hit.activated() {
+                clicked = Some(slot);
+            }
+        }
+    }
+    clicked
 }

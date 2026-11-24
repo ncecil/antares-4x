@@ -159,6 +159,11 @@ pub enum PanelArt {
     LoadSlots,
     SaveSlots,
     CustomRace,
+    EvolutionTitle,
+    ResearchManual,
+    ResearchMandatory,
+    CategoryManual,
+    CategoryMandatory,
     Banner,
     PortraitFrame,
     FleetHeader,
@@ -227,7 +232,8 @@ pub struct AssetAtlas {
     pub antares_planet: RgbaImage,
     pub monster_hulls: BTreeMap<usize, Vec<RgbaImage>>,
     pub combat_hulls: Vec<Vec<RgbaImage>>,
-    pub research_headers: Vec<RgbaImage>,
+    pub research_keys: BTreeMap<usize, [RgbaImage; 2]>,
+    pub scientists: Vec<RgbaImage>,
     pub technology_names: Vec<String>,
     pub home_names: Vec<String>,
     pub system_names: Vec<String>,
@@ -377,7 +383,40 @@ impl AssetAtlas {
             CustomRace,
             race_options.decode(4, |e| decode_sprite(e, &custom_colors))?,
         );
-        let custom_keys = keys(&race_options, 1..=3, &custom_colors)?;
+        panels.insert(EvolutionTitle, picture("PATCH13.LBX", 0, &custom_colors)?);
+        let mut custom_keys = keys(&race_options, 1..=3, &custom_colors)?;
+        custom_keys.extend(keys(&race_options, 5..=5, &custom_colors)?);
+        let research = install.archive("TECHSEL.LBX")?;
+        let science_colors = install
+            .archive("SCIENCE.LBX")?
+            .decode(0, |e| lbx::sprite_palette(e, &base))?;
+        let research_colors = research.decode(0, |e| lbx::sprite_palette(e, &science_colors))?;
+        let mut research_keys = BTreeMap::new();
+        for (mode, category, first, colors) in [
+            (ResearchMandatory, CategoryMandatory, 0, &research_colors),
+            (ResearchManual, CategoryManual, 14, &palette),
+        ] {
+            for (panel, i) in [(mode, first), (category, first + 9)] {
+                panels.insert(panel, research.decode(i, |e| decode_sprite(e, colors))?);
+            }
+            for range in [first + 1..=first + 8, first + 10..=first + 12] {
+                research_keys.extend(range.clone().zip(keys(&research, range, colors)?));
+            }
+        }
+        research_keys.extend((27..=27).zip(keys(&research, 27..=27, &palette)?));
+        let scientists = (0..13)
+            .map(|i| {
+                install
+                    .archive(&format!("SR_R{i:X}_SC.LBX"))?
+                    .decode(0, |e| {
+                        if i == 7 {
+                            lbx::animation_frame(e, &research_colors, 17)
+                        } else {
+                            decode_sprite(e, &research_colors)
+                        }
+                    })
+            })
+            .collect::<Result<_, _>>()?;
         let setup = install.archive("NEWGAME.LBX")?;
         let mut setup_colors = setup_colors;
         for i in 1..=3 {
@@ -622,7 +661,8 @@ impl AssetAtlas {
             monster_hulls,
             hull_images: fleet_hulls[&(4, 4)].clone(),
             fleet_hulls,
-            research_headers: install.archive("TECHSEL.LBX")?.sprites(&base, 15..23)?,
+            research_keys,
+            scientists,
             technology_names: install
                 .archive("TECHNAME.LBX")?
                 .decode(0, lbx::technology_names)?,
