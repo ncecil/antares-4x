@@ -128,6 +128,13 @@ pub enum PlayerCommand {
         destination: ColonyId,
         accept_loss: bool,
     },
+    TransferToJob {
+        source: ColonyId,
+        resident: ResidentId,
+        destination: ColonyId,
+        job: Job,
+        accept_loss: bool,
+    },
     ScrapFreight {
         units: u32,
     },
@@ -768,7 +775,14 @@ impl GameState {
                 col.buildings.remove(&building);
                 col.last_sale = Some(self.turn);
             }
-            PlayerCommand::Transfer {
+            PlayerCommand::TransferToJob {
+                source,
+                resident,
+                destination,
+                accept_loss,
+                ..
+            }
+            | PlayerCommand::Transfer {
                 source,
                 resident,
                 destination,
@@ -778,10 +792,24 @@ impl GameState {
                 if terms.at_risk && !accept_loss {
                     return Err(CommandError::ArrivalRisk);
                 }
+                let requested_job = if let PlayerCommand::TransferToJob { job, .. } = cmd {
+                    let r = self.colonies[&source]
+                        .residents
+                        .iter()
+                        .find(|r| r.id == resident)
+                        .ok_or(CommandError::UnknownResident)?;
+                    self.check_assignment(content, &self.colonies[&destination], r, job)?;
+                    Some(job)
+                } else {
+                    None
+                };
                 let c = self.colonies.get_mut(&source).unwrap();
-                let person = c
+                let mut person = c
                     .residents
                     .remove(c.residents.iter().position(|r| r.id == resident).unwrap());
+                if let Some(job) = requested_job {
+                    person.job = job;
+                }
                 let trip = Settler {
                     source,
                     destination,

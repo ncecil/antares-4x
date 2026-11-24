@@ -165,6 +165,7 @@ pub enum PanelArt {
     OrbitSelector,
     Colony,
     ColonySky,
+    ColonySummary,
     Confirmation,
     Governor,
     Tax,
@@ -213,6 +214,7 @@ pub struct AssetAtlas {
     pub help_topics: Vec<String>,
     pub garrison_icons: Vec<RgbaImage>,
     pub colony_icons: Vec<RgbaImage>,
+    pub summary_keys: Vec<[RgbaImage; 2]>,
     pub yard_keys: Vec<[RgbaImage; 2]>,
     pub surface_keys: Vec<[RgbaImage; 2]>,
     pub tax_keys: Vec<[RgbaImage; 2]>,
@@ -302,6 +304,12 @@ impl AssetAtlas {
         };
         use PanelArt::*;
         let mut panels = BTreeMap::new();
+        let summary = install.archive("COLSUM.LBX")?;
+        let summary_palette = summary.decode(0, |e| lbx::sprite_palette(e, &colony_palette))?;
+        panels.insert(
+            ColonySummary,
+            summary.decode(0, |e| decode_sprite(e, &summary_palette))?,
+        );
         for (panel, index) in [
             (FleetHeader, 52),
             (FleetCells, 54),
@@ -496,6 +504,7 @@ impl AssetAtlas {
             colony_icons: install
                 .archive("COLONY2.LBX")?
                 .sprites(&colony_palette, 0..27)?,
+            summary_keys: keys(&summary, 1..=20, &summary_palette)?,
             yard_keys: keys(&install.archive("COLBLDG.LBX")?, 1..=6, &colony_palette)?,
             surface_keys: [1, 2, 4, 21]
                 .into_iter()

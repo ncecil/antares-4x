@@ -6,15 +6,22 @@ use eframe::egui::*;
 enum Sort {
     #[default]
     World,
-    Shortage,
+    Population,
+    Food,
     Production,
+    Science,
+    Project,
+    Income,
+    Shortage,
 }
 #[derive(Default)]
 pub struct Colonies {
     sort: Sort,
     pub selected: Option<ColonyId>,
-    person: Option<(ColonyId, ResidentId)>,
-    focus_shortage: bool,
+    hand: Vec<(ColonyId, ResidentId)>,
+    first: usize,
+    order: Vec<ColonyId>,
+    reveal: bool,
     pub dialog: Option<FreightDialog>,
     scrap: u32,
 }
@@ -23,6 +30,7 @@ pub enum FreightDialog {
         source: ColonyId,
         resident: ResidentId,
         destination: Option<ColonyId>,
+        job: Option<Job>,
     },
     Scrap(u32),
 }
@@ -32,10 +40,78 @@ pub enum Action {
     Queue(ColonyId),
     Accounts(ColonyId),
 }
+const SORTS: [(Sort, &str, f32); 7] = [
+    (Sort::World, "Name", 89.),
+    (Sort::Population, "Population", 140.),
+    (Sort::Food, "Food", 219.),
+    (Sort::Production, "Industry", 262.),
+    (Sort::Science, "Science", 326.),
+    (Sort::Project, "Producing", 393.),
+    (Sort::Income, "BC", 480.),
+];
+fn key(
+    ui: &mut Ui,
+    a: &Art,
+    p: Panel,
+    entry: usize,
+    xy: [f32; 2],
+    label: &str,
+    selected: bool,
+) -> Response {
+    let art = &a.summary_keys[entry - 1];
+    let [w, h] = art[0].size();
+    let rect = p.area(xy[0], xy[1], w as f32, h as f32);
+    let hit = plate(ui, rect, entry, label);
+    picture(
+        ui,
+        &art[usize::from(selected || hit.is_pointer_button_down_on())],
+        rect,
+    );
+    if hit.has_focus() {
+        ui.painter()
+            .rect_stroke(rect, 1., Stroke::new(1_f32, AMBER), StrokeKind::Inside);
+    }
+    hit.on_hover_text(label)
+}
+fn product_key<'a>(col: &'a Colony, c: &'a ContentRegistry) -> (i64, &'a str) {
+    let Some(item) = col.build_queue.first() else {
+        return (-1, "");
+    };
+    let hull_rank = |hull: &str| {
+        10000
+            + c.equipment
+                .classes
+                .iter()
+                .position(|class| class.id == hull)
+                .map_or(0, |n| n as i64)
+    };
+    let rank = match item {
+        BuildItem::Building(k) => 10 + i64::from(c.buildings()[k].cost),
+        BuildItem::Reserved(r) => hull_rank(&r.hull),
+        BuildItem::Design(d) => hull_rank(&d.hull),
+        BuildItem::Ship(k) => hull_rank(&c.hulls()[k].hull_class),
+        BuildItem::Project(k) => match c.projects()[k].kind {
+            ProjectKind::Freight => 9999,
+            ProjectKind::Housing | ProjectKind::TradeGoods => -2,
+            _ => -1,
+        },
+        BuildItem::Site(_, _) => 0,
+    };
+    (rank, item.label(c))
+}
 impl Colonies {
+    pub fn cancel_hand(&mut self) -> bool {
+        !std::mem::take(&mut self.hand).is_empty()
+    }
     pub fn focus_food(&mut self) {
         self.sort = Sort::Shortage;
-        self.focus_shortage = true;
+        self.first = 0;
+        self.selected = None;
+        self.reveal = true;
+    }
+    pub fn focus_row(&mut self, id: ColonyId) {
+        self.selected = Some(id);
+        self.reveal = true;
     }
     pub fn transport(
         &mut self,
@@ -47,23 +123,51 @@ impl Colonies {
             source,
             resident,
             destination,
+            job: None,
         });
     }
-    fn rows(&self, g: &GameState, f: &EmpireForecast) -> Vec<ColonyId> {
-        let mut rows: Vec<_> = f.colonies.keys().copied().collect();
-        rows.sort_by(|a, b| {
+    fn rows(&mut self, g: &GameState, c: &ContentRegistry, f: &EmpireForecast) -> Vec<ColonyId> {
+        self.order.retain(|id| f.colonies.contains_key(id));
+        let existing: std::collections::BTreeSet<_> = self.order.iter().copied().collect();
+        self.order.extend(
+            f.colonies
+                .keys()
+                .filter(|id| !existing.contains(*id))
+                .copied(),
+        );
+        self.order.sort_by(|a, b| {
+            let (ca, cb) = (&g.colonies()[a], &g.colonies()[b]);
+            let (ya, yb) = (&f.colonies[a], &f.colonies[b]);
             match self.sort {
-                Sort::World => g.colonies()[a].name.cmp(&g.colonies()[b].name),
-                Sort::Shortage => f.colonies[a].food_net.cmp(&f.colonies[b].food_net),
-                Sort::Production => f.colonies[b].production.cmp(&f.colonies[a].production),
+                Sort::World => ca
+                    .name
+                    .to_ascii_lowercase()
+                    .cmp(&cb.name.to_ascii_lowercase()),
+                Sort::Population => cb.population().cmp(&ca.population()),
+                Sort::Food => yb.food_net.cmp(&ya.food_net),
+                Sort::Shortage => ya.food_net.cmp(&yb.food_net),
+                Sort::Production => yb.production.cmp(&ya.production),
+                Sort::Science => yb.research.cmp(&ya.research),
+                Sort::Income => {
+                    (yb.gross_income - yb.maintenance).cmp(&(ya.gross_income - ya.maintenance))
+                }
+                Sort::Project => product_key(cb, c).cmp(&product_key(ca, c)).then_with(|| {
+                    ya.turns_to_build_front
+                        .unwrap_or(u32::MAX)
+                        .cmp(&yb.turns_to_build_front.unwrap_or(u32::MAX))
+                }),
             }
-            .then(a.cmp(b))
         });
-        rows
+        self.order.clone()
     }
-    fn send_selected(&mut self, destination: ColonyId) {
-        if let Some((source, resident)) = self.person {
-            self.transport(source, resident, Some(destination));
+    fn send_selected(&mut self, destination: ColonyId, job: Option<Job>) {
+        if let Some(&(source, resident)) = self.hand.first() {
+            self.dialog = Some(FreightDialog::Transfer {
+                source,
+                resident,
+                destination: Some(destination),
+                job,
+            });
         }
     }
     pub fn show(
@@ -79,205 +183,413 @@ impl Colonies {
             ui.label("Colony accounts unavailable");
             return None;
         };
+        let p = Panel::scene(ui);
+        picture(ui, &a.panels[&PanelArt::ColonySummary], p.rect);
+        let pale = Color32::from_rgb(197, 201, 243);
         let mut action = None;
-
-        ui.horizontal(|ui| {
-            ui.heading("Colonies");
-            ui.separator();
-            if ui.button("Galaxy").clicked() {
-                action = Some(Action::Back);
+        let rows = self.rows(g, c, &f);
+        let max = rows.len().saturating_sub(10);
+        if self.reveal {
+            if self.selected.is_none() {
+                self.selected = rows.first().copied();
             }
-            if ui.button("End Turn").clicked() {
-                *command = Some(PlayerCommand::EndTurn);
+            if let Some(i) = rows.iter().position(|id| Some(*id) == self.selected)
+                && !(self.first..self.first + 10).contains(&i)
+            {
+                self.first = i;
             }
+            self.reveal = false;
+        }
+        self.first = self.first.min(max);
+        self.hand.retain(|(id, r)| {
+            g.colonies()
+                .get(id)
+                .is_some_and(|col| col.residents.iter().any(|person| person.id == *r))
         });
-        ui.horizontal_wrapped(|ui| {
-            ui.strong(format!("{} freighters", g.empires()[&owner].freight));
-            ui.label(format!(
-                "{} delivering food   ·   {} carrying settlers   ·   {} free   ·   {} BC upkeep",
-                f.shipped, f.reserved, f.free, f.upkeep
-            ));
-            let available = g.empires()[&owner].freight - f.reserved;
-            if available > 0 {
-                self.scrap = self.scrap.clamp(1, available);
-                ui.add(DragValue::new(&mut self.scrap).range(1..=available));
-                if ui.button("Scrap freight…").clicked() {
-                    self.dialog = Some(FreightDialog::Scrap(self.scrap));
+        if ui.input(|i| i.pointer.secondary_clicked()) {
+            self.hand.clear();
+        }
+        let pointer = ui.input(|i| i.pointer.hover_pos());
+        let wheel = ui.input(|i| i.raw_scroll_delta.y);
+        let vertical = if wheel > 0. || ui.input(|i| i.key_pressed(Key::ArrowUp)) {
+            -1
+        } else if wheel < 0. || ui.input(|i| i.key_pressed(Key::ArrowDown)) {
+            1
+        } else {
+            0
+        };
+        if self.dialog.is_none() {
+            self.first = self.first.saturating_add_signed(vertical).min(max);
+        }
+        let paint = ui.painter().clone();
+        let text = |x, y, w, h, s: &str, color| {
+            let r = p.area(x, y, w, h);
+            a.fonts[1].paint_aligned(&paint, r, s, r.height() * 0.84, color, Align::Min);
+        };
+        if key(ui, a, p, 2, [619., 15.], "Previous row", false).clicked() {
+            self.first = self.first.saturating_sub(1);
+        }
+        if key(ui, a, p, 3, [619., 316.], "Next row", false).clicked() {
+            self.first = (self.first + 1).min(max);
+        }
+        if rows.len() >= 10 {
+            let track = p.area(619., 38., 10., 276.);
+            let hit = ui.interact(
+                track,
+                ui.id().with("colony scroll"),
+                Sense::click_and_drag(),
+            );
+            let height = track.height() * 10. / rows.len() as f32;
+            if let Some(pos) = hit.interact_pointer_pos()
+                && max > 0
+                && (hit.dragged() || hit.clicked())
+            {
+                self.first = (((pos.y - track.top() - height / 2.) / (track.height() - height))
+                    .clamp(0., 1.)
+                    * max as f32)
+                    .round() as usize;
+            }
+            let y = track.top() + self.first as f32 / rows.len() as f32 * track.height();
+            paint.rect_filled(
+                Rect::from_min_size(pos2(track.left() + 2., y), vec2(track.width() - 4., height)),
+                2.,
+                Color32::GRAY,
+            );
+        }
+        for (i, (sort, label, x)) in SORTS.into_iter().enumerate() {
+            if key(ui, a, p, 4 + i, [x, 446.], label, self.sort == sort).clicked() {
+                self.sort = sort;
+                self.first = 0;
+            }
+        }
+        if key(ui, a, p, 1, [531., 445.], "Return", false).clicked() {
+            self.hand.clear();
+            action = Some(Action::Back);
+        }
+        let held = self.hand.clone();
+        let released =
+            ui.input(|i| i.pointer.primary_released()) && ui.ctx().drag_stopped_id().is_some();
+        let dropped = |r: Rect| released && pointer.is_some_and(|pos| r.contains(pos));
+        let mut scanned = None;
+        let mut landed = false;
+        for (row, &id) in rows.iter().skip(self.first).take(10).enumerate() {
+            let col = &g.colonies()[&id];
+            let y = &f.colonies[&id];
+            let top = 35. + row as f32 * 31.;
+            if pointer.is_some_and(|q| p.area(10., top, 607., 30.).contains(q)) {
+                scanned = Some(id);
+            }
+            let name = p.area(10., top, 89., 29.);
+            let hit = plate(ui, name, ("name", id), &col.name).on_hover_text(&col.name);
+            text(
+                12.,
+                top + 1.,
+                85.,
+                13.,
+                &col.name,
+                if self.selected == Some(id) {
+                    AMBER
+                } else {
+                    pale
+                },
+            );
+            let incoming = g.incoming_eta(c, owner, col.star_id);
+            let status = if let Some(eta) = incoming {
+                format!("Incoming {eta}t")
+            } else if col.blockaded {
+                "Blockade".into()
+            } else {
+                format!("{} / {} M", col.population(), y.max_population)
+            };
+            text(
+                12.,
+                top + 15.,
+                85.,
+                11.,
+                &status,
+                if incoming.is_some() || col.blockaded {
+                    AMBER
+                } else {
+                    pale
+                },
+            );
+            if hit.clicked() || dropped(name) {
+                landed = true;
+                self.selected = Some(id);
+                match held.first() {
+                    Some((source, _)) if *source == id => self.hand.clear(),
+                    Some(_) => self.send_selected(id, None),
+                    None => action = Some(Action::Surface(id)),
                 }
             }
-        });
-        ui.horizontal(|ui| {
-            ui.label("Sort by");
-            for (mode, title) in [
-                (Sort::World, "World"),
-                (Sort::Shortage, "Shortage"),
-                (Sort::Production, "Production"),
-            ] {
-                ui.selectable_value(&mut self.sort, mode, title);
-            }
-        });
-        let rows = self.rows(g, &f);
-        if self.focus_shortage {
-            self.selected = rows.first().copied();
-        }
-        self.person = self
-            .person
-            .filter(|(id, r)| g.colonies()[id].residents.iter().any(|p| p.id == *r));
-        if let Some((id, r)) = self.person {
-            let col = &g.colonies()[&id];
-            let resident = col.residents.iter().find(|p| p.id == r).unwrap();
-            ui.horizontal_wrapped(|ui| {
-                ui.strong(format!("{} · {} #{}", col.name, who(resident), r.0));
-                for job in Job::ALL {
-                    let legal = g.check_assignment(c, col, resident, job);
-                    let response = ui.add_enabled(legal.is_ok(), Button::new(format!("{job:?}")));
-                    if let Err(e) = legal {
-                        response.on_disabled_hover_text(e.to_string());
-                    } else if response.clicked() {
-                        *command = Some(PlayerCommand::AssignResident {
-                            colony_id: id,
-                            resident_id: r,
-                            job,
-                        });
+            for (i, (x, w)) in [(101., 133.), (236., 140.), (378., 131.)]
+                .into_iter()
+                .enumerate()
+            {
+                let job = Job::ALL[i];
+                let field = p.area(x, top, w, 29.);
+                let people: Vec<_> = col.residents.iter().filter(|r| r.job == job).collect();
+                let portrait = p.area(x, top, 21., 22.).height().min(field.width());
+                let step = if people.len() <= 1 {
+                    portrait
+                } else {
+                    portrait.min((field.width() - portrait) / (people.len() - 1) as f32)
+                };
+                for (n, r) in people.iter().enumerate() {
+                    let rect = Rect::from_min_size(
+                        field.min + vec2(n as f32 * step, 0.),
+                        Vec2::splat(portrait),
+                    );
+                    if let Some(t) = Art::citizen(&a.citizens, &a.mod_portraits, c, &r.species, i) {
+                        fitted(ui, t, rect);
+                    } else {
+                        p.text(ui, rect, who(r), 10., pale);
+                    }
+                    if held.contains(&(id, r.id)) {
+                        paint.rect_stroke(rect, 1., Stroke::new(1_f32, AMBER), StrokeKind::Inside);
                     }
                 }
-                if ui.button("Transport…").clicked() {
-                    self.transport(id, r, None);
+                if people.is_empty() && job == Job::Farmer && !g.farmland(c, col).unwrap_or(false) {
+                    text(x + 3., top + 2., w - 6., 14., "No farming", pale);
                 }
-                if ui.button("Clear").clicked() {
-                    self.person = None;
+                let value = match job {
+                    Job::Farmer => format!("{:+} food", y.food_net),
+                    Job::Worker => format!("{} PP", y.production),
+                    Job::Scientist => format!("{} RP", y.research),
+                };
+                text(
+                    x + 2.,
+                    top + 19.,
+                    w - 4.,
+                    10.,
+                    &value,
+                    if job == Job::Farmer && y.food_net < 0 {
+                        Color32::LIGHT_RED
+                    } else {
+                        pale
+                    },
+                );
+                let label = format!(
+                    "{} · {job:?} · {} residents · {value}",
+                    col.name,
+                    people.len()
+                );
+                let hit = ui
+                    .interact(field, ui.id().with((id, i)), Sense::click_and_drag())
+                    .on_hover_text(&label);
+                hit.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &label));
+                if hit.has_focus() {
+                    paint.rect_stroke(field, 1., Stroke::new(1_f32, AMBER), StrokeKind::Inside);
                 }
-            });
-        }
-        ui.separator();
-        ScrollArea::vertical()
-            .id_salt("owned colony list")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                for id in rows {
-                    let col = &g.colonies()[&id];
-                    let y = &f.colonies[&id];
-                    ui.push_id(id, |ui| {
-                        let selected = self.selected == Some(id);
-                        let frame = Frame::new().inner_margin(8.).fill(if selected {
-                            Color32::from_rgb(35, 45, 69)
+                if held.is_empty() {
+                    if (hit.clicked() || hit.drag_started()) && !people.is_empty() {
+                        let pos = ui
+                            .input(|i| i.pointer.press_origin())
+                            .or(hit.interact_pointer_pos())
+                            .unwrap_or(field.min);
+                        let n = (((pos.x - field.left()) / step.max(0.01)).floor() as usize)
+                            .min(people.len() - 1);
+                        let end = if ui.input(|i| i.modifiers.shift) {
+                            n + 1
                         } else {
-                            Color32::from_rgb(22, 27, 40)
-                        });
-                        let response = frame
-                            .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.horizontal_wrapped(|ui| {
-                                    if ui
-                                        .selectable_label(
-                                            selected,
-                                            RichText::new(&col.name).strong().size(18.),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.selected = Some(id);
-                                    }
-                                    if let Some(eta) =
-                                        g.incoming_eta(c, g.player_empire(), col.star_id)
-                                    {
-                                        ui.colored_label(AMBER, format!("Incoming fleet · {eta}t"));
-                                    }
-                                    ui.label(format!(
-                                        "{} / {} M   ·   growth {:+}k",
-                                        col.population(),
-                                        y.max_population,
-                                        y.growth.values().sum::<i32>()
-                                    ));
-                                    ui.colored_label(
-                                        if y.food_net < 0 {
-                                            Color32::LIGHT_RED
-                                        } else {
-                                            Color32::WHITE
-                                        },
-                                        format!(
-                                            "Food {:+} local   +{} in   −{} out   = {:+}",
-                                            y.local_net, y.imports, y.exports, y.food_net
-                                        ),
-                                    );
-                                    ui.label(format!(
-                                        "{} PP   ·   {} RP",
-                                        y.production, y.research
-                                    ));
-                                });
-                                ui.horizontal_wrapped(|ui| {
-                                    for (i, job) in Job::ALL.into_iter().enumerate() {
-                                        ui.label(format!("{job:?} {}", col.jobs(job)));
-                                        for r in col.residents.iter().filter(|r| r.job == job) {
-                                            let selected = self.person == Some((id, r.id));
-                                            let hit = if let Some(tex) = Art::citizen(
-                                                &a.citizens,
-                                                &a.mod_portraits,
-                                                c,
-                                                &r.species,
-                                                i,
-                                            ) {
-                                                ui.add(
-                                                    ImageButton::new(Image::new((
-                                                        tex.id(),
-                                                        vec2(22., 24.),
-                                                    )))
-                                                    .selected(selected),
-                                                )
-                                            } else {
-                                                ui.selectable_label(selected, who(r))
-                                            }
-                                            .on_hover_text(format!(
-                                                "{} #{} · {job:?}",
-                                                who(r),
-                                                r.id.0
-                                            ));
-                                            if hit.clicked() {
-                                                self.person = Some((id, r.id));
-                                                self.selected = Some(id);
-                                            }
-                                        }
-                                    }
-                                });
-                                ui.horizontal_wrapped(|ui| {
-                                    if ui.button("Surface").clicked() {
-                                        self.selected = Some(id);
-                                        action = Some(Action::Surface(id));
-                                    }
-                                    let head =
-                                        col.build_queue.first().map_or("Idle", |i| i.label(c));
-                                    let eta = y
-                                        .turns_to_build_front
-                                        .map_or(String::new(), |t| format!(" · {t}t"));
-                                    if ui
-                                        .button(format!(
-                                            "Queue · {}{head}{eta}",
-                                            if col.paid_work > 0 { "Paid · " } else { "" }
-                                        ))
-                                        .clicked()
-                                    {
-                                        self.selected = Some(id);
-                                        action = Some(Action::Queue(id));
-                                    }
-                                    if ui.button("Buy…").clicked() {
-                                        self.selected = Some(id);
-                                        action = Some(Action::Accounts(id));
-                                    }
-                                    if self.person.is_some_and(|(source, _)| source != id)
-                                        && ui.button("Send selected resident here…").clicked()
-                                    {
-                                        self.send_selected(id);
-                                    }
-                                });
+                            people.len()
+                        };
+                        self.hand = people[n..end]
+                            .iter()
+                            .filter(|r| {
+                                r.species == people[n].species
+                                    && r.conquered == people[n].conquered
+                                    && r.specialty == people[n].specialty
                             })
-                            .response;
-                        if self.focus_shortage && selected {
-                            response.scroll_to_me(Some(Align::TOP));
+                            .map(|r| (id, r.id))
+                            .collect();
+                        self.selected = Some(id);
+                    }
+                } else if hit.clicked() || dropped(field) {
+                    landed = true;
+                    self.selected = Some(id);
+                    if held[0].0 == id {
+                        *command = Some(PlayerCommand::AssignResidents {
+                            colony_id: id,
+                            residents: held.iter().map(|(_, r)| *r).collect(),
+                            job,
+                        });
+                        if held.iter().all(|(_, pid)| {
+                            col.residents
+                                .iter()
+                                .find(|r| r.id == *pid)
+                                .is_some_and(|r| g.check_assignment(c, col, r, job).is_ok())
+                        }) {
+                            self.hand.clear();
                         }
-                    });
-                    ui.add_space(3.);
+                    } else {
+                        self.send_selected(id, Some(job));
+                    }
                 }
-            });
-        self.focus_shortage = false;
+            }
+            let item = col.build_queue.first().map_or("Idle", |v| v.label(c));
+            let eta = y
+                .turns_to_build_front
+                .map_or_else(|| "—".into(), |e| format!("{e}t"));
+            text(513., top + 1., 84., 14., item, pale);
+            text(
+                513.,
+                top + 15.,
+                84.,
+                11.,
+                &format!("{}{}", if col.paid_work > 0 { "Paid · " } else { "" }, eta),
+                pale,
+            );
+            if plate(ui, p.area(511., top, 87., 29.), ("queue", id), item)
+                .on_hover_text(format!("{} · {item}", col.name))
+                .clicked()
+            {
+                self.selected = Some(id);
+                self.hand.clear();
+                action = Some(Action::Queue(id));
+            }
+            let coin = p.area(599., top, 18., 28.);
+            let hit = plate(ui, coin, ("buy", id), "Buy production");
+            let quote = g.buy_quote(c, id);
+            if quote
+                .as_ref()
+                .is_ok_and(|(_, price)| *price <= g.empires()[&owner].treasury)
+                || col.paid_work > 0
+            {
+                picture(
+                    ui,
+                    &a.summary_keys[10 + row]
+                        [usize::from(col.paid_work > 0 || hit.is_pointer_button_down_on())],
+                    coin,
+                );
+            }
+            if hit
+                .on_hover_text(match quote {
+                    Ok((_, price)) => format!("Buy {item} · {price} BC"),
+                    Err(e) => e.to_string(),
+                })
+                .clicked()
+            {
+                self.selected = Some(id);
+                self.hand.clear();
+                action = Some(Action::Accounts(id));
+            }
+        }
+        if released && !landed && !held.is_empty() {
+            self.hand.clear();
+        }
+        if let Some(id) = scanned
+            .or(self.selected)
+            .filter(|id| f.colonies.contains_key(id))
+            .or_else(|| rows.first().copied())
+        {
+            let col = &g.colonies()[&id];
+            let y = &f.colonies[&id];
+            let planet = &g.planets()[&col.planet_id];
+            for (i, s) in [
+                col.name.clone(),
+                format!("{:?} {:?}", planet.size, g.effective_climate(col)),
+                format!("{:?} gravity", planet.gravity),
+                format!("{:?} minerals", planet.richness),
+                format!("Pop {} / {}", col.population(), y.max_population),
+                format!("Growth {:+}k", y.growth.values().sum::<i32>()),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                text(11., 349. + 14. * i as f32, 84., 13., &s, pale);
+            }
+            let info = [
+                format!(
+                    "Food {:+} local · {} in · {} out · {:+} after freight",
+                    y.local_net, y.imports, y.exports, y.food_net
+                ),
+                format!("Industry {} PP · Research {} RP", y.production, y.research),
+                format!(
+                    "Income {:+} BC · Morale {:+}%",
+                    y.gross_income - y.maintenance,
+                    y.morale
+                ),
+            ];
+            for (i, s) in info.iter().enumerate() {
+                text(104., 350. + 17. * i as f32, 267., 15., s, pale);
+            }
+            let map = p.area(380., 349., 128., 91.).shrink(5.);
+            let extent = Vec2::from(g.galaxy_dimensions()).max(Vec2::splat(1.));
+            for s in g.stars().values() {
+                let q = map.min + Vec2::from(s.position) / extent * map.size();
+                let here = s.id == col.star_id;
+                paint.circle_filled(
+                    q,
+                    if here { 3.5 } else { 1.3 },
+                    if here { AMBER } else { Color32::GRAY },
+                );
+            }
+            text(382., 426., 124., 13., &g.stars()[&col.star_id].name, AMBER);
+            if let Some(&(src, r)) = held.first() {
+                text(
+                    104.,
+                    402.,
+                    267.,
+                    17.,
+                    &format!(
+                        "Holding {} · {} #{}",
+                        held.len(),
+                        g.colonies()[&src].name,
+                        r.0
+                    ),
+                    AMBER,
+                );
+            }
+        }
+        let pop: u32 = rows.iter().map(|id| g.colonies()[id].population()).sum();
+        if let Ok(s) = g.empire_summary(c, owner) {
+            for (i, v) in [
+                format!("Reserve {} BC", s.treasury),
+                format!("Income {:+}", s.net_income),
+                format!("Population {pop}"),
+                format!("Freighters {} / {}", f.free, g.empires()[&owner].freight),
+                format!("Food {:+}", s.food_net),
+                format!("Research {}", s.research_per_turn),
+            ]
+            .iter()
+            .enumerate()
+            {
+                text(517., 349. + 14. * i as f32, 105., 13., v, pale);
+            }
+        }
+        ui.scope_builder(
+            UiBuilder::new().max_rect(p.area(104., 420., 269., 22.)),
+            |ui| {
+                ui.horizontal(|ui| {
+                    if ui.small_button("Shortage").clicked() {
+                        self.focus_food();
+                    }
+                    let spare = g.empires()[&owner].freight.saturating_sub(f.reserved);
+                    if spare > 0 {
+                        self.scrap = self.scrap.clamp(1, spare);
+                        ui.add(DragValue::new(&mut self.scrap).range(1..=spare));
+                        if ui.small_button("Scrap freight").clicked() {
+                            self.dialog = Some(FreightDialog::Scrap(self.scrap));
+                        }
+                    }
+                    if ui.small_button("End Turn").clicked() {
+                        self.hand.clear();
+                        *command = Some(PlayerCommand::EndTurn);
+                    }
+                });
+            },
+        );
+        if self.dialog.is_none()
+            && let Some(&(src, id)) = self.hand.first()
+            && let Some(pos) = pointer
+            && let Some(r) = g.colonies()[&src].residents.iter().find(|r| r.id == id)
+            && let Some(t) =
+                Art::citizen(&a.citizens, &a.mod_portraits, c, &r.species, r.job as usize)
+        {
+            let rect = Rect::from_min_size(pos + vec2(10., 12.), vec2(24., 24.));
+            fitted(ui, t, rect);
+        }
         action
     }
     pub fn confirm(
@@ -285,58 +597,112 @@ impl Colonies {
         ctx: &Context,
         g: &GameState,
         c: &ContentRegistry,
+        art: &Art,
         command: &mut Option<PlayerCommand>,
     ) {
         let Some(dialog) = &mut self.dialog else {
             return;
         };
-        let mut close = false;
         let owner = g.player_empire();
         let modal=Modal::new("freight order".into()).show(ctx,|ui|{
             ui.set_max_width(480.);
-            let order=match dialog{
-                FreightDialog::Scrap(units)=>{ui.heading("Scrap freight");ui.label(format!("Remove {units} freight units from this empire."));Some(PlayerCommand::ScrapFreight{units:*units})}
-                FreightDialog::Transfer{source,resident,destination}=>{
-                    let from=&g.colonies()[source];ui.heading("Transport resident");
-                    let Some(r)=from.residents.iter().find(|r|r.id==*resident) else{ui.label("This resident has left the source colony.");if ui.button("Close").clicked(){close=true;}return;};
-                    ui.label(format!("{} #{} · {:?} at {}",who(r),r.id.0,r.job,from.name));
-                    ComboBox::from_label("Destination").selected_text(destination.map_or("Choose a colony",|id|g.colonies()[&id].name.as_str())).show_ui(ui,|ui|{
-                        for d in g.colonies().values().filter(|d|d.owner==owner && !d.outpost && d.id!=*source && !d.residents.is_empty()){ui.selectable_value(destination,Some(d.id),&d.name);}
-                    });
+            let order=match dialog {
+                FreightDialog::Scrap(units)=>{
+                    ui.heading("Scrap freight");
+                    ui.label(format!("Remove {units} freight units from this empire."));
+                    Some(PlayerCommand::ScrapFreight{units:*units})
+                }
+                FreightDialog::Transfer{source,resident,destination,job}=>{
+                    let from=&g.colonies()[source];
+                    ui.heading("Transport resident");
+                    let Some(person)=from.residents.iter().find(|r|r.id==*resident) else {
+                        ui.label("This resident has left the source colony.");
+                        return ui.button("Close").clicked();
+                    };
+                    ui.label(format!("{} #{} · {:?} at {}",who(person),person.id.0,person.job,from.name));
+                    if let Some(job)=job{ui.label(format!("Destination job · {job:?}"));}
+                    if self.hand.is_empty(){
+                        ComboBox::from_label("Destination").selected_text(destination.map_or("Choose a colony",|id|g.colonies()[&id].name.as_str())).show_ui(ui,|ui|{
+                            for d in g.colonies().values().filter(|d| d.owner==owner && d.id!=*source && !d.outpost && !d.residents.is_empty()){
+                                ui.selectable_value(destination,Some(d.id),&d.name);
+                            }
+                        });
+                    }else if let Some(target)=destination{
+                        ui.strong(format!("Destination · {}",g.colonies()[target].name));
+                    }
                     destination.and_then(|target|{
                         match g.transfer_terms(c,owner,*source,*resident,target){
                             Ok(terms)=>{
-                                ui.label(if terms.eta==0 {"Same system · immediate employment".into()}else{format!("{} turns in transit · 5 freight reserved",terms.eta)});
-                                if terms.over_capacity{ui.colored_label(AMBER,"The destination is at capacity. The settler may be lost.");}
+                                ui.label(if terms.eta==0{"Same system · immediate employment".into()}else{format!("{} turns in transit · 5 freight reserved",terms.eta)});
+                                if terms.over_capacity{ui.colored_label(AMBER,"At capacity · the settler may be lost.");}
                                 if terms.time_anomaly{ui.colored_label(AMBER,"The time anomaly must clear before the settler can land.");}
                                 if terms.blockaded{ui.colored_label(AMBER,"A blockade could prevent arrival.");}
-                                Some(PlayerCommand::Transfer{source:*source,resident:*resident,destination:target,accept_loss:terms.at_risk})
-                            }Err(e)=>{ui.colored_label(AMBER,e.to_string());None}
+                                Some(match *job {
+                                    Some(job)=>PlayerCommand::TransferToJob{source:*source,resident:*resident,destination:target,job,accept_loss:terms.at_risk},
+                                    None=>PlayerCommand::Transfer{source:*source,resident:*resident,destination:target,accept_loss:terms.at_risk},
+                                })
+                            }
+                            Err(e)=>{ui.colored_label(AMBER,e.to_string());None}
                         }
                     })
                 }
             };
-            if let Some(cmd)=&order{
-                let before=g.forecast(c,owner);let mut after=g.clone();
-                let after=after.apply_command(c,owner,cmd.clone()).and_then(|_|after.forecast(c,owner));
-                match (before,after){(Ok(before),Ok(after))=>{
-                    ui.separator();ui.label(format!("Food deliveries {} to {}    ·    available freight {} to {}",before.shipped,after.shipped,before.free,after.free));
-                    ScrollArea::vertical().max_height(170.).show(ui,|ui|{
-                        for (id,y) in &after.colonies{let old=&before.colonies[id];
-                            if y.imports!=old.imports || y.food_net!=old.food_net ||y.production!=old.production ||y.research!=old.research{
-                                ui.label(format!("{}   ·   imports {} to {}   ·   unmet food {}   ·   {} PP   ·   {} RP   ·   growth {:+}k",g.colonies()[id].name,old.imports,y.imports,(-y.food_net).max(0),y.production,y.research,y.growth.values().sum::<i32>()));
+            let allowed=order.as_ref().is_some_and(|cmd|{
+                let mut preview=g.clone();
+                let forecast=preview.apply_command(c,owner,cmd.clone()).and_then(|_|preview.forecast(c,owner));
+                match g.forecast(c,owner).and_then(|before|Ok((before,forecast?))){
+                    Ok((before,after))=>{
+                        ui.separator();
+                        ui.label(format!("Food deliveries {} to {} · Available freight {} to {}",before.shipped,after.shipped,before.free,after.free));
+                        ScrollArea::vertical().max_height(160.).show(ui,|ui|{
+                            for (id,y) in &after.colonies{
+                                let old=&before.colonies[id];
+                                if y.imports!=old.imports || y.food_net!=old.food_net || y.production!=old.production || y.research!=old.research {
+                                    ui.label(format!("{} · imports {} to {} · unmet food {} · {} PP · {} RP · growth {:+}k",g.colonies()[id].name,old.imports,y.imports,(-y.food_net).max(0),y.production,y.research,y.growth.values().sum::<i32>()));
+                                }
                             }
-                        }
-                    });
-                } (_,Err(e))|(Err(e),_)=>{ui.colored_label(AMBER,e.to_string());}}
-            }
-            ui.horizontal(|ui|{
-                if ui.button("No · cancel").clicked(){close=true;}
-                if ui.add_enabled(order.is_some(),Button::new("Yes · confirm")).clicked(){*command=order;close=true;}
+                        });
+                        true
+                    }
+                    Err(e)=>{ui.colored_label(AMBER,e.to_string());false}
+                }
             });
+            let(answer,no)=ui.horizontal(|ui|{
+                let buttons = ["Yes", "No"].map(|label| {
+                    ui.add_enabled_ui(label == "No" || allowed, |ui| {
+                        let (rect, _) = ui.allocate_exact_size(vec2(64., 28.), Sense::hover());
+                        super::console::face(ui, rect, rect, &art.answer_keys[usize::from(label == "No")], label).clicked()
+                    }).inner
+                });
+                (buttons[0],buttons[1])
+            }).inner;
+            if allowed && (answer || ui.input(|i|i.key_pressed(Key::Y))){
+                *command=order;
+                true
+            }else{no || ui.input(|i|i.key_pressed(Key::N))}
         });
-        if close || modal.should_close() {
-            self.dialog = None;
+        if modal.inner || modal.should_close() {
+            let mut next = None;
+            if command.is_some()
+                && let FreightDialog::Transfer {
+                    source,
+                    resident,
+                    destination,
+                    job,
+                } = dialog
+                && self.hand.first() == Some(&(*source, *resident))
+            {
+                self.hand.remove(0);
+                if let Some(&(source, resident)) = self.hand.first() {
+                    next = Some(FreightDialog::Transfer {
+                        source,
+                        resident,
+                        destination: *destination,
+                        job: *job,
+                    });
+                }
+            }
+            self.dialog = next;
         }
     }
 }
@@ -430,26 +796,28 @@ mod tests {
         );
         let resident = g.colonies()[&source].residents[0].id;
         let mut list = Colonies {
-            person: Some((source, resident)),
+            hand: vec![(source, resident)],
             ..Default::default()
         };
         let forecast = g.forecast(&content, owner).unwrap();
-        let by_name = list.rows(&g, &forecast);
+        let by_name = list.rows(&g, &content, &forecast);
         list.sort = Sort::Production;
-        let by_rate = list.rows(&g, &forecast);
+        let by_rate = list.rows(&g, &content, &forecast);
         assert_ne!(by_name, by_rate);
-        list.send_selected(destination);
+        list.send_selected(destination, Some(Job::Worker));
         let Some(FreightDialog::Transfer {
             source: from,
             resident: person,
             destination: Some(to),
+            job: Some(job),
         }) = list.dialog
         else {
             panic!("missing order")
         };
         order(
             &mut g,
-            PlayerCommand::Transfer {
+            PlayerCommand::TransferToJob {
+                job,
                 source: from,
                 resident: person,
                 destination: to,
@@ -457,6 +825,7 @@ mod tests {
             },
         );
         let passenger = &g.settlers()[0];
+        assert_eq!(passenger.resident.job, Job::Worker);
         assert_eq!(
             (
                 passenger.source,

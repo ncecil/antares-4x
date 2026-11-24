@@ -50,6 +50,7 @@ impl Campaign {
             Screen::Galaxy if self.map.viewport.is_positive() => {
                 Some((self.map.viewport, self.map.popup_rect))
             }
+            Screen::Colonies => Some((Panel::scene_rect(screen).area(107., 365., 265., 55.), None)),
             Screen::Colony(_) => Some((Panel::scene_rect(screen).area(0., 158., 290., 89.), None)),
             _ => None,
         }
@@ -125,6 +126,11 @@ impl Campaign {
         if let Destination::Government(id) = target {
             self.diplomacy = Some(super::diplomacy::Races::at(id));
             return;
+        }
+        if matches!(self.screen, Screen::Colonies)
+            && let Destination::Colony(id) = target
+        {
+            self.colonies.focus_row(id);
         }
         self.screen = Screen::Galaxy;
         self.map.close_fleet();
@@ -385,7 +391,8 @@ impl Campaign {
             && !ctx.memory(|m| m.any_popup_open())
         {
             if key(Key::Escape) {
-                if self.map.preview.take().is_some()
+                if (matches!(self.screen, Screen::Colonies) && self.colonies.cancel_hand())
+                    || self.map.preview.take().is_some()
                     || !std::mem::take(&mut self.resident).is_empty()
                 {
                     return None;
@@ -792,7 +799,7 @@ impl Campaign {
         if self.game_menu.open {
             action = self.game_menu.show(ctx, a, audio);
         }
-        self.colonies.confirm(ctx, &self.game, c, &mut command);
+        self.colonies.confirm(ctx, &self.game, c, a, &mut command);
         if let Some(target) = visit {
             self.visit(target);
         }
