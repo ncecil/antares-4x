@@ -44,7 +44,7 @@ pub struct Campaign {
     research: bool,
     selector: research::Selector,
     breakthrough: bool,
-    resident: Vec<ResidentId>,
+    surface: colony::Surface,
     summary: Option<Summary>,
     return_summary: Option<Summary>,
     discoveries: VecDeque<String>,
@@ -157,7 +157,7 @@ impl Campaign {
             research: false,
             selector: Default::default(),
             breakthrough,
-            resident: Vec::new(),
+            surface: Default::default(),
             summary: None,
             return_summary: None,
             discoveries: VecDeque::new(),
@@ -648,7 +648,7 @@ impl Campaign {
                             c,
                             a,
                             &self.game.colonies()[&id],
-                            &mut self.resident,
+                            &mut self.surface,
                             &mut None,
                         )
                     });
@@ -760,7 +760,7 @@ impl Campaign {
             if key(Key::Escape) {
                 if (matches!(self.screen, Screen::Colonies) && self.colonies.cancel_hand())
                     || self.map.preview.take().is_some()
-                    || !std::mem::take(&mut self.resident).is_empty()
+                    || !std::mem::take(&mut self.surface.residents).is_empty()
                 {
                     return None;
                 }
@@ -812,7 +812,7 @@ impl Campaign {
                         (i + n - 1) % n
                     }]];
                     self.map.remembered.insert(col.star_id, col.planet_id);
-                    self.resident.clear();
+                    self.surface.residents.clear();
                     self.screen = Screen::Colony(col.id);
                 }
             } else if self.summary.is_none() && key(Key::I) {
@@ -858,7 +858,7 @@ impl Campaign {
                         self.screen = Screen::Galaxy;
                     }
                     Some(colonies::Action::Surface(id)) => {
-                        self.resident.clear();
+                        self.surface.residents.clear();
                         self.screen = Screen::Colony(id);
                     }
                     Some(colonies::Action::Queue(id)) => {
@@ -942,7 +942,7 @@ impl Campaign {
                         {
                             match world {
                                 inspector::WorldAction::Enter(id) => {
-                                    self.resident.clear();
+                                    self.surface.residents.clear();
                                     self.screen = Screen::Colony(id);
                                     audio.cue(41);
                                 }
@@ -1081,7 +1081,7 @@ impl Campaign {
                             c,
                             a,
                             &self.game.colonies()[&id],
-                            &mut self.resident,
+                            &mut self.surface,
                             &mut command,
                         )
                     })
@@ -1100,12 +1100,12 @@ impl Campaign {
                         self.officers = Some(super::officers::Personnel::new(selected))
                     }
                     Some(colony::ColonyAction::Transport) => {
-                        if let [r] = self.resident.as_slice() {
+                        if let [r] = self.surface.residents.as_slice() {
                             self.colonies.transport(id, *r, None);
                         }
                     }
                     Some(colony::ColonyAction::Return) => {
-                        self.resident.clear();
+                        self.surface.residents.clear();
                         audio.cue(40);
                         self.screen = if self.from_list {
                             Screen::Colonies
@@ -1116,13 +1116,13 @@ impl Campaign {
                     Some(colony::ColonyAction::Sister(target)) => {
                         let col = &self.game.colonies()[&target];
                         self.map.remembered.insert(col.star_id, col.planet_id);
-                        self.resident.clear();
+                        self.surface.residents.clear();
                         self.screen = Screen::Colony(target);
                         audio.cue(41);
                     }
                     Some(colony::ColonyAction::Change) => {
                         self.queue_from_list = false;
-                        self.resident.clear();
+                        self.surface.residents.clear();
                         self.screen =
                             Screen::Build(Box::new(Construction::new(&self.game.colonies()[&id])))
                     }
@@ -1230,7 +1230,7 @@ impl Campaign {
                 Some(reports::Action::Visit(id)) => {
                     self.return_summary = self.summary.take();
                     self.from_list = false;
-                    self.resident.clear();
+                    self.surface.residents.clear();
                     self.screen = Screen::Colony(id);
                 }
                 None => {}

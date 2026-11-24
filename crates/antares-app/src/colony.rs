@@ -2,6 +2,9 @@ use super::art::*;
 use antares_sim::*;
 use eframe::egui::*;
 
+mod scene;
+pub use scene::Surface;
+
 pub enum ColonyAction {
     Sister(ColonyId),
     Return,
@@ -18,106 +21,20 @@ pub fn surface(
     c: &ContentRegistry,
     a: &Art,
     colony: &Colony,
-    selected: &mut Vec<ResidentId>,
+    surface: &mut Surface,
     command: &mut Option<PlayerCommand>,
 ) -> Option<ColonyAction> {
     let p = Panel::scene(ui);
     let planet = &g.planets()[&colony.planet_id];
-    let terrain = &a.landscapes[planet.climate as usize * 3 + usize::from(planet.variant) % 3];
+    let terrain = g.effective_climate(colony) as usize * 3 + usize::from(planet.variant) % 3;
     picture(ui, &a.panels[&PanelArt::ColonySky], p.rect);
-    picture(ui, terrain, p.rect);
-    let homes = [
-        (156., 274.),
-        (351., 286.),
-        (234., 314.),
-        (408., 338.),
-        (319., 365.),
-        (162., 392.),
-        (464., 418.),
-        (265., 437.),
-    ];
-    for (i, &(x, y)) in homes
-        .iter()
-        .take((colony.population() / 3 + 1) as usize)
-        .enumerate()
-    {
-        let tex = &a.housing[(i + colony.planet_id.0 as usize) % a.housing.len()];
-        let width = 39. + i as f32 * 3.;
-        fitted(
-            ui,
-            tex,
-            p.area(x - width / 2., y - width * 0.8, width, width * 0.8),
-        );
+    picture(ui, &a.landscapes[terrain], p.rect);
+    match surface.draw(ui, a, c, colony, terrain) {
+        Ok(Some(action)) => return Some(action),
+        Ok(None) => {}
+        Err(e) => p.text(ui, p.area(10., 250., 620., 90.), e, 16., AMBER),
     }
-    let structures: Vec<_> = colony
-        .buildings
-        .iter()
-        .filter_map(|id| {
-            let b = c.buildings().get(id)?;
-            let product = b.original_product;
-            Some((
-                b,
-                product.and_then(|id| a.structures.get(&id)),
-                matches!(product, Some(3 | 8 | 14 | 40 | 41)),
-            ))
-        })
-        .collect();
-    let ground_count = structures.iter().filter(|(_, _, orbit)| !*orbit).count();
-    let rows = ground_count.div_ceil(5).clamp(2, 5);
-    let columns = ground_count.div_ceil(rows).max(3);
-    let width = (440. / columns as f32).min(94.);
-    let height = (170. / rows as f32).min(73.);
-    let mut ground = 0;
-    let mut satellite = 0;
-    for (building, tex, orbital) in structures {
-        let rect = if orbital {
-            satellite += 1;
-            p.area(210. + satellite as f32 * 40., 154., 39., 40.)
-        } else {
-            let col = ground % columns;
-            let row = ground / columns;
-            ground += 1;
-            let x = 64. + (col as f32 + 0.5) * 440. / columns as f32;
-            let y = 266. + (row as f32 + 0.7) * 170. / rows as f32;
-            p.area(x - width / 2., y - height, width, height)
-        };
-        if let Some(tex) = tex {
-            fitted(ui, tex, rect);
-        } else {
-            ui.painter()
-                .rect_filled(rect, 2., Color32::from_black_alpha(180));
-            p.text(ui, rect, &building.name, 11., AMBER);
-        }
-        if !colony.occupation.vacant && selected.is_empty() {
-            let hit = plate(ui, rect, &building.id, &building.name).on_hover_text(&building.name);
-            if hit.hovered() {
-                ui.painter()
-                    .rect_stroke(rect, 2., Stroke::new(1_f32, AMBER), StrokeKind::Inside);
-            }
-            if hit.secondary_clicked() {
-                if let Some(body) = building
-                    .original_product
-                    .and(building.requires_tech.as_ref())
-                    .and_then(|id| c.techs().get(id))
-                    .and_then(|t| t.application)
-                    .and_then(|index| a.help_topics.get(index as usize))
-                    .filter(|s| !s.is_empty())
-                {
-                    return Some(ColonyAction::Help(format!("{}\n{body}", building.name)));
-                }
-                return Some(ColonyAction::Help(format!(
-                    "{}\nConstruction {} PP · upkeep {} BC before climate adjustments\nCommand capacity {:+}",
-                    building.name,
-                    building.cost,
-                    building.maintenance,
-                    building.effects.command_points
-                )));
-            }
-            if hit.clicked() {
-                return Some(ColonyAction::Sale(building.id.clone()));
-            }
-        }
-    }
+    let selected = &mut surface.residents;
     picture(ui, &a.panels[&PanelArt::Colony], p.rect);
     if colony.occupation.vacant {
         p.text(
@@ -344,7 +261,7 @@ pub fn surface(
             1,
             y.production,
             format!(
-                "Gross {} PP · cleanup {} PP\nResidents {} PP · replication {} PP · tax {} PP\nAvailable {} PP / turn",
+                "Gross output {} PP · Cleanup cost {} PP\nConsumed as resident food {} PP\nFood replication cost {} PP · Tax {} PP\nAvailable for construction {} PP / turn",
                 y.gross_production,
                 y.cleanup,
                 y.industry_demand,

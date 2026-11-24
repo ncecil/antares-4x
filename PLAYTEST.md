@@ -24,6 +24,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M16 — Tactical battle and occupation** | Ready for independent review and human playtest | Aim and inspect at Wazn, follow fire and shield damage, then decide the fate of Alderamin 2 and inspect the surviving fleet. |
 | **M17 — Council, ending films, Score and Hall** | Ready for independent review and human playtest | Hear each delegate, decide the ruling, play the films and follow a campaign score into the persistent Hall of Fame. |
 | **M18 — Save compatibility and secondary controls** | Ready for independent review and human playtest | Reopen historical campaigns, repair an ordered pack load, inspect shipyard orders and operate the tactical dialogs. |
+| **M19 — Colony founding and surface detail** | Ready for independent review and human playtest | Choose an orbit at arrival, name the system, enter the new colony and inspect or sell individual installations on developed terrain. |
 
 ## Launch
 
@@ -41,6 +42,30 @@ cargo run -p antares-app -- --save saves/quicksave.json
 ```
 
 **Game → Save** and **Load Game** show nine named manual slots and a reserved **Continue** checkpoint in the active profile. For older playtests that refer to `saves/quicksave.json`, select **Quicksave** and then **Save** or **Load**. That path is relative to the working directory. The CLI accepts either kind of save.
+
+## Milestone 19 colony founding and surface detail
+
+Allow about ten minutes. Start in the checkout. The generator sends the Human colony ship to Sadalsuud through ordinary fleet orders and saves exactly one turn before arrival. The temporary working directory holds every quicksave and profile change made during the replay.
+
+```bash
+repo="$PWD"
+run=$(mktemp -d)
+cargo build -p antares-app
+cargo run -q -p antares-sim --example m5_playtest -- "$run/checkpoints" --frontier-only
+export ANTARES_PROFILE_DIR="$run/profile"
+app="$repo/target/debug/antares-app"
+cd "$run"
+"$app" --save "$run/checkpoints/before-arrival.json"
+```
+
+1. **Choose an orbit, then retain the ship.** At **820×560** press Space once. The arrival selector offers the surveyed worlds at Sadalsuud. Click the small gray planet immediately left of the sun, **Sadalsuud 1**, then **No**. Click **Close**. Close the discovery and Turn Summary if shown. The remembered Human Fleet 1 still has Colony Ship 3 (physical #2). Click **Colonize Planet**, choose the same body and answer **Yes**.
+2. **Name and enter the colony.** Let the ship touch down, then press Enter. Type **Aerie** over the suggestion and press Enter again. On the system panel, click the newly flagged first planet. Close its established notice. The surface reads **Aerie 1**, population **1/4**. Click **Change**, inspect the yard, then Escape twice to return to the system. The treasury is **86 BC**. The two Human scouts and Alkari settler #5 survive. For a saved return, use **Game → Save Game → Quicksave → Save** before entering the planet. Relaunch with `"$app" --save "$run/saves/quicksave.json"`, press **C** and click **Aerie 1**. The first-visit notice survives the reload.
+3. **Keep the suggested name.** Relaunch the before-arrival save at **1600×900**. This time accept the orbit directly at arrival. In the editor, type a replacement and press Escape. The colony and star retain **Sadalsuud**. Close the discovery and summary as needed to reach the flagged planet. With **Game → Settings → Animations** off before the arrival, Yes opens the name editor immediately. Both Accept and Escape complete settlement.
+4. **Compare an assigned outpost ship.** Relaunch with `"$app" --save "$repo/saves/m3/frontier.json"`. Press Space once. Hadar II is already selected. Answer **No** to retain #2 in Fleet 2, or reload and answer **Yes**. Reject the visiting officer and close the summary if shown. The two branches have **949 BC**. Yes consumes only the outpost ship and adds supply at Hadar II. The population stays on the original colony.
+5. **Inspect a developed world.** Relaunch with `"$app" --save "$repo/saves/m2/developed.json"`. Accept the existing Evolutionary Mutation traits, choose **Advanced Robotics** in the upper-left research field, then press **H** for Naga 1. Move over the multi-tower **Autolab** near the center foreground and the pale domes of the **Hydroponic Farm** to its upper left. At 820×560 their centers are near **(314, 417)** and **(199, 390)**. Hover outlines the selected plot. Right-click the Farm for help, then Escape. Click each structure for its own sale quote. No on the Farm keeps its **30 BC** quote available.
+6. **Sell and check the accounts.** Yes on the Autolab raises the treasury from **92,342 to 92,442 BC**, reduces research to **38 RP** and replaces the installation with housing. Click the former plot again, then the neighboring Farm. The Farm reports this turn’s sale limit. On a fresh developed load, click the Star Base in the sky above the city and accept **200 BC**. Its image and target disappear, cash reaches **92,542 BC** and command capacity falls to **5**. Across the sister worlds, use the surface’s left-hand orbit strip. Large Gaia **Naga 2** has 20 residents. Huge **Naga 5** has nine. Its **Industry** account shows **9 gross PP**, **3 PP consumed as resident food** and **6 PP available for construction**. Return to Naga 1 and repeat at widescreen.
+
+For the local mod stress case, launch `"$app" --pack "$repo/.local/playtests/m19/dense-pack" --save "$repo/.local/playtests/m19/dense-colony.json"`. This controlled Human opening adds 43 named installations to Capella 1. Press **H**, then use the arrow beside **Surface 1 / 2**. On page two the large foreground tower is **Habitat Annex 42**. Hover and click it for its **30 BC** quote. No retains it. Yes raises cash from 50 to 80 BC and keeps the other 42 annexes. [Installed comparisons and disposable saves](.local/playtests/m19/)
 
 ## Milestone 18 save compatibility and secondary controls
 
@@ -391,7 +416,7 @@ cargo run -p antares-app -- --save saves/m7/orion-claim.json
 
 Choose **Engage** on turn 688. The seven-round report lists Guardian #8 destroyed. Only battleships #5 and #24 survive. Continue to the news. Loknar commands Avenger #27. He brings Psionics. The victory also yields Death Ray, Particle Beam, Damper Field, Spatial Compressor and 100 score points. Turn 689 opens with 647 BC. An empire already at its captain limit still receives the ship, and previously known technologies are excluded from the draw.
 
-In the claim save, open Orion, select the green fourth orbit, choose **Send settlement ship**, send Colony Ship 29 (#28) and confirm **Deploy**. **Enter Orion 4** opens the thirteenth colony on a Huge, Ultra-Rich Gaia world. Its special grants five additional base RP per scientist. Advance to turn 702. Historical saves retain their original maps.
+In the claim save, open Orion, select the green fourth orbit, choose **Send settlement ship**, send Colony Ship 29 (#28) and confirm **Yes**. Acknowledge the landing and click the flagged fourth orbit. Close the established notice to manage the thirteenth colony on a Huge, Ultra-Rich Gaia world. Its special grants five additional base RP per scientist. Advance to turn 702. Historical saves retain their original maps.
 
 **Defend Imai.** The separate seed 5 Tactical game enables random events. A roaming Space Amoeba attacks Imai on turn 252.
 
@@ -531,7 +556,7 @@ cargo run -p antares-app -- --save saves/m5/incursion.json
 
 Small, Average civilization, Strategic, Human and Alkari, seed 209. From New Game, send Fleet 1 to Sadalsuud (star 21) on turn 1. The save opens on turn 4, stardate 3500.3. Your colony ship #2 is in orbit and an Alkari settler is one turn behind it.
 
-1. Open **Planets**, select **Sadalsuud I** (planet 67), then choose **Deploy** in the settlement decision. You gain the colony. By turn 6 the Alkari still have the same colony ship #5 and have redirected it to planet 21.
+1. Open **Planets**, select **Sadalsuud I** (planet 67), dispatch the local colony ship and answer **Yes**. Acknowledge landing and keep the system name. By turn 6 the Alkari still have colony ship #5 and have redirected it to another eligible orbit.
 2. Relaunch the frontier save and advance one turn without deploying. The Alkari found their second colony at Sadalsuud I. Inspect the surveyed planet from **Planets**. By turn 28 their colony employs a worker and has built Marine Barracks. The generator prints the rival’s private account so you can verify how they paid for it. Their treasury holds 349 BC with +18 BC income, one freighter delivering food and four free.
 
 ### Defend Fang I or let the invasion land
@@ -616,8 +641,8 @@ cargo run -p antares-app -- --save saves/m3/frontier.json
 Pre-Warp, Tactical, Human, Small, one empire, seed 1. The campaign earned its foundations, fitted Wayfarer 1 with extended tanks, surveyed Hadar and sent Outpost Ship 3 to its second orbit. The save opens on turn 67. Capella is near the middle of the map and Skat is near the lower right. **Save** records the current position in the game's quicksave slot. You can also relaunch the command above to revisit the checkpoint.
 
 1. Select the fleet marker beside **Capella**. Fleet 0 contains **Sentinel 2** (#1). Right-click **Skat**. The ship has 4 pc of range and the order is refused.
-2. Advance one turn and close the report if it appears. At **Establish outpost**, choose **Decline · retain vessel**. Outpost Ship 3 survives at Hadar. Try the same Skat order.
-3. Reload the checkpoint. Advance one turn and choose **Deploy**. Hadar II now supplies ships. The empire still has one populated colony. Select Capella's fleet marker and right-click Skat again. The panel shows **Skat · 4t** and the ship still has 4 pc range. Advance four turns. The turn-72 state has Sentinel at Skat and the report links to the arrival.
+2. Advance one turn and close the report if it appears. At **Establish outpost**, choose **No**. Outpost Ship 3 survives at Hadar. Try the same Skat order.
+3. Reload the checkpoint. Advance one turn and choose **Yes**. Hadar II now supplies ships. The empire still has one populated colony. Select Capella's fleet marker and right-click Skat again. The panel shows **Skat · 4t** and the ship still has 4 pc range. Advance four turns. The turn-72 state has Sentinel at Skat and the report links to the arrival.
 
 ### Six minutes at Xami 3
 
@@ -690,7 +715,7 @@ Start a **new** Small galaxy with **4 empires**, **Human**, and seed **42**. Exi
 
 1. Inspect the stars around Sol. Zoom over a star with the wheel and use **Fit**. Select the scouts and click a portrait to inspect range. Send them to a nearby system in range.
 2. End turns until the arrival report. Inspect the surveyed orbits and choose an unoccupied rocky world. Send the colony ship and advance until it arrives.
-3. Select the orbit and choose **Colonize planet**. Open the founding report, then **Change**. Add **Marine Barracks** and confirm with **OK**. Try a worker assignment and read gross PP, cleanup and spendable PP. For example, eight unmodified worker PP on a Tiny world require three cleanup, leaving five PP for construction and a twelve-turn estimate for 60 PP. Actual output depends on the site and its residents. Check the food account before ending the turn.
+3. Choose the orbit at arrival and answer **Yes**. Acknowledge the landing and any first-system name editor. Enter the flagged planet, close its established notice, then click **Change**. Add **Marine Barracks** and confirm with **OK**. Try a worker assignment and read gross PP, cleanup and spendable PP. For example, eight unmodified worker PP on a Tiny world require three cleanup, leaving five PP for construction and a twelve-turn estimate for 60 PP. Actual output depends on the site and its residents. Check the food account before ending the turn.
 4. Return to the map and check the scouts' fuel boundary around both colonies. Keep the frontier fed, watch the current ETA and follow the barracks completion report back to its surface.
 5. Use **Home colony** to open Sol. Assign a scientist, add a Scout in **Change**, then **Cancel**. Reopen **Change** to verify the draft was discarded. Add the Scout again and confirm with **OK**. Open **Research** on the map. Research **Reinforced Hull** in Advanced Engineering, then choose **Automated Factories** when the next Construction field opens. The chance of breakthrough depends on stored and current research.
 6. **Save**, note the stardate and current projects, advance a turn, and **Load**. Verify those values and continue playing. Try a larger new galaxy and resize the window to check framing, zoom, and text readability.

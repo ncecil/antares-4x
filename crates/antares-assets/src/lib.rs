@@ -12,8 +12,10 @@ pub mod audio;
 pub mod cinema;
 mod lbx;
 mod lettering;
+mod surface;
 pub use lbx::{DecodeError, LbxArchive, Palette, decode_sprite, read_palette};
 pub use lettering::BitmapFont;
+pub use surface::{SurfaceLibrary, SurfaceSprite};
 
 use std::{
     collections::BTreeMap,
@@ -204,6 +206,7 @@ pub enum PanelArt {
 }
 
 pub struct AssetAtlas {
+    pub surface: std::sync::Arc<SurfaceLibrary>,
     data_dir: PathBuf,
     pub fonts: Vec<BitmapFont>,
     pub cursor: RgbaImage,
@@ -788,6 +791,7 @@ impl AssetAtlas {
             })
             .collect::<Result<_, _>>()?;
         Ok(Self {
+            surface: std::sync::Arc::new(SurfaceLibrary::load(&install, &fonts, &colony_palette)?),
             banner_faces,
             race_buttons,
             custom_keys,

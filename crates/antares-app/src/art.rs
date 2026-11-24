@@ -21,6 +21,7 @@ pub const LIVERIES: [[u8; 3]; 8] = [
 ];
 
 pub struct Art {
+    pub surface: std::sync::Arc<antares_assets::SurfaceLibrary>,
     pub data_dir: std::path::PathBuf,
     pub mod_portraits: BTreeMap<String, TextureHandle>,
     pub race_portraits: Vec<TextureHandle>,
@@ -229,6 +230,7 @@ impl Art {
                 .collect()
         };
         Self {
+            surface: a.surface.clone(),
             help_titles: a.help_titles.clone(),
             reference_index: a.reference_index.clone(),
             info_chart: a

@@ -122,6 +122,17 @@ fn installed_archives_decode_when_available() {
         valid(image);
     }
     assert_eq!(atlas.structures.len(), 48);
+    let near = atlas.surface.building(6, 0, 0).unwrap();
+    let far = atlas.surface.building(6, 35, 29).unwrap();
+    assert!(near.y + near.image.height > far.y + far.image.height);
+    assert!(near.image.width > far.image.width);
+    for corners in atlas.surface.plots {
+        let [x, y] = corners[0];
+        assert!(corners.iter().flatten().all(|v| v.is_finite()));
+        let area =
+            (corners[1][0] - x) * (corners[3][1] - y) - (corners[1][1] - y) * (corners[3][0] - x);
+        assert!(area.abs() > 30.);
+    }
     valid(atlas.ship_icon(ShipIconKind::Freighter));
     let palette = install
         .archive("FONTS.LBX")
