@@ -1,5 +1,6 @@
 //! Interactive widescreen desktop client for Antares.
 
+mod score;
 mod setup;
 use setup::{Setup, SetupAction};
 mod accounts;
@@ -359,18 +360,16 @@ impl eframe::App for Client {
                 }
                 None => self.slots = Some(slots),
             }
-        } else if let Some(hall) = &self.hall {
-            let mut close = false;
-            CentralPanel::default().show(ctx, |ui| {
-                ui.centered_and_justified(|ui| {
-                    ui.vertical_centered(|ui| {
-                        hall.show(ui);
-                        close = ui.button("Main menu").clicked();
-                    });
-                });
-            });
-            if close {
+        } else if let Some(hall) = &mut self.hall {
+            if hall.show(
+                ctx,
+                &self.art,
+                &self.content,
+                None,
+                self.preferences.animations,
+            ) {
                 self.hall = None;
+                self.audio.cue(41);
             }
         } else if let Some(campaign) = &mut self.campaign
             && !self.in_setup
@@ -404,6 +403,12 @@ impl eframe::App for Client {
                 },
                 Some(MenuAction::Audio) => self.audio.settings_open = true,
                 Some(MenuAction::Save) => match campaign.game.save_to_file(QUICK_SAVE) {
+                    Ok(())
+                        if campaign.game.ending().is_some()
+                            || campaign.game.council().meeting.is_some() =>
+                    {
+                        endgame::saved(ctx)
+                    }
                     Ok(()) => self.save_feedback(format!("Saved {QUICK_SAVE}")),
                     Err(e) => self.notify(e.to_string()),
                 },
@@ -411,7 +416,9 @@ impl eframe::App for Client {
                 Some(MenuAction::Setup) => {
                     self.in_setup = true;
                     self.setup = Setup::new(&self.content);
-                    if campaign.game.ending().is_none() {
+                    if campaign.game.ending().is_some() {
+                        self.campaign = None;
+                    } else {
                         self.setup.enter_galaxy();
                     }
                     self.notice = None;

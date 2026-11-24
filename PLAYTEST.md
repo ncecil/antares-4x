@@ -22,6 +22,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M14 — Races, spies and officers** | Ready for independent review and human playtest | Negotiate a conditional pact, deploy spies between governments, resolve an accusation and hire or transfer an officer. |
 | **M15 — Turn Summary and news** | Ready for independent review and human playtest | Visit a completed colony, acknowledge discoveries, watch the GNN studio or read a crisis over the galaxy. |
 | **M16 — Tactical battle and occupation** | Ready for independent review and human playtest | Aim and inspect at Wazn, follow fire and shield damage, then decide the fate of Alderamin 2 and inspect the surviving fleet. |
+| **M17 — Council, ending films, Score and Hall** | Ready for independent review and human playtest | Hear each delegate, decide the ruling, play the films and follow a campaign score into the persistent Hall of Fame. |
 
 ## Launch
 
@@ -39,6 +40,30 @@ cargo run -p antares-app -- --save saves/quicksave.json
 ```
 
 **Game → Save** and **Load Game** show nine named manual slots and a reserved **Continue** checkpoint in the active profile. For older playtests that refer to `saves/quicksave.json`, select **Quicksave** and then **Save** or **Load**. That path is relative to the working directory. The CLI accepts either kind of save.
+
+## Milestone 17 Council, ending films, Score and Hall
+
+Allow about ten minutes. Use the same disposable profile across launches. Compare the chamber, Score and Hall at **820×560** and **1600×900**. Generate missing checkpoints with the [M7 Council recipe](#milestone-7-council-endings-and-hall-of-fame) and [portal recipe](#milestone-7-antaran-raid-and-portal-expedition).
+
+```bash
+export ANTARES_PROFILE_DIR="$(mktemp -d)"
+cargo build -p antares-app
+target/debug/antares-app --save saves/m7/human-ballot.json
+```
+
+1. **Hear the ballots.** Acknowledge the opening, nominations and each speaker with Enter. Watch four Bulrathi votes go to Human and four Alkari votes to Alkari. At your ballot, try Save campaign or Ctrl+S. Press Escape to abstain and acknowledge the 4–4 result. Draxx's officer offer follows.
+2. **Elect a ruler.** Relaunch the same checkpoint and choose Human. Eight votes of twelve elect you. Accept and acknowledge the losing nominee, then the remaining member. Play or skip the two films and read the **443** total. On a separate launch with `--save saves/m7/council-ruling.json`, hover Accept and Refuse. Escape returns to play. Choosing Refuse and acknowledging the response declares final war.
+3. **Follow a score into the Hall.** Launch `target/debug/antares-app --save saves/m7/portal-victory.json`. Acknowledge the GNN headline and story. Hold the mouse button to skip film one, then release. Film two waits for its own input or finishes naturally. On Score, 740 population, 204 research, −21 time and 250 for Antares total **1,173**. Save campaign keeps the ledger open. Click Hall of Fame to submit. A qualifying score gets a placement notice and a highlighted row. The exact rank depends on the profile.
+4. **Reopen the rankings.** Click a rank number to inspect it. Click a ruler's name to return to the title, then press **H**. The same rows appear after restarting the client with this profile. Replay the portal ending and submit again to check there is just one entry. Launch with `--save saves/m7/surrender-ending.json` and skip the loss film. Its **78** falls below a fresh profile's cutoff. Use **Alt+C** only in the disposable profile to restore default rankings.
+5. **Inspect the long mod name.** On this workstation the archived Heliograph campaign has a matching base pack and a local copy with a long Unicode ruler name. To open the ranked example below, copy its test profile and press **H** at the title. Hover over rank 9 to read the full name, race, difficulty and score. The second command opens its ending and **321**-point ledger.
+
+```bash
+cp .local/playtests/m17/profile-wide/hall.json "$ANTARES_PROFILE_DIR/hall.json"
+target/debug/antares-app
+target/debug/antares-app --base-pack .local/playtests/m17/m8-base --pack mods/heliograph --save .local/playtests/m17/long-aerial.json
+```
+
+[Original comparisons and installed-client gallery](.local/playtests/m17/index.html) · [Council and film observations](docs/presentation-audit.md#m17-council-and-ending-films-41) · [Score and Hall observations](docs/presentation-audit.md#m17-score-and-hall-of-fame-42)
 
 ## Milestone 16 tactical battle and occupation
 

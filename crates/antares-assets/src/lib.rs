@@ -199,6 +199,7 @@ pub enum PanelArt {
     TurnSummary,
     RaidFrame,
     Score,
+    Hall,
 }
 
 pub struct AssetAtlas {
@@ -242,6 +243,8 @@ pub struct AssetAtlas {
     pub fleet_hulls: BTreeMap<(usize, usize), Vec<RgbaImage>>,
     pub council_room: Vec<RgbaImage>,
     pub council_messages: Vec<String>,
+    pub score_portraits: Vec<RgbaImage>,
+    pub captive_icons: Vec<RgbaImage>,
     pub council_tributes: Vec<String>,
     pub council_delegates: Vec<RgbaImage>,
     pub newsroom: Vec<RgbaImage>,
@@ -705,7 +708,14 @@ impl AssetAtlas {
         let council_tributes = (0..14)
             .map(|i| tribute.decode(i, lbx::single_label))
             .collect::<Result<_, _>>()?;
-        panels.insert(Score, picture("SCORE.LBX", 0, &base)?);
+        let scores = install.archive("SCORE.LBX")?;
+        let score_palette = scores.decode(0, |e| lbx::sprite_palette(e, &base))?;
+        panels.insert(Score, scores.decode(0, |e| decode_sprite(e, &base))?);
+        panels.insert(Hall, scores.decode(15, |e| decode_sprite(e, &base))?);
+        let score_portraits = scores.sprites(&score_palette, 1..15)?;
+        let captive_icons = install
+            .archive("RACEICON.LBX")?
+            .sprites(&colony_palette, (0..13).map(|r| r * 13 + 12))?;
         let room = install.archive("ANTAROOM.LBX")?;
         let room_palette = room.decode(0, |e| lbx::sprite_palette(e, &combat_palette))?;
         let antaran_room = room.decode(1, |e| lbx::animation_frames(e, &room_palette))?;
@@ -840,6 +850,8 @@ impl AssetAtlas {
             council_room,
             council_messages,
             council_tributes,
+            score_portraits,
+            captive_icons,
             council_delegates,
             newsroom,
             headlines,

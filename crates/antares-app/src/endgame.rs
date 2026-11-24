@@ -1,5 +1,5 @@
 use super::{
-    art::{ACCENT, AMBER, Art, Panel, PanelArt, fitted},
+    art::{AMBER, Art, Panel, PanelArt},
     audio::Audio,
     campaign::MenuAction,
     hall::Hall,
@@ -41,6 +41,80 @@ pub(super) fn rail_text(ui: &Ui, a: &Art, rail: Panel, x: f32, width: f32, capti
         caption,
         rail.rect.height() * 0.49,
         Color32::from_rgb(241, 201, 140),
+    );
+}
+
+pub(super) fn saved(ctx: &Context) {
+    let now = ctx.input(|i| i.time);
+    ctx.data_mut(|data| data.insert_temp(Id::new("endgame save feedback"), now));
+    ctx.request_repaint();
+}
+pub(super) fn save_key(ui: &mut Ui, a: &Art, rail: Panel) -> bool {
+    let now = ui.input(|i| i.time);
+    let recent = ui
+        .data(|d| d.get_temp::<f64>(Id::new("endgame save feedback")))
+        .is_some_and(|time| now - time < 2.);
+    if recent {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(200));
+    }
+    let key = metal_action(
+        ui,
+        a,
+        rail.area(9., 4., 106., 24.),
+        if recent { "Saved" } else { "Save campaign" },
+        true,
+    );
+    activate(ui, &key) || ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::S))
+}
+
+fn activate(ui: &Ui, hit: &Response) -> bool {
+    hit.activated()
+        && !ui.input(|i| {
+            i.events.iter().any(|e| {
+                matches!(
+                    e,
+                    Event::Key {
+                        key: Key::Enter | Key::Space,
+                        pressed: true,
+                        repeat: true,
+                        ..
+                    }
+                )
+            })
+        })
+}
+
+pub(super) fn dialog_text(ui: &mut Ui, p: Panel, a: &Art, title: &str, body: &str) {
+    let header = p.area(32., 27., 249., 37.);
+    a.fonts[3].paint(ui.painter(), header, title, header.height() * 0.59, AMBER);
+    let rect = p.area(36., 70., 241., 86.);
+    let height = rect.height() / 4.6;
+    if let Some(lines) = a.fonts[2].wrap(body, height, rect.width())
+        && lines.len() <= 4
+    {
+        let top = rect.center().y - lines.len() as f32 * height * 0.58;
+        for (i, line) in lines.iter().enumerate() {
+            let r = Rect::from_min_size(
+                pos2(rect.left(), top + i as f32 * height * 1.16),
+                vec2(rect.width(), height),
+            );
+            a.fonts[2].paint(ui.painter(), r, line, height, Color32::WHITE);
+        }
+    } else {
+        let mut inner = ui.new_child(UiBuilder::new().max_rect(rect));
+        inner.set_clip_rect(rect);
+        ScrollArea::vertical().show(&mut inner, |ui| {
+            ui.centered_and_justified(|ui| {
+                ui.add(Label::new(RichText::new(body).size(height).color(Color32::WHITE)).wrap())
+            });
+        });
+    }
+    // The confirmation frame has open cutouts for its two original keys.
+    ui.painter().rect_filled(
+        p.area(69., 182., 176., 29.),
+        1.,
+        Color32::from_rgb(19, 20, 24),
     );
 }
 
@@ -117,6 +191,7 @@ pub struct Presentation {
     film: Option<Film>,
     diagnostic: Option<String>,
     hall: Option<Hall>,
+    score: Option<crate::score::ScoreCard>,
 }
 impl Presentation {
     pub fn playing(&self, g: &GameState) -> bool {
@@ -130,6 +205,7 @@ impl Presentation {
         c: &ContentRegistry,
         a: &Art,
         audio: &mut Audio,
+        animations: bool,
     ) -> Option<MenuAction> {
         let ending = g.ending()?;
         let movies = films(ending, g.player_empire());
@@ -229,118 +305,88 @@ impl Presentation {
                 });
             return None;
         }
-        CentralPanel::default().show(ctx, |ui| {
-            ui.heading(title(g, ending));
-            ui.separator();
-            if let Some(h) = &self.hall {
-                ui.vertical_centered(|ui| {
-                    h.show(ui);
-                    if let Some(rank) = h.placement(g.campaign_id()) {
-                        ui.colored_label(ACCENT, format!("Your campaign ranks {rank}."));
-                    } else {
-                        ui.label("Your campaign finished outside the current top ten.");
-                    }
-                    ui.add_space(12.);
-                    if ui.button("Main menu").clicked() {
-                        audio.cue(41);
-                        action = Some(MenuAction::Setup);
-                    }
-                });
-                return;
+        if let Some(hall) = &mut self.hall {
+            if hall.show(ctx, a, c, Some(g.campaign_id()), animations) {
+                audio.cue(41);
+                return Some(MenuAction::Setup);
             }
-            let s = g.game_score(c, g.player_empire());
-            ui.columns(2, |cols| {
-                let left = &mut cols[0];
-                let width = left.available_width();
-                let (rect, _) = left.allocate_exact_size(
-                    vec2(width, (width * 0.75).min(left.available_height())),
-                    Sense::hover(),
-                );
-                fitted(left, &a.panels[&PanelArt::Score], rect);
-                let scale = (rect.width() / 640.).min(rect.height() / 480.);
-                let center = rect.center() + vec2(0., 20.) * scale;
-                let empire = &g.empires()[&g.player_empire()];
-                if let Some(race) = a.ambassador(&empire.race(c)) {
-                    fitted(
-                        left,
-                        race,
-                        Rect::from_center_size(center, vec2(260., 175.) * scale),
-                    );
-                }
-                left.painter().text(
-                    center + vec2(0., 100.) * scale,
-                    Align2::CENTER_CENTER,
-                    &empire.name,
-                    FontId::proportional(20. * scale),
-                    Color32::WHITE,
-                );
-                left.painter().text(
-                    center + vec2(0., 130.) * scale,
-                    Align2::CENTER_CENTER,
-                    s.total.to_string(),
-                    FontId::proportional(25. * scale),
-                    ACCENT,
-                );
-                let ui = &mut cols[1];
-                ScrollArea::vertical().show(ui, |ui| {
-                    ui.heading(format!("Campaign score   {}", s.total));
-                    ui.label(format!(
-                        "{}  ·  Stardate {:.1}",
-                        g.empires()[&g.player_empire()].name,
-                        g.stardate()
-                    ));
-                    Grid::new("score").striped(true).show(ui, |ui| {
-                        for (item, n) in [
-                            ("Surviving population".into(), s.population),
-                            ("Time".into(), s.time),
-                            (format!("Research fields ({})", s.fields), 3 * s.fields),
-                            (format!("Hyper disciplines ({})", s.hyper), 5 * s.hyper),
-                            (
-                                format!("Eliminated empires ({})", s.eliminated),
-                                50 * s.eliminated,
-                            ),
-                            (
-                                format!("Captured population ({})", s.captives),
-                                s.captive_points,
-                            ),
-                            ("Orion".into(), s.orion),
-                            ("Council".into(), s.council),
-                            ("Antares".into(), s.antares),
-                            ("Subtotal".into(), s.subtotal),
-                        ] {
-                            ui.label(item);
-                            ui.label(n.to_string());
-                            ui.end_row();
-                        }
-                        ui.label("Race modifier");
-                        ui.label(format!("{}%", s.modifier));
-                        ui.end_row();
-                    });
-                    ui.separator();
-                    if ui.button("Continue to Hall of Fame").clicked() {
-                        audio.cue(41);
-                        match Hall::submit(g, c) {
-                            Ok(h) => self.hall = Some(h),
-                            Err(e) => {
-                                self.diagnostic = Some(format!(
-                                    "Save Hall in {}: {e}",
-                                    super::audio::profile_dir().display()
-                                ))
-                            }
-                        };
-                    }
-                    if ui.button("Save ended campaign").clicked() {
-                        action = Some(MenuAction::Save);
-                    }
-                    if let Some(err) = &self.diagnostic {
-                        ui.colored_label(AMBER, err);
-                        if ui.button("Return to main menu").clicked() {
-                            action = Some(MenuAction::Setup);
-                        }
-                    }
+            return None;
+        }
+        let card = self
+            .score
+            .get_or_insert_with(|| crate::score::ScoreCard::new(g, c, a));
+        let mut submit = false;
+        CentralPanel::default()
+            .frame(Frame::NONE.fill(Color32::BLACK))
+            .show(ctx, |ui| {
+                let (page, rail) = stage(ui, a);
+                let hit = ui.interact(page.rect, ui.id().with("acknowledge score"), Sense::click());
+                hit.widget_info(|| {
+                    WidgetInfo::labeled(WidgetType::Button, true, "Continue to the Hall of Fame")
                 });
+                card.paint(ui, page, a, g);
+                let save = save_key(ui, a, rail);
+                let confirming =
+                    metal_action(ui, a, rail.area(516., 4., 115., 24.), "Hall of Fame", true);
+                if save {
+                    action = Some(MenuAction::Save);
+                }
+                rail_text(ui, a, rail, 120., 388., &title(g, ending));
+                if self.diagnostic.is_none() && !save {
+                    submit = activate(ui, &confirming)
+                        || fresh_key(ui, Key::Escape)
+                        || fresh_key(ui, Key::Enter)
+                            && (hit.hovered() || ui.input(|i| i.pointer.hover_pos().is_none()))
+                        || hit.clicked_by(PointerButton::Primary)
+                            && ui.input(|i| i.pointer.primary_released());
+                }
             });
-        });
+        if let Some(err) = &self.diagnostic {
+            let answer = super::management::frame_dialog(
+                ctx,
+                a,
+                "score profile write",
+                vec2(460., 260.),
+                |ui, p| {
+                    dialog_text(ui, p, a, "Could not save the Hall", err);
+                    if metal_action(ui, a, p.area(46., 178., 92., 28.), "Main menu", true)
+                        .activated()
+                    {
+                        Some(false)
+                    } else if metal_action(ui, a, p.area(170., 178., 92., 28.), "Retry", true)
+                        .activated()
+                    {
+                        Some(true)
+                    } else {
+                        None
+                    }
+                },
+            );
+            if let Some(retry) = answer.inner {
+                self.diagnostic = None;
+                if retry {
+                    submit = true;
+                } else {
+                    action = Some(MenuAction::Setup);
+                }
+            } else if answer.should_close() {
+                self.diagnostic = None;
+            }
+        }
+        if submit {
+            match Hall::submit(g, c, card.score.total) {
+                Ok(h) => {
+                    self.hall = Some(h);
+                    audio.cue(41);
+                }
+                Err(e) => {
+                    self.diagnostic = Some(format!(
+                        "{}: {e}",
+                        super::audio::profile_dir().join("hall.json").display()
+                    ))
+                }
+            }
+        }
         action
     }
 }

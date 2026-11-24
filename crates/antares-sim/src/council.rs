@@ -14,6 +14,8 @@ pub struct Council {
     pub final_war: Option<EmpireId>,
     pub(crate) surrenders: BTreeMap<EmpireId, EmpireId>,
     eliminations: BTreeMap<EmpireId, EmpireId>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    elimination_turns: BTreeMap<EmpireId, u32>,
     pub(crate) captives: BTreeMap<EmpireId, u64>,
 }
 impl Council {
@@ -105,6 +107,17 @@ impl GameState {
             .or_else(|| self.council.accepted.map(Ending::Council))
             .or_else(|| self.antarans.victor.map(Ending::Antares))
     }
+    /// Older saves know the victim and victor but did not record an elimination date.
+    pub fn credited_eliminations(
+        &self,
+        victor: EmpireId,
+    ) -> impl Iterator<Item = (EmpireId, Option<u32>)> + '_ {
+        self.council
+            .eliminations
+            .iter()
+            .filter(move |(_, by)| **by == victor)
+            .map(|(id, _)| (*id, self.council.elimination_turns.get(id).copied()))
+    }
     pub(crate) fn credit_elimination(&mut self, defeated: EmpireId, by: EmpireId) {
         let alive = !self.empires[&defeated].eliminated;
         self.check_elimination(defeated);
@@ -114,6 +127,7 @@ impl GameState {
             && !self.monsters.forces.contains_key(&by)
         {
             self.council.eliminations.insert(defeated, by);
+            self.council.elimination_turns.insert(defeated, self.turn);
         }
     }
     fn population(&self, owner: EmpireId) -> u64 {
@@ -365,6 +379,9 @@ impl GameState {
             || !pairs_valid(&council.last_vote)
             || !pairs_valid(&council.surrenders)
             || !pairs_valid(&council.eliminations)
+            || council.elimination_turns.iter().any(|(id, turn)| {
+                !council.eliminations.contains_key(id) || !(1..=self.turn).contains(turn)
+            })
             || !council.captives.keys().all(valid)
             || council
                 .accepted
@@ -446,12 +463,7 @@ impl GameState {
         };
         let captives = self.council.captives.get(&id).copied().unwrap_or(0) as i64;
         let captive_points = captives * 2 / size;
-        let eliminated = self
-            .council
-            .eliminations
-            .values()
-            .filter(|v| **v == id)
-            .count() as i64;
+        let eliminated = self.credited_eliminations(id).count() as i64;
         let orion = i64::from(self.orion_score(id));
         let antares = 250 * i64::from(self.antarans.victor == Some(id));
         let council = 100 * i64::from(self.council.accepted == Some(id));

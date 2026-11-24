@@ -640,6 +640,10 @@ mod tests {
         g.orbit_order(&c, &mut o, OrbitOrder::DropAll).unwrap();
         assert_eq!(g.conventional_winner(), Some(t.attacker));
         assert!(g.empires[&t.defender].eliminated);
+        assert_eq!(
+            g.credited_eliminations(t.attacker).collect::<Vec<_>>(),
+            [(t.defender, Some(g.turn()))]
+        );
         assert!(!g.colonies.contains_key(&id));
         assert!(g.ships.values().all(|s| s.owner != t.defender));
         assert!(g.outposts.values().all(|e| *e != t.defender));

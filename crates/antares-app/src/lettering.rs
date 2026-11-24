@@ -18,6 +18,17 @@ impl Lettering {
             spacing: font.spacing as f32,
         }
     }
+    pub fn width(&self, text: &str, height: f32) -> Option<f32> {
+        let mut units = 0.;
+        for ch in text.bytes() {
+            let glyph = *self.widths.get(usize::from(ch.checked_sub(32)?))?;
+            if glyph == 0 {
+                return None;
+            }
+            units += f32::from(glyph) + self.spacing;
+        }
+        Some((units - self.spacing).max(0.) * height / self.height)
+    }
     /// Wrap installed glyphs at their painted width; let the client lay out Unicode with its fallback face.
     pub fn wrap(&self, text: &str, height: f32, width: f32) -> Option<Vec<String>> {
         let limit = width * self.height / height;
@@ -93,14 +104,12 @@ impl Lettering {
         {
             let font = FontId::proportional(height);
             let galley = p.layout_no_wrap(text.to_owned(), font, color);
-            let height = height * (rect.width() / galley.size().x).min(1.);
-            p.text(
-                Align2([horizontal, Align::Center]).pos_in_rect(&rect),
-                Align2([horizontal, Align::Center]),
-                text,
-                FontId::proportional(height.max(10.)),
-                color,
-            );
+            let scale = (rect.size() / galley.size()).min_elem().min(1.);
+            let bounds = Align2([horizontal, Align::Center])
+                .align_size_within_rect(galley.size() * scale, rect);
+            let mut line = Shape::galley(Pos2::ZERO, galley, color);
+            line.transform(emath::TSTransform::new(bounds.min.to_vec2(), scale));
+            p.add(line);
             return;
         }
         let width = text

@@ -461,7 +461,9 @@ impl Campaign {
             return menu;
         }
         if self.game.ending().is_some() {
-            return self.ending.show(ctx, &self.game, c, a, audio);
+            return self
+                .ending
+                .show(ctx, &self.game, c, a, audio, prefs.animations);
         }
         if self.game.council().meeting.is_some() {
             let (command, menu) = self.council.show(ctx, &self.game, c, a, prefs.animations);

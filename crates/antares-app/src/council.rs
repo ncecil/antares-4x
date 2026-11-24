@@ -3,7 +3,7 @@ use super::{
     art::{Art, Panel, fitted, picture, plate},
     campaign::MenuAction,
     endgame::{fresh_key, rail_text, stage},
-    management::{PointerEnter, metal_action},
+    management::PointerEnter,
     reports::acknowledge,
 };
 use antares_sim::*;
@@ -441,8 +441,7 @@ impl Chamber {
                         }
                     }
                 }
-                let save = metal_action(ui, a, rail.area(9., 4., 104., 24.), "Save campaign", true);
-                if save.activated() || ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::S)) {
+                if super::endgame::save_key(ui, a, rail) {
                     menu = Some(MenuAction::Save);
                 }
                 let hint = match phase {

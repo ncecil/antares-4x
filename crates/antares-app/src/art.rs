@@ -39,6 +39,8 @@ pub struct Art {
     fleet_hulls: BTreeMap<(usize, usize), Vec<TextureHandle>>,
     pub council_room: Vec<TextureHandle>,
     pub council_messages: Vec<String>,
+    pub score_portraits: Vec<TextureHandle>,
+    pub captive_icons: Vec<TextureHandle>,
     pub council_tributes: Vec<String>,
     pub council_delegates: Vec<TextureHandle>,
     pub newsroom: Vec<TextureHandle>,
@@ -338,6 +340,8 @@ impl Art {
             treaty_labels: a.treaty_labels.clone(),
             council_room: textures("Council chamber", &a.council_room),
             council_messages: a.council_messages.clone(),
+            score_portraits: textures("Eliminated ruler", &a.score_portraits),
+            captive_icons: textures("Captured population", &a.captive_icons),
             council_tributes: a.council_tributes.clone(),
             council_delegates: a
                 .council_delegates
