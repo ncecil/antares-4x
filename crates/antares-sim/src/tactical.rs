@@ -167,7 +167,7 @@ impl BattleShip {
     pub fn initiative(&self) -> i32 {
         self.current_speed() + self.offense / 10 + self.systems.tactics
     }
-    fn face_hit(&self, from: Cell) -> usize {
+    pub fn face_hit(&self, from: Cell) -> usize {
         usize::from((heading(self.position, from) + 9 - self.facing) % 8) / 2
     }
     fn ready(&mut self) {

@@ -252,6 +252,9 @@ pub struct AssetAtlas {
     pub antaran_room: Vec<RgbaImage>,
     pub antares_planet: RgbaImage,
     pub monster_hulls: BTreeMap<usize, Vec<RgbaImage>>,
+    pub battle_panel: RgbaImage,
+    pub battle_detail: RgbaImage,
+    pub battle_keys: Vec<[RgbaImage; 2]>,
     pub combat_hulls: Vec<Vec<RgbaImage>>,
     pub design_keys: BTreeMap<usize, [RgbaImage; 2]>,
     pub station_panels: BTreeMap<usize, RgbaImage>,
@@ -596,6 +599,14 @@ impl AssetAtlas {
 
         let combat = install.archive("CMBTSHP.LBX")?;
         let combat_palette = fonts.decode(4, read_palette)?;
+        let combat_ui = install.archive("COMBAT.LBX")?;
+        let colors = combat_ui.decode(11, |e| lbx::sprite_palette(e, &combat_palette))?;
+        let battle_panel = combat_ui.decode(0, |e| decode_sprite(e, &colors))?;
+        let battle_detail = combat_ui.decode(5, |e| decode_sprite(e, &colors))?;
+        let mut battle_keys = Vec::new();
+        for entry in [7, 8, 50, 1, 51, 53, 52, 54, 10] {
+            battle_keys.extend(keys(&combat_ui, entry..=entry, &colors)?);
+        }
         let mut combat_hulls = Vec::new();
         // Each installed color group ends with the hull paint ramp.
         for group in 0..8 {
@@ -749,6 +760,9 @@ impl AssetAtlas {
                 .map(|i| statements.decode(i, lbx::audience_greeting))
                 .collect::<Result<_, _>>()?,
             treaty_labels,
+            battle_panel,
+            battle_detail,
+            battle_keys,
             combat_hulls,
             council_delegates,
             newsroom,

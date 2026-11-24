@@ -48,6 +48,9 @@ pub struct Art {
     pub antaran_room: Vec<TextureHandle>,
     pub antares_planet: TextureHandle,
     pub monster_hulls: std::collections::BTreeMap<usize, Vec<TextureHandle>>,
+    pub battle_panel: TextureHandle,
+    pub battle_detail: TextureHandle,
+    pub battle_keys: Vec<[TextureHandle; 2]>,
     pub combat_hulls: Vec<Vec<TextureHandle>>,
     pub design_keys: BTreeMap<usize, [TextureHandle; 2]>,
     pub station_panels: BTreeMap<usize, TextureHandle>,
@@ -356,6 +359,9 @@ impl Art {
                     )
                 })
                 .collect(),
+            battle_panel: pixel_art("Battle console".into(), &a.battle_panel),
+            battle_detail: pixel_art("Ship scan".into(), &a.battle_detail),
+            battle_keys: button_textures("Battle", &a.battle_keys),
             combat_hulls: a
                 .combat_hulls
                 .iter()

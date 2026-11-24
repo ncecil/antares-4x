@@ -1,6 +1,7 @@
 use crate::{
-    art::{ACCENT, AMBER, Art},
+    art::{ACCENT, AMBER, Art, Panel, fitted, picture, plate},
     campaign::MenuAction,
+    console::face,
 };
 use antares_sim::*;
 use eframe::egui::*;
@@ -11,6 +12,13 @@ pub struct Battlefield {
     selected: Option<BattleId>,
     bank_selection: Option<(BattleId, BTreeSet<usize>)>,
     auto: bool,
+    specials: bool,
+    scan: bool,
+    options: bool,
+    detail: Option<BattleId>,
+    help: Option<String>,
+    boarding: bool,
+    aimed: Option<BattleId>,
     next_pilot: f64,
     party: u16,
     teleport: bool,
@@ -39,6 +47,9 @@ impl Battlefield {
             .as_ref()
             .is_none_or(|(id, _)| *id != active.id)
         {
+            self.aimed = None;
+            self.boarding = false;
+            self.teleport = false;
             self.bank_selection = Some((active.id, (0..active.banks.len()).collect()));
             if self
                 .selected
@@ -62,241 +73,356 @@ impl Battlefield {
         }
         let chosen = self.selected.and_then(|id| b.ships.get(id.0));
         let banks = &mut self.bank_selection.as_mut().unwrap().1;
+        let legal: Vec<_> = banks
+            .iter()
+            .copied()
+            .filter(|i| chosen.is_some_and(|t| b.inspect_fire(c, active.id, *i, t.id).is_ok()))
+            .collect();
+        let previous_detail = self.detail;
+        let keys_open = self.detail.is_none() && self.help.is_none() && !self.boarding;
+        let mut center = None;
+        let mut fit = false;
+        if keys_open && ctx.input(|i| i.key_pressed(Key::C)) {
+            center = Some(active.position);
+        }
+        if keys_open && ctx.input(|i| i.key_pressed(Key::O) || i.key_pressed(Key::Escape)) {
+            self.options = !self.options;
+        }
         TopBottomPanel::top("battle title").show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.heading(g.battle_system(b.target));
-                ui.label(format!(
-                    "Round {}   ·   {}",
-                    b.round,
-                    if b.initiative {
-                        "Ship initiative"
-                    } else {
-                        "Alternating sides"
-                    }
+                ui.strong(format!(
+                    "{}  ·  Round {}",
+                    g.battle_system(b.target),
+                    b.round
                 ));
+                ui.label(if b.initiative {
+                    "Initiative"
+                } else {
+                    "Alternating sides"
+                });
                 if b.nebula {
-                    ui.colored_label(AMBER, "Nebular interference");
+                    ui.colored_label(AMBER, "Nebula");
                 }
                 ui.separator();
-                if ui.button("Save").clicked() {
-                    menu = Some(MenuAction::Save)
+                ComboBox::from_id_salt("tactical targets")
+                    .selected_text(chosen.map_or("Target", |t| &t.name))
+                    .show_ui(ui, |ui| {
+                        for t in b
+                            .ships
+                            .iter()
+                            .filter(|s| s.live() && s.owner != active.owner)
+                        {
+                            ui.selectable_value(&mut self.selected, Some(t.id), &t.name);
+                        }
+                    });
+                if let Some(t) = chosen {
+                    let face = t.face_hit(active.position);
+                    ui.label(format!(
+                        "{} cells · {} shield {}",
+                        cell_range(active.position, t.position),
+                        FACES[face],
+                        t.shields[face]
+                    ));
+                    if ui
+                        .add_enabled(
+                            friendly && !legal.is_empty(),
+                            Button::new(format!("Fire ({})", legal.len())),
+                        )
+                        .on_hover_text("Fire selected ready banks at this target")
+                        .clicked()
+                    {
+                        order = Some(Maneuver::Fire {
+                            banks: legal.clone(),
+                            target: t.id,
+                        });
+                    }
                 }
-                if ui.button("Load").clicked() {
-                    menu = Some(MenuAction::Load)
-                }
-                ui.toggle_value(&mut self.auto, "Auto");
-                if ui.button("Fast finish").clicked() {
-                    control = Some(TacticalCommand::Finish)
+                for (label, step) in [("Turn left", -1), ("Turn right", 1)] {
+                    if ui
+                        .add_enabled(friendly && active.movement > 0, Button::new(label))
+                        .clicked()
+                    {
+                        order = Some(Maneuver::Turn(step));
+                    }
                 }
             });
         });
-        SidePanel::right("battle stations")
-            .resizable(false)
-            .exact_width((ctx.screen_rect().width() * 0.28).clamp(240., 370.))
-            .show(ctx, |ui| {
-                ui.visuals_mut().override_text_color = Some(Color32::from_rgb(222, 229, 236));
-                ScrollArea::vertical().show(ui, |ui| {
-                    ui.heading(&active.name);
-                    ui.colored_label(
-                        if friendly { ACCENT } else { AMBER },
-                        format!(
-                            "{} · {} movement",
-                            g.combatant_name(active.owner),
-                            active.movement
-                        ),
-                    );
-                    stats(ui, active);
-                    ui.separator();
-                    ui.strong("Weapon banks");
+        let draw_console = |ui: &mut Ui| {
+            let p = Panel::new(ui.max_rect(), vec2(640., 129.));
+            picture(ui, &a.battle_panel, p.rect);
+            let portrait = p.area(15., 28., 87., 71.);
+            if let Some(tex) = hull(g, c, a, active, 0) {
+                fitted(ui, tex, portrait.shrink(3.));
+            }
+            let resp = plate(ui, portrait, "center ship", "Center active ship (C)")
+                .on_hover_text("Center active ship (C)");
+            if resp.clicked() {
+                center = Some(active.position);
+            }
+            if resp.secondary_clicked() {
+                self.detail = Some(active.id);
+            }
+            p.text(ui, p.area(14., 9., 89., 14.), &active.name, 11., ACCENT);
+            ui.painter()
+                .rect_filled(p.area(15., 102., 87., 17.), 0., Color32::BLACK);
+            p.text(
+                ui,
+                p.area(14., 102., 89., 17.),
+                format!(
+                    "Move {} · {}",
+                    active.movement, HEADINGS[active.facing as usize]
+                ),
+                11.,
+                Color32::WHITE,
+            );
+            let bay = p.area(114., 27., 149., 88.);
+            let equipment = |ui: &mut Ui| {
+                if self.specials {
+                    if active.specials.is_empty() {
+                        ui.label("No special systems");
+                    }
+                    for sys in &active.specials {
+                        ui.label(sys.replace('_', " "));
+                    }
+                    if (active.systems.tractor.is_some() || active.systems.stasis.is_some())
+                        && ui
+                            .add_enabled(friendly, Button::new("Release link"))
+                            .clicked()
+                    {
+                        order = Some(Maneuver::Release);
+                    }
+                    if friendly
+                        && (active.has("sub_space_teleporter") || active.has("phase_shifter"))
+                    {
+                        ui.toggle_value(&mut self.teleport, "Choose teleport cell");
+                    }
+                } else {
                     for (i, bank) in active.banks.iter().enumerate() {
-                        let mut selected = banks.contains(&i);
-                        let availability = if bank.working == 0 {
-                            "damaged".into()
+                        let mut enabled = banks.contains(&i);
+                        let name = bank.fit.weapon.replace('_', " ");
+                        let state = if bank.working == 0 {
+                            "Damaged".into()
                         } else if bank.recharge > 0 {
-                            format!("recharge {}", bank.recharge)
+                            format!("Recharge {}", bank.recharge)
                         } else if !bank.ready {
-                            "fired".into()
+                            "Fired".into()
                         } else if let Some(t) = chosen {
                             b.inspect_fire(c, active.id, i, t.id)
-                                .map_or_else(|e| e.to_string(), |_| "in range".into())
+                                .map_or_else(|e| e.to_string(), |_| "Ready".into())
                         } else {
-                            "ready".into()
+                            "Ready".into()
                         };
                         let ammo = if bank.fit.ammunition > 0 {
                             format!(" · {} ammo", bank.ammunition)
                         } else {
                             String::new()
                         };
-                        if ui
-                            .checkbox(
-                                &mut selected,
-                                format!(
-                                    "{} × {}{}",
-                                    bank.working,
-                                    bank.fit.weapon.replace('_', " "),
-                                    ammo
-                                ),
-                            )
-                            .changed()
-                        {
-                            if selected {
+                        let info = format!("{:?} · {state}{ammo}", bank.fit.arc);
+                        let r = ui
+                            .checkbox(&mut enabled, format!("{} × {name}", bank.working))
+                            .on_hover_text(&info);
+                        if r.changed() {
+                            if enabled {
                                 banks.insert(i);
                             } else {
                                 banks.remove(&i);
                             }
                         }
-                        ui.small(format!("{:?} · {availability}", bank.fit.arc));
+                        if r.secondary_clicked() {
+                            let desc = crate::designer::description(a, c, &bank.fit.weapon);
+                            self.help = Some(format!("{name}\n{info}\n{desc}"));
+                        }
+                        ui.small(info);
                     }
-                    ui.separator();
-                    ui.strong("Selected target");
-                    ComboBox::from_id_salt("tactical targets")
-                        .selected_text(chosen.map_or("Choose target", |t| t.name.as_str()))
-                        .show_ui(ui, |ui| {
-                            for t in b
-                                .ships
-                                .iter()
-                                .filter(|t| t.live() && t.owner != active.owner)
-                            {
-                                ui.selectable_value(&mut self.selected, Some(t.id), &t.name);
-                            }
-                        });
-                    if let Some(t) = chosen {
-                        ui.label(format!(
-                            "{}   ·   {} cells",
-                            t.name,
-                            cell_range(active.position, t.position)
-                        ));
-                        stats(ui, t);
-                        let legal: Vec<_> = banks
+                    for salvo in &b.projectiles {
+                        if let Some(bank) = banks
                             .iter()
                             .copied()
-                            .filter(|i| b.inspect_fire(c, active.id, *i, t.id).is_ok())
-                            .collect();
-                        if ui
-                            .add_enabled(
-                                friendly && !legal.is_empty(),
-                                Button::new(format!("Fire {} ready banks", legal.len())),
-                            )
-                            .clicked()
-                        {
-                            order = Some(Maneuver::Fire {
-                                banks: legal,
-                                target: t.id,
-                            })
-                        }
-                    }
-                    if let Some(t) = chosen
-                        && friendly
-                        && b.can_board(active.id, t.id)
-                    {
-                        let max = active.crew.div_ceil(2);
-                        if self.party == 0 {
-                            self.party = max
-                        }
-                        self.party = self.party.clamp(1, max);
-                        ui.add(Slider::new(&mut self.party, 1..=max).text("Boarding party"));
-                        ui.horizontal(|ui| {
-                            for (label, raid) in [("Raid", true), ("Capture", false)] {
-                                if ui.button(label).clicked() {
-                                    order = Some(Maneuver::Board {
-                                        target: t.id,
-                                        party: self.party,
-                                        raid,
-                                    });
-                                }
-                            }
-                        });
-                    }
-                    for p in &b.projectiles {
-                        ui.label(format!(
-                            "{} × {} toward {}",
-                            p.count,
-                            p.weapon.replace('_', " "),
-                            p.intercepting.map_or_else(
-                                || b.ships[p.target.0].name.clone(),
-                                |id| format!("salvo {id}")
-                            )
-                        ));
-                        if let Some(n) = banks
-                            .iter()
-                            .copied()
-                            .find(|n| b.can_intercept(c, active.id, *n, p))
+                            .find(|i| b.can_intercept(c, active.id, *i, salvo))
                             && ui
                                 .add_enabled(
                                     friendly,
-                                    Button::new(format!("Intercept salvo {}", p.id)),
+                                    Button::new(format!("Intercept salvo {}", salvo.id)),
                                 )
                                 .clicked()
                         {
                             order = Some(Maneuver::Intercept {
-                                bank: n,
-                                projectile: p.id,
-                            })
+                                bank,
+                                projectile: salvo.id,
+                            });
                         }
                     }
-                    ui.separator();
-                    ui.strong("Upcoming activations");
-                    for id in b.order.iter().skip(1).take(6) {
-                        ui.label(&b.ships[id.0].name);
-                    }
-                    if !b.effects.is_empty() {
-                        ui.separator();
-                        for e in b.effects.iter().rev().take(5) {
-                            ui.label(&e.text);
-                        }
-                    }
-                });
+                }
+            };
+            ui.scope_builder(UiBuilder::new().max_rect(bay), |ui| {
+                ui.set_clip_rect(bay);
+                ScrollArea::vertical()
+                    .id_salt("equipment list")
+                    .show(ui, equipment);
             });
-        TopBottomPanel::bottom("battle orders").show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.add_enabled_ui(friendly, |ui| {
-                    if (active.systems.tractor.is_some() || active.systems.stasis.is_some())
-                        && ui.button("Release link").clicked()
-                    {
-                        order = Some(Maneuver::Release);
+            for (i, (x, y, label, enabled, latched)) in [
+                (114., 10., "Weapons", true, !self.specials),
+                (187., 10., "Specials", true, self.specials),
+                (273., 13., "Auto · toggle automatic orders", true, self.auto),
+                (337., 13., "Scan · choose a vessel", true, self.scan),
+                (
+                    273.,
+                    41.,
+                    "Board selected target",
+                    friendly && chosen.is_some_and(|t| b.can_board(active.id, t.id)),
+                    false,
+                ),
+                (
+                    337.,
+                    41.,
+                    "Retreat active ship",
+                    friendly && b.can_retreat(active),
+                    false,
+                ),
+                (
+                    273.,
+                    69.,
+                    "Wait · delay active ship",
+                    friendly && !active.waited && b.order.len() > 1,
+                    false,
+                ),
+                (337., 69., "Done · end this activation", friendly, false),
+                (298., 97., "Options (O)", true, self.options),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let pair = &a.battle_keys[i];
+                let size = pair[0].size_vec2();
+                let rect = p.area(x, y, size.x, size.y);
+                let r = ui
+                    .add_enabled_ui(enabled, |ui| face(ui, rect, rect, pair, label))
+                    .inner;
+                if latched {
+                    picture(ui, &pair[1], rect);
+                }
+                if r.secondary_clicked() {
+                    self.help = Some(label.to_owned());
+                }
+                if r.clicked() {
+                    match i {
+                        0 => self.specials = false,
+                        1 => self.specials = true,
+                        2 => self.auto = !self.auto,
+                        3 => self.scan = !self.scan,
+                        4 => {
+                            self.boarding = true;
+                            self.party = active.crew.div_ceil(2);
+                        }
+                        5 => order = Some(Maneuver::Retreat),
+                        6 => order = Some(Maneuver::Wait),
+                        7 => order = Some(Maneuver::Done),
+                        _ => self.options = !self.options,
                     }
-                    if active.has("sub_space_teleporter") || active.has("phase_shifter") {
-                        ui.toggle_value(&mut self.teleport, "Choose teleport cell");
-                    }
-                    if active.ship.ship_id().is_some() {
-                        ui.menu_button("Scuttle", |ui| {
-                            if ui.button("Self-destruct ship").clicked() {
-                                order = Some(Maneuver::SelfDestruct);
-                                ui.close_menu();
-                            }
-                        });
-                    }
-                    if ui.button("Turn left").clicked() {
-                        order = Some(Maneuver::Turn(-1))
-                    }
-                    if ui.button("Turn right").clicked() {
-                        order = Some(Maneuver::Turn(1))
-                    }
-                    if ui
-                        .add_enabled(!active.waited && b.order.len() > 1, Button::new("Wait"))
-                        .clicked()
-                    {
-                        order = Some(Maneuver::Wait)
-                    }
-                    if ui.button("Done").clicked() {
-                        order = Some(Maneuver::Done)
-                    }
-                    if ui
-                        .add_enabled(b.can_retreat(active), Button::new("Retreat"))
-                        .clicked()
-                    {
-                        order = Some(Maneuver::Retreat)
+                }
+            }
+            p.text(ui, p.area(400., 9., 90., 15.), "Systems", 12., ACCENT);
+            for (i, line) in [
+                format!("Armor {}/{}", active.armor, active.armor_max),
+                format!("Hull {}/{}", active.structure, active.structure_max),
+                format!("Drive {}/{}", active.engines, active.engines_max),
+                format!("Crew {}", active.crew),
+                format!("Shield {}", active.shields[0]),
+            ]
+            .iter()
+            .enumerate()
+            {
+                p.text(
+                    ui,
+                    p.area(400., 27. + i as f32 * 13., 89., 13.),
+                    line,
+                    11.,
+                    Color32::WHITE,
+                );
+            }
+            let map = p.area(499., 10., 123., 105.);
+            let unit = map.size() / vec2(b.size[0] as f32, b.size[1] as f32);
+            let loc =
+                |xy: Cell| map.min + (vec2(xy[0] as f32, xy[1] as f32) + Vec2::splat(0.5)) * unit;
+            for ship in b.ships.iter().filter(|s| s.live()) {
+                ui.painter().circle_filled(
+                    loc(ship.position),
+                    if ship.id == active.id { 4. } else { 2.8 },
+                    if ship.owner == human { ACCENT } else { AMBER },
+                );
+            }
+            for salvo in &b.projectiles {
+                ui.painter()
+                    .circle_filled(loc(salvo.position), 1.7, Color32::WHITE);
+            }
+            let r = plate(ui, map, "overview", "Recenter on this sector");
+            if r.clicked()
+                && let Some(pt) = r.interact_pointer_pos()
+            {
+                let xy = (pt - map.min) / unit;
+                center = Some([xy.x as i32, xy.y as i32]);
+            }
+        };
+        TopBottomPanel::bottom("battle console")
+            .frame(Frame::NONE.fill(Color32::BLACK))
+            .exact_height((ctx.screen_rect().height() * 0.26).clamp(140., 255.))
+            .show(ctx, draw_console);
+        if self.options {
+            Modal::new("battle options".into()).show(ctx, |ui| {
+                ui.heading("Battle options");
+                if ui.button("Fit battlefield").clicked() {
+                    fit = true;
+                    self.options = false;
+                }
+                if ui.button("Fast finish").clicked() {
+                    control = Some(TacticalCommand::Finish);
+                    self.options = false;
+                }
+                if friendly && active.ship.ship_id().is_some() {
+                    ui.menu_button("Scuttle", |ui| {
+                        if ui.button("Self-destruct ship").clicked() {
+                            order = Some(Maneuver::SelfDestruct);
+                            self.options = false;
+                            ui.close_menu();
+                        }
+                    });
+                }
+                ui.horizontal(|ui| {
+                    for (label, act) in [("Save", MenuAction::Save), ("Load", MenuAction::Load)] {
+                        if ui.button(label).clicked() {
+                            menu = Some(act);
+                            self.options = false;
+                        }
                     }
                 });
-                if ui.button("Fit view").clicked() {
-                    self.pan = Vec2::ZERO;
-                    self.zoom = 1.;
+                if ui.button("Return to battle").clicked() {
+                    self.options = false;
                 }
             });
-            ui.small(
-                "Click a vessel to inspect. Click a lit cell to move. Scroll to zoom, drag to pan.",
-            );
-        });
+        }
+        if self.boarding
+            && let Some(t) = chosen
+        {
+            Modal::new("boarding party".into()).show(ctx, |ui| {
+                ui.heading(format!("Board {}", t.name));
+                ui.add(Slider::new(&mut self.party, 1..=active.crew.div_ceil(2)).text("Crew"));
+                ui.horizontal(|ui| {
+                    for (label, raid) in [("Raid", true), ("Capture", false)] {
+                        if ui.button(label).clicked() {
+                            order = Some(Maneuver::Board {
+                                target: t.id,
+                                party: self.party,
+                                raid,
+                            });
+                            self.boarding = false;
+                        }
+                    }
+                    if ui.button("Cancel").clicked() {
+                        self.boarding = false;
+                    }
+                });
+            });
+        }
         CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
             let (response, p) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
             let r = response.rect;
@@ -313,6 +439,15 @@ impl Battlefield {
             let unit = (r.width() / (b.size[0] + 1) as f32)
                 .min(r.height() / (b.size[1] + 1) as f32)
                 * self.zoom;
+            let midpoint = vec2((b.size[0] - 1) as f32, (b.size[1] - 1) as f32) * 0.5;
+            if let Some(xy) = center {
+                self.pan = (midpoint - vec2(xy[0] as f32, xy[1] as f32)) * unit;
+            }
+            if fit {
+                self.zoom = 1.;
+                self.pan = Vec2::ZERO;
+                ctx.request_repaint();
+            }
             let origin = r.center() + self.pan
                 - vec2((b.size[0] - 1) as f32, (b.size[1] - 1) as f32) * unit / 2.;
             let at = |xy: Cell| origin + vec2(xy[0] as f32, xy[1] as f32) * unit;
@@ -373,49 +508,8 @@ impl Battlefield {
                 };
                 let size = unit * (0.85 + 0.10 * s.hull as f32);
                 let folded = [0, 1, 2, 1, 0, 1, 2, 1][s.facing as usize];
-                let tex = match &s.ship {
-                    CombatObject::Ship(id) => {
-                        let Some(ship) = g.combat_ship(*id) else {
-                            continue;
-                        };
-                        let builder = ship.builder.unwrap_or(ship.owner);
-                        if let Some(frames) = g
-                            .encounter_picture(ship)
-                            .and_then(|p| a.monster_hulls.get(&p))
-                        {
-                            &frames[folded]
-                        } else {
-                            let variant = ship
-                                .fitted
-                                .as_ref()
-                                .map_or(0, |f| usize::from(f.fit.picture_variant % 8));
-                            let shape = if s.hull < 5 { s.hull * 8 + variant } else { 43 };
-                            let color = g
-                                .empires()
-                                .get(&builder)
-                                .map_or(builder.0 as usize % 8, |e| Art::livery(e.color_rgb));
-                            &a.combat_hulls[color * 44 + shape][folded]
-                        }
-                    }
-                    CombatObject::Installation { colony, building } => {
-                        let p = &g.planets()[&g.colonies()[colony].planet_id];
-                        if s.ship.surface() {
-                            &a.planets[p.climate as usize * 5 + p.size as usize]
-                        } else {
-                            let tier = c
-                                .equipment
-                                .orbitals
-                                .iter()
-                                .position(|o| &o.building == building)
-                                .unwrap_or(0)
-                                .min(2);
-                            &a.combat_hulls[Art::livery(
-                                g.empires()[&g.colonies()[colony].owner].color_rgb,
-                            ) * 44
-                                + 40
-                                + tier][0]
-                        }
-                    }
+                let Some(tex) = hull(g, c, a, s, folded) else {
+                    continue;
                 };
                 let ratio = tex.size_vec2() / tex.size_vec2().max_elem();
                 let x = if (3..=6).contains(&s.facing) {
@@ -499,23 +593,125 @@ impl Battlefield {
                     Stroke::new(1.8_f32, Color32::from_rgba_unmultiplied(255, 195, 87, 170)),
                 );
             }
-            if response.clicked()
+            if (response.clicked() || response.secondary_clicked())
                 && let Some(pt) = response.interact_pointer_pos()
             {
                 let cell = (pt - origin) / unit;
                 let xy = [cell.x.round() as i32, cell.y.round() as i32];
                 if let Some(s) = b.ships.iter().find(|s| s.live() && s.position == xy) {
-                    self.selected = Some(s.id)
-                } else if friendly && self.teleport {
+                    if self.scan || response.secondary_clicked() {
+                        self.detail = Some(s.id);
+                        self.scan = false;
+                    } else if friendly
+                        && s.owner != active.owner
+                        && self.aimed == Some(s.id)
+                        && self.selected == Some(s.id)
+                        && !legal.is_empty()
+                    {
+                        order = Some(Maneuver::Fire {
+                            banks: legal.clone(),
+                            target: s.id,
+                        });
+                    } else if s.owner != active.owner {
+                        self.selected = Some(s.id);
+                        self.aimed = Some(s.id);
+                    } else {
+                        self.detail = Some(s.id);
+                    }
+                } else if response.secondary_clicked() && friendly && active.movement > 0 {
+                    let diff = (heading(active.position, xy) + 8 - active.facing) % 8;
+                    if diff != 0 {
+                        order = Some(Maneuver::Turn(if diff <= 4 { 1 } else { -1 }));
+                    }
+                } else if response.clicked() && friendly && self.teleport {
                     order = Some(Maneuver::Teleport(xy));
                     self.teleport = false;
-                } else if friendly && reachable.contains(&xy) {
+                } else if response.clicked() && friendly && reachable.contains(&xy) {
                     order = Some(Maneuver::Move(xy));
                 }
             }
         });
+        if let Some(t) = self.detail.and_then(|id| b.ships.get(id.0)) {
+            Modal::new("scan detail".into())
+                .frame(Frame::NONE.fill(Color32::BLACK))
+                .show(ctx, |ui| {
+                    let height = (ctx.screen_rect().height() * 0.81).min(535.);
+                    let (rect, _) =
+                        ui.allocate_exact_size(vec2(height * 341. / 406., height), Sense::hover());
+                    picture(ui, &a.battle_detail, rect);
+                    let p = Panel::new(rect, vec2(341., 406.));
+                    let inner = p.area(17., 16., 307., 374.);
+                    ui.painter()
+                        .rect_filled(inner, 1., Color32::from_rgb(11, 18, 28));
+                    ui.scope_builder(UiBuilder::new().max_rect(inner.shrink(8.)), |ui| {
+                        ui.heading(&t.name);
+                        ui.label(g.combatant_name(t.owner));
+                        if let Some(tex) = hull(g, c, a, t, 0) {
+                            let (_, r) =
+                                ui.allocate_space(vec2(ui.available_width(), height * 0.18));
+                            fitted(ui, tex, r);
+                        }
+                        ScrollArea::vertical()
+                            .max_height(height * 0.47)
+                            .show(ui, |ui| {
+                                stats(ui, t);
+                                ui.separator();
+                                for bank in &t.banks {
+                                    let row = ui.label(format!(
+                                        "{} × {} · {:?}",
+                                        bank.working,
+                                        bank.fit.weapon.replace('_', " "),
+                                        bank.fit.arc
+                                    ));
+                                    if row.secondary_clicked() {
+                                        self.help = Some(format!(
+                                            "{} · {:?}\n{}",
+                                            bank.fit.weapon.replace('_', " "),
+                                            bank.fit.arc,
+                                            crate::designer::description(a, c, &bank.fit.weapon)
+                                        ));
+                                    }
+                                }
+                                for sys in &t.specials {
+                                    ui.label(sys.replace('_', " "));
+                                }
+                            });
+                        if ui.button("Return to battle").clicked() {
+                            self.detail = None;
+                        }
+                    });
+                });
+            if previous_detail == Some(t.id)
+                && self.help.is_none()
+                && (ctx.input(|i| i.pointer.primary_clicked())
+                    || ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)))
+            {
+                self.detail = None;
+            }
+        }
+        if let Some(help) = self.help.clone() {
+            Modal::new("battle help".into()).show(ctx, |ui| {
+                ui.heading("Combat help");
+                ui.label(help);
+                if ui.button("Close").clicked()
+                    || ctx.input(|i| i.key_pressed(Key::Escape) || i.key_pressed(Key::Enter))
+                {
+                    self.help = None;
+                }
+            });
+        }
+        let paused = self.detail.is_some()
+            || self.help.is_some()
+            || self.options
+            || self.boarding
+            || self.scan;
         let now = ctx.input(|i| i.time);
-        if menu.is_none() && control.is_none() && order.is_none() && (!friendly || self.auto) {
+        if !paused
+            && menu.is_none()
+            && control.is_none()
+            && order.is_none()
+            && (!friendly || self.auto)
+        {
             if now >= self.next_pilot {
                 control = Some(TacticalCommand::Pilot);
                 self.next_pilot = now + 0.23
@@ -564,4 +760,56 @@ fn stats(ui: &mut Ui, s: &BattleShip) {
         "Shields  F {}   R {}   A {}   L {}",
         s.shields[0], s.shields[1], s.shields[2], s.shields[3]
     ));
+}
+
+const FACES: [&str; 4] = ["front", "right", "aft", "left"];
+const HEADINGS: [&str; 8] = ["E", "SE", "S", "SW", "W", "NW", "N", "NE"];
+fn hull<'a>(
+    g: &GameState,
+    c: &ContentRegistry,
+    a: &'a Art,
+    s: &BattleShip,
+    folded: usize,
+) -> Option<&'a TextureHandle> {
+    Some(match &s.ship {
+        CombatObject::Ship(id) => {
+            let ship = g.combat_ship(*id)?;
+            let builder = ship.builder.unwrap_or(ship.owner);
+            if let Some(frames) = g
+                .encounter_picture(ship)
+                .and_then(|p| a.monster_hulls.get(&p))
+            {
+                &frames[folded]
+            } else {
+                let variant = ship
+                    .fitted
+                    .as_ref()
+                    .map_or(0, |f| usize::from(f.fit.picture_variant % 8));
+                let shape = if s.hull < 5 { s.hull * 8 + variant } else { 43 };
+                let color = g
+                    .empires()
+                    .get(&builder)
+                    .map_or(builder.0 as usize % 8, |e| Art::livery(e.color_rgb));
+                &a.combat_hulls[color * 44 + shape][folded]
+            }
+        }
+        CombatObject::Installation { colony, building } => {
+            let p = &g.planets()[&g.colonies()[colony].planet_id];
+            if s.ship.surface() {
+                &a.planets[p.climate as usize * 5 + p.size as usize]
+            } else {
+                let tier = c
+                    .equipment
+                    .orbitals
+                    .iter()
+                    .position(|o| &o.building == building)
+                    .unwrap_or(0)
+                    .min(2);
+                &a.combat_hulls[Art::livery(g.empires()[&g.colonies()[colony].owner].color_rgb)
+                    * 44
+                    + 40
+                    + tier][0]
+            }
+        }
+    })
 }

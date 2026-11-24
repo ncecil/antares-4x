@@ -57,7 +57,7 @@ fn text(ui: &Ui, a: &Art, r: Rect, value: impl AsRef<str>, color: Color32) {
         Align::Min,
     );
 }
-fn description<'a>(a: &'a Art, c: &'a ContentRegistry, id: &str) -> &'a str {
+pub(crate) fn description<'a>(a: &'a Art, c: &'a ContentRegistry, id: &str) -> &'a str {
     c.techs()
         .get(id)
         .and_then(|t| {
