@@ -23,6 +23,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M15 — Turn Summary and news** | Ready for independent review and human playtest | Visit a completed colony, acknowledge discoveries, watch the GNN studio or read a crisis over the galaxy. |
 | **M16 — Tactical battle and occupation** | Ready for independent review and human playtest | Aim and inspect at Wazn, follow fire and shield damage, then decide the fate of Alderamin 2 and inspect the surviving fleet. |
 | **M17 — Council, ending films, Score and Hall** | Ready for independent review and human playtest | Hear each delegate, decide the ruling, play the films and follow a campaign score into the persistent Hall of Fame. |
+| **M18 — Save compatibility and secondary controls** | Ready for independent review and human playtest | Reopen historical campaigns, repair an ordered pack load, inspect shipyard orders and operate the tactical dialogs. |
 
 ## Launch
 
@@ -40,6 +41,47 @@ cargo run -p antares-app -- --save saves/quicksave.json
 ```
 
 **Game → Save** and **Load Game** show nine named manual slots and a reserved **Continue** checkpoint in the active profile. For older playtests that refer to `saves/quicksave.json`, select **Quicksave** and then **Save** or **Load**. That path is relative to the working directory. The CLI accepts either kind of save.
+
+## Milestone 18 save compatibility and secondary controls
+
+Allow ten minutes for the main route. Run these commands from the checkout. The temporary directory holds every new checkpoint, named slot, ranking and quicksave. Resize the window to **820×560** and **1600×900** during the replay.
+
+```bash
+repo="$PWD"
+cargo build -p antares-app
+app="$repo/target/debug/antares-app"
+m8="$repo/.local/playtests/m8-a431a4d"
+run=$(mktemp -d)
+export ANTARES_PROFILE_DIR="$run/profile" ANTARES_MOD_DIR="$repo/mods"
+mkdir -p "$ANTARES_PROFILE_DIR/saves"
+cp "$m8/human-earned/start.json" "$ANTARES_PROFILE_DIR/continue.json"
+cp "$m8/aerial-earned/start.json" "$ANTARES_PROFILE_DIR/saves/slot-1.json"
+cd "$run"
+"$app"
+```
+
+1. **Continue and repair a named slot.** Press **C** at the title to open the Human campaign at Sol. Open **Game → Load Game**, select **1 Iris**, then **Load → Change packs**. Try **Apply order** with vanilla alone, then Escape. Iris remains selected. Choose **Change packs → Add heliograph → Apply order**. The campaign opens at Cirrus. The two originals stay in the archive.
+2. **Read the two scores.** Close the client. Run each command below separately. Press Space twice, once for each film. The Human ledger reads **443**, the Aerial ledger **321**. The long-name copy also scores 321. **Hall of Fame** uses the disposable profile.
+
+   ```bash
+   "$app" --save "$m8/human-earned/ending.json"
+   "$app" --pack "$repo/mods/heliograph" --save "$m8/aerial-earned/ending.json"
+   "$app" --pack "$repo/mods/heliograph" --save "$repo/.local/playtests/m17/long-aerial.json"
+   ```
+
+3. **Check title tools and installation repair.** Launch `"$app" --data-dir "$run/missing"`. Enter the installed MOO2 data directory and press Enter. At the title choose **Audio**, drag each slider, toggle mute, press Escape and reopen Audio to check the saved values. Under **New Game**, enter **731** for Seed, enable Ship initiative, choose Accept and back out of race selection. Both values remain. To check order editing, create a second empty overlay with the commands below. Launch with both packs, open **Packs**, move the second pack **Up**, apply and reopen the panel. Move it back and Cancel to check that the applied order survives.
+
+   ```bash
+   mkdir -p "$run/second"
+   printf 'schema=1\nid="second"\nversion="1"\n' > "$run/second/pack.toml"
+   "$app" --pack "$repo/mods/heliograph" --pack "$run/second"
+   ```
+
+4. **Inspect research and a physical refit.** Launch `"$app" --save "$repo/saves/m3/modernization.json"`. Press **R**, right-click **Assault Shuttles**, scroll its description, and Return. Escape to the galaxy. Click Food, choose **Inspect colonies**, scroll to **Xami 3** and click its production. Open **Refit → Fleet orders**, filter for Courier and inspect #16. Return to the yard. Choose **Refit**, click Courier 17 in the first bay, select **Courier II** and accept the 20 PP quote. Open **Fleet orders**, filter for Courier and choose **Remove refit → No**. Return to the yard and click the reserved queue entry twice. Decline to keep the ship, or accept on this disposable replay to see Trade Goods move to the head.
+5. **Operate a battle.** Launch `"$app" --save "$repo/saves/m4/tactical.json"`. Click the **Target** field and select Battleship 2. Right-click the laser bank for help. Open **Battle log**, then Return. Press **O**, try a display switch and Fit. Reopen Options, choose **Self destruct** and decline. Turn the frigate once, save from Options, press **W**, then load from Options to recover the same actor and facing. **Z → No** returns to manual play. With `--save "$repo/saves/m4/boarding.json"`, press **B**, adjust Crew and cancel. Repeat, capture with ten crew, then **Z → Yes** to see the battle result.
+6. **Check overlapping fleets.** On this workstation run `"$app" --save "$repo/.local/playtests/m18/three-fleets.json"`. This controlled copy places three visible fleets at Sol. Press F2 and Escape to center and close the inspector. Click **+1**, Escape, reopen and select **Human fleet 2**. Right-click its first portrait to inspect **Battleship 9 (#8)**. Return goes to the same fleet. For an ordinary pre-battle decision, open `--save "$repo/saves/m4/strategic.json"`, save, and choose **Pass this target**. Relaunch and choose **Declare war and engage** to reach the Wazn survivors.
+
+[Installed captures and verification logs](.local/playtests/m18/) · [Original screen gallery](.local/references/moo2/index.html) · [Comparison notes](docs/presentation-audit.md#m18-save-compatibility)
 
 ## Milestone 17 Council, ending films, Score and Hall
 
@@ -585,7 +627,7 @@ cargo run -p antares-app -- --save saves/m3/modernization.json
 
 Advanced, Tactical, Human, Medium, two empires, seed 1. On turn 46 the treasury holds **1,935 BC**, with **31 of 29 command** in use. Xami 3 built Courier 17 and Vanguard 18. Vanguard is on duty at Rhombus. After earning Stealth Field the empire published Courier II. Both existing frigates still carry their original laser fit.
 
-1. Open **Fleets** and type **Courier** in **Find ship**. Click **Courier 17** (#16). The roster selects Xami 3 and Courier II. Compare its **24 PP** installed fit with the **34 PP** replacement. Refit costs **20 PP** and the estimate is **seven turns**. Search for **Vanguard** to inspect the unchanged sister (#17).
+1. Open **Colonies**, scroll to Xami 3 and click its production. Choose **Refit → Fleet orders** and type **Courier** in **Find ship**. Click **Courier 17** (#16). The roster selects Xami 3 and Courier II. Compare its **24 PP** installed fit with the **34 PP** replacement. Refit costs **20 PP** and the estimate is **seven turns**. Search for **Vanguard** to inspect the unchanged sister (#17).
 2. Select Courier again and choose **Refit this ship…**. Cancel once and verify the ship is still available. Confirm the second time. The order replaces the first Trade Goods entry. The yard holds #16 and the empire uses 30 command.
 3. In the same window choose **Buy Refit Courier 17 … for 80 BC**. Cancel, then accept. The treasury falls to **1,855 BC** and Courier remains in the yard. Return to the map. Use **Save**, then **Load**, then advance one turn. Open the refit report. It takes you to **Courier 17, #16**, with its laser, Stealth Field and **8 space free**. Trade Goods follows at Xami. Industry alone returns the same ship on turn 53.
 4. To compare a new hull, relaunch the checkpoint. Open **Home colony** (Rhombus 1) → **Change**. Remove Trade Goods from the build list, select **Courier II** in Ships, choose **Add to build list**, then **OK**. Advance two turns. The launch report opens **Courier II 19 (#18)**. Rhombus sends it toward Xami under its saved relocation order. The veteran stays available and command usage rises to **32**.

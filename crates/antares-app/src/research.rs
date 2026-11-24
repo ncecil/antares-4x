@@ -335,25 +335,17 @@ impl Selector {
                 }
             });
         if let Some(t) = self.help.as_ref().and_then(|id| c.techs().get(id)) {
-            let modal = Modal::new("research help".into()).show(ctx, |ui| {
-                ui.set_width(390_f32.min(ctx.screen_rect().width() - 60.));
-                ui.heading(app_name(c, e, t));
-                ui.label(format!("{} · {} RP", t.field, e.research_cost(c, t)));
-                let fallback = t.effects.unlocks.join(", ");
-                let body = t
-                    .description
-                    .as_deref()
-                    .or_else(|| {
-                        t.application
-                            .and_then(|n| a.help_topics.get(usize::from(n)).map(String::as_str))
-                    })
-                    .unwrap_or(&fallback);
-                ScrollArea::vertical()
-                    .max_height(ctx.screen_rect().height() * 0.45)
-                    .show(ui, |ui| ui.label(body));
-                ui.button("Return").clicked()
-            });
-            if modal.inner || modal.should_close() {
+            let fallback = t.effects.unlocks.join(", ");
+            let body = t
+                .description
+                .as_deref()
+                .or_else(|| {
+                    t.application
+                        .and_then(|n| a.help_topics.get(usize::from(n)).map(String::as_str))
+                })
+                .unwrap_or(&fallback);
+            let text = format!("{} / {} RP\n\n{body}", t.field, e.research_cost(c, t));
+            if crate::management::notice(ctx, a, "research help", &app_name(c, e, t), &text) {
                 self.help = None;
             }
         }

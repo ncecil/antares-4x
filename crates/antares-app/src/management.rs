@@ -263,6 +263,61 @@ pub fn action_key(ui: &mut Ui, a: &Art, label: &str, enabled: bool) -> Response 
     metal_action(&mut row, a, rect, label, enabled)
 }
 
+pub fn choice_menu(ui: &mut Ui, a: &Art, id: &str, caption: &str, body: impl FnOnce(&mut Ui)) {
+    let hit = action_key(ui, a, caption, true);
+    let popup = ui.make_persistent_id(id);
+    if hit.clicked() {
+        ui.memory_mut(|m| m.toggle_popup(popup));
+    }
+    let below = ui.ctx().screen_rect().bottom() - hit.rect.bottom();
+    let side = if below > 160. || below > hit.rect.top() {
+        AboveOrBelow::Below
+    } else {
+        AboveOrBelow::Above
+    };
+    popup_above_or_below_widget(
+        ui,
+        popup,
+        &hit,
+        side,
+        PopupCloseBehavior::CloseOnClick,
+        |ui| {
+            ui.set_min_width(150.);
+            ScrollArea::vertical()
+                .max_height(ui.ctx().screen_rect().height() * 0.4)
+                .show(ui, body);
+        },
+    );
+}
+
+pub fn switch(ui: &mut Ui, a: &Art, caption: &str, value: &mut bool) -> Response {
+    let h = ui.text_style_height(&TextStyle::Body).max(18.);
+    let w = a.fonts[1].width(caption, h).unwrap_or(95.);
+    let (id, rect) = ui.allocate_space(vec2(30. + w, h + 4.));
+    let mut hit = plate(ui, rect, id, caption);
+    if hit.clicked() {
+        *value ^= true;
+        hit.mark_changed();
+    }
+    hit.widget_info(|| {
+        WidgetInfo::selected(WidgetType::Checkbox, ui.is_enabled(), *value, caption)
+    });
+    picture(
+        ui,
+        &a.session_keys[0][usize::from(*value)],
+        Rect::from_center_size(rect.left_center() + vec2(12., 0.), vec2(22., 12.)),
+    );
+    a.fonts[1].paint_aligned(
+        ui.painter(),
+        Rect::from_min_max(rect.min + vec2(28., 0.), rect.max),
+        caption,
+        h,
+        Color32::WHITE,
+        Align::Min,
+    );
+    hit
+}
+
 pub fn session_question(ctx: &Context, a: &Art, title: &str, detail: &str) -> Option<bool> {
     let m = frame_dialog(ctx, a, "session confirmation", vec2(430., 275.), |ui, p| {
         let head = p.area(28., 32., 257., 42.);
@@ -297,6 +352,31 @@ pub fn session_question(ctx: &Context, a: &Art, title: &str, detail: &str) -> Op
     m.inner.or_else(|| m.should_close().then_some(false))
 }
 
+pub fn reading(ui: &mut Ui, a: &Art, text: &str) {
+    let h = ui.text_style_height(&TextStyle::Body).max(16.);
+    if let Some(lines) = a.fonts[1].wrap(text, h, ui.available_width()) {
+        let (r, response) = ui.allocate_exact_size(
+            vec2(ui.available_width(), (h + 4.) * lines.len() as f32),
+            Sense::hover(),
+        );
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
+        for (i, line) in lines.iter().enumerate() {
+            let row =
+                Rect::from_min_size(r.min + vec2(0., (h + 4.) * i as f32), vec2(r.width(), h));
+            a.fonts[1].paint_aligned(
+                ui.painter(),
+                row,
+                line,
+                h,
+                Color32::from_gray(228),
+                Align::Min,
+            );
+        }
+    } else {
+        ui.add(Label::new(RichText::new(text).size(h).color(Color32::from_gray(228))).wrap());
+    }
+}
+
 pub fn notice(ctx: &Context, a: &Art, id: &str, title: &str, body: &str) -> bool {
     let modal = frame_dialog(ctx, a, id, vec2(445., 275.), |ui, p| {
         label(
@@ -311,9 +391,7 @@ pub fn notice(ctx: &Context, a: &Art, id: &str, title: &str, body: &str) -> bool
         let mut child = ui.new_child(UiBuilder::new().max_rect(rect));
         child.set_clip_rect(rect);
         ScrollArea::vertical().show(&mut child, |ui| {
-            ui.vertical_centered(|ui| {
-                ui.add(Label::new(RichText::new(body).color(Color32::LIGHT_GRAY)).wrap())
-            });
+            reading(ui, a, body);
         });
         metal_action(ui, a, p.area(117., 184., 78., 26.), "Return", true).clicked()
             || ui.input(|i| i.key_pressed(Key::Enter))

@@ -640,6 +640,7 @@ impl Campaign {
             && self.colonies.dialog.is_none()
             && !self.research
             && (arrived.is_none() || !matches!(self.screen, Screen::Galaxy))
+            && self.map.fleet_list.is_none()
             && !ctx.memory(|m| m.any_popup_open())
         {
             if key(Key::Escape) {
@@ -851,6 +852,7 @@ impl Campaign {
                         }
                     });
                 });
+                let active = active && self.map.fleet_list.is_none();
                 if active && key(Key::H) {
                     visit = self
                         .game
@@ -1062,17 +1064,31 @@ impl Campaign {
             self.accounts = None;
         }
         if let Some(message) = &self.help {
-            let modal = Modal::new("strategic help".into()).show(ctx, |ui| {
-                ui.set_max_width(350.);
-                ui.label(message);
-                if message.starts_with("Food balance\n") && ui.button("Inspect colonies").clicked()
-                {
-                    self.colonies.focus_food();
-                    self.screen = Screen::Colonies;
-                    return true;
-                }
-                ui.button("Return").clicked()
-            });
+            let (title, body) = message.split_once('\n').unwrap_or(("Galaxy help", message));
+            let modal = super::management::utility_dialog(
+                ctx,
+                a,
+                "strategic help",
+                title,
+                vec2(475., 230.),
+                |ui| {
+                    ScrollArea::vertical()
+                        .max_height(ui.available_height() - 40.)
+                        .show(ui, |ui| super::management::reading(ui, a, body));
+                    ui.horizontal(|ui| {
+                        if title == "Food balance"
+                            && super::management::action_key(ui, a, "Inspect colonies", true)
+                                .clicked()
+                        {
+                            self.colonies.focus_food();
+                            self.screen = Screen::Colonies;
+                            return true;
+                        }
+                        super::management::action_key(ui, a, "Return", true).clicked()
+                    })
+                    .inner
+                },
+            );
             if modal.inner || modal.should_close() {
                 self.help = None;
             }
@@ -1140,15 +1156,25 @@ impl Campaign {
             self.prospects = None;
         }
         if let Some(s) = self.detail.and_then(|id| self.game.ships().get(&id)) {
-            let mut closed = false;
-            let m = Modal::new("ship detail".into()).show(ctx, |ui| {
-                super::prospects::detail(ui, c, s);
-                if let Ok((warp, range)) = self.game.ship_movement(c, s.id) {
-                    ui.label(format!("Speed {warp} pc/turn · Supply range {range} pc"));
-                }
-                closed = ui.button("Return").clicked();
-            });
-            if closed || m.should_close() {
+            let m = super::management::utility_dialog(
+                ctx,
+                a,
+                "ship detail",
+                &s.name,
+                vec2(490., 345.),
+                |ui| {
+                    ScrollArea::vertical()
+                        .max_height(ui.available_height() - 40.)
+                        .show(ui, |ui| {
+                            super::prospects::ship_stats(ui, c, s);
+                            if let Ok((warp, range)) = self.game.ship_movement(c, s.id) {
+                                ui.label(format!("Speed {warp} pc/turn · Supply range {range} pc"));
+                            }
+                        });
+                    super::management::action_key(ui, a, "Return", true).clicked()
+                },
+            );
+            if m.inner || m.should_close() {
                 self.detail = None;
             }
         }

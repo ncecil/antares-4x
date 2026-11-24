@@ -567,6 +567,9 @@ impl Prospects {
 }
 pub fn detail(ui: &mut Ui, c: &ContentRegistry, s: &Ship) {
     ui.heading(&s.name);
+    ship_stats(ui, c, s);
+}
+pub fn ship_stats(ui: &mut Ui, c: &ContentRegistry, s: &Ship) {
     ui.label(format!(
         "Ship {} · {} PP · Crew experience {}",
         s.id.0, s.recorded_price, s.crew_experience

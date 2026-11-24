@@ -1,6 +1,7 @@
 use crate::{
     art::Art,
     designer::{Designer, tech_name},
+    management::{action_key, choice_menu, switch, utility_dialog},
     prospects::detail,
 };
 use antares_sim::*;
@@ -16,6 +17,7 @@ pub struct FleetOps {
     focus: Option<ShipId>,
     revision: Option<DesignId>,
     confirm: Option<PlayerCommand>,
+    removal_from_queue: bool,
     designer: Option<Designer>,
     by_name: bool,
     filter: String,
@@ -27,6 +29,7 @@ impl FleetOps {
         Self {
             yard: Some(yard),
             bay: remove.is_none().then(crate::refit::Bay::default),
+            removal_from_queue: remove.is_some(),
             confirm: remove.map(|ship| PlayerCommand::RemoveRefit { colony: yard, ship }),
             ..Default::default()
         }
@@ -49,17 +52,101 @@ impl FleetOps {
             }
             return open;
         }
-        let modal =
-            Modal::new("fleet operations".into()).show(ctx, |ui| self.panel(ui, g, c, a, cmd));
-        let mut close = modal.inner;
-        if modal.should_close() {
-            if self.confirm.is_some() {
-                self.confirm = None;
-            } else if self.designer.is_none() {
-                close = true;
+        if let Some(d) = &mut self.designer {
+            let done = crate::management::page_modal("yard designer")
+                .frame(Frame::NONE)
+                .show(ctx, |ui| {
+                    ui.set_min_size(ctx.screen_rect().size());
+                    d.show(
+                        ui,
+                        c,
+                        &g.empires()[&g.player_empire()],
+                        a,
+                        self.yard.unwrap(),
+                        cmd,
+                    )
+                })
+                .inner;
+            if done {
+                self.designer = None;
             }
+            return true;
         }
-        !close
+        if let Some(pending) = &self.confirm {
+            let message = match pending {
+                PlayerCommand::BeginRefit { quote: q } => {
+                    let mut text = format!(
+                        "Withdraw {} for refit at {} for {} PP?",
+                        g.ships()[&q.ship].name,
+                        g.colonies()[&q.colony].name,
+                        q.price
+                    );
+                    if let Some(head) = &q.displaced {
+                        text.push_str(&format!(
+                            " Replaces {} at the head of the queue.",
+                            head.label(c)
+                        ));
+                    }
+                    text
+                }
+                PlayerCommand::Buy {
+                    colony_id,
+                    head,
+                    price,
+                } => format!(
+                    "Buy {} at {} for {} BC?",
+                    head.label(c),
+                    g.colonies()[colony_id].name,
+                    price
+                ),
+                PlayerCommand::ScrapShips { quote: q } => format!(
+                    "Scrap {} for {} BC and release {} command?",
+                    q.ships
+                        .iter()
+                        .filter_map(|s| g.ships().get(s))
+                        .map(|s| s.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    q.refund,
+                    q.command
+                ),
+                PlayerCommand::RemoveRefit { colony, ship } => {
+                    let name = g.colonies()[colony]
+                        .build_queue
+                        .iter()
+                        .find_map(|i| match i {
+                            BuildItem::Reserved(r) if r.ship == *ship => {
+                                r.veteran.as_ref().map(|s| s.name.as_str())
+                            }
+                            _ => None,
+                        })
+                        .unwrap_or("ship");
+                    format!("Removing this order destroys {name} and forfeits any paid work.")
+                }
+                _ => return false,
+            };
+            if let Some(yes) =
+                crate::management::session_question(ctx, a, "Confirm fleet order", &message)
+            {
+                let pending = self.confirm.take();
+                if yes {
+                    *cmd = pending;
+                }
+            }
+            return true;
+        }
+        if self.removal_from_queue {
+            return false;
+        }
+        let modal = utility_dialog(
+            ctx,
+            a,
+            "fleet operations",
+            "Shipyard fleet orders",
+            vec2(745., 490.),
+            |ui| self.panel(ui, g, c, a, cmd),
+        );
+        !(modal.inner || modal.should_close())
     }
     fn panel(
         &mut self,
@@ -72,96 +159,14 @@ impl FleetOps {
         let mut return_to_game = false;
         let owner = g.player_empire();
         let e = &g.empires()[&owner];
-        if let Some(d) = &mut self.designer {
-            let size = ui.ctx().screen_rect().size() * 0.90;
-            if ui
-                .allocate_ui(size, |ui| d.show(ui, c, e, a, self.yard.unwrap(), cmd))
-                .inner
-            {
-                self.designer = None;
-            }
-            return false;
-        }
-        ui.set_width((ui.ctx().screen_rect().width() * 0.86).min(820.));
-        if let Some(pending) = &self.confirm {
-            ui.heading("Confirm fleet order");
-            match pending {
-                PlayerCommand::BeginRefit { quote: q } => {
-                    ui.label(format!(
-                        "Withdraw {} for refit at {} for {} PP?",
-                        g.ships()[&q.ship].name,
-                        g.colonies()[&q.colony].name,
-                        q.price
-                    ));
-                    if let Some(head) = &q.displaced {
-                        ui.label(format!(
-                            "Replaces {} at the head of the queue.",
-                            head.label(c)
-                        ));
-                    }
-                }
-                PlayerCommand::Buy {
-                    colony_id,
-                    head,
-                    price,
-                } => {
-                    ui.label(format!(
-                        "Buy {} at {} for {} BC?",
-                        head.label(c),
-                        g.colonies()[colony_id].name,
-                        price
-                    ));
-                }
-                PlayerCommand::ScrapShips { quote: q } => {
-                    ui.label(format!(
-                        "Scrap {} for {} BC and release {} command?",
-                        q.ships
-                            .iter()
-                            .filter_map(|s| g.ships().get(s))
-                            .map(|s| s.name.as_str())
-                            .collect::<Vec<_>>()
-                            .join(", "),
-                        q.refund,
-                        q.command
-                    ));
-                }
-                PlayerCommand::RemoveRefit { colony, ship } => {
-                    let name = g.colonies()[colony]
-                        .build_queue
-                        .iter()
-                        .find_map(|i| match i {
-                            BuildItem::Reserved(r) if r.ship == *ship => {
-                                r.veteran.as_ref().map(|s| s.name.as_str())
-                            }
-                            _ => None,
-                        })
-                        .unwrap_or("ship");
-                    ui.label(format!(
-                        "Removing this order destroys {name} and forfeits any paid work."
-                    ));
-                }
-                _ => {}
-            }
-            ui.horizontal(|ui| {
-                if ui.button("Confirm").clicked() {
-                    *cmd = self.confirm.take();
-                }
-                if ui.button("Cancel").clicked() {
-                    self.confirm = None;
-                }
-            });
-            return false;
-        }
-        ui.set_height(ui.ctx().screen_rect().height() * 0.84);
         ui.horizontal(|ui| {
-            ui.heading("Fleet operations");
             if let Ok(s) = g.empire_summary(c, owner) {
                 ui.label(format!(
                     "{} BC   ·   {} / {} command",
                     e.treasury, s.command_used, s.command_capacity
                 ));
             }
-            if ui.button("Return").clicked() {
+            if action_key(ui, a, "Return to yard", true).clicked() {
                 return_to_game = true;
             }
         });
@@ -208,19 +213,21 @@ impl FleetOps {
             });
         }
         ui.horizontal_wrapped(|ui| {
-            ComboBox::from_label("Shipyard")
-                .selected_text(
-                    self.yard
-                        .and_then(|id| g.colonies().get(&id))
-                        .map_or("All fleets", |c| c.name.as_str()),
-                )
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.yard, None, "All fleets");
-                    for col in g.colonies().values().filter(|col| col.owner == owner) {
-                        ui.selectable_value(&mut self.yard, Some(col.id), &col.name);
+            let yard = self
+                .yard
+                .and_then(|id| g.colonies().get(&id))
+                .map_or("All fleets", |col| col.name.as_str());
+            choice_menu(ui, a, "yard picker", &format!("Shipyard / {yard}"), |ui| {
+                if action_key(ui, a, "All fleets", true).clicked() {
+                    self.yard = None;
+                }
+                for col in g.colonies().values().filter(|col| col.owner == owner) {
+                    if action_key(ui, a, &col.name, true).clicked() {
+                        self.yard = Some(col.id);
                     }
-                });
-            ui.checkbox(&mut self.by_name, "Sort by name");
+                }
+            });
+            switch(ui, a, "Sort by name", &mut self.by_name);
             ui.add(
                 TextEdit::singleline(&mut self.filter)
                     .hint_text("Find ship")
@@ -240,7 +247,7 @@ impl FleetOps {
         }
         ScrollArea::vertical()
             .id_salt("ship roster")
-            .max_height(ui.ctx().screen_rect().height() * 0.24)
+            .max_height(ui.available_height() * 0.40)
             .show(ui, |ui| {
                 for s in ships {
                     let f = g.fleet_of(s.id).unwrap();
@@ -259,23 +266,35 @@ impl FleetOps {
                     };
                     ui.horizontal(|ui| {
                         let mut selected = self.selected.contains(&s.id);
-                        if ui.checkbox(&mut selected, "").changed() {
+                        if switch(ui, a, "", &mut selected)
+                            .on_hover_text(format!("Select {}", s.name))
+                            .changed()
+                        {
                             if selected {
                                 self.selected.insert(s.id);
                             } else {
                                 self.selected.remove(&s.id);
                             }
                         }
-                        if ui
-                            .selectable_label(
-                                self.focus == Some(s.id),
-                                format!(
-                                    "{}    #{}    ·    {}    ·    {} PP",
-                                    s.name, s.id.0, place, s.recorded_price
-                                ),
-                            )
-                            .clicked()
-                        {
+                        let label = format!(
+                            "{}  #{} / {} / {} PP",
+                            s.name, s.id.0, place, s.recorded_price
+                        );
+                        let (_, rect) = ui.allocate_space(vec2(ui.available_width(), 25.));
+                        let hit = crate::art::plate(ui, rect, s.id, &label);
+                        a.fonts[1].paint_aligned(
+                            ui.painter(),
+                            rect,
+                            &label,
+                            18.,
+                            if self.focus == Some(s.id) {
+                                crate::art::AMBER
+                            } else {
+                                Color32::WHITE
+                            },
+                            Align::Min,
+                        );
+                        if hit.clicked() {
                             self.focus = Some(s.id);
                             self.revision = s
                                 .fitted
@@ -302,7 +321,8 @@ impl FleetOps {
                                     "{} · {} · #{} · {} PP",
                                     col.name, r.name, r.ship.0, r.price
                                 ));
-                                if r.veteran.is_some() && ui.small_button("Remove refit…").clicked()
+                                if r.veteran.is_some()
+                                    && action_key(ui, a, "Remove refit", true).clicked()
                                 {
                                     self.confirm = Some(PlayerCommand::RemoveRefit {
                                         colony: col.id,
@@ -316,19 +336,23 @@ impl FleetOps {
             });
         self.selected.retain(|id| g.ships().contains_key(id));
         if let Ok(offer) = g.scrap_offer(c, owner, &self.selected)
-            && ui
-                .button(format!(
+            && action_key(
+                ui,
+                a,
+                &format!(
                     "Scrap selected…   +{} BC   −{} command",
                     offer.refund, offer.command
-                ))
-                .clicked()
+                ),
+                true,
+            )
+            .clicked()
         {
             self.confirm = Some(PlayerCommand::ScrapShips { quote: offer });
         }
         ui.separator();
         ScrollArea::vertical()
             .id_salt("ship orders")
-            .max_height(ui.ctx().screen_rect().height() * 0.45)
+            .max_height(ui.available_height())
             .show(ui, |ui| {
                 if let Some(s) = self.focus.and_then(|id| g.ships().get(&id)) {
                     detail(ui, c, s);
@@ -352,33 +376,40 @@ impl FleetOps {
                     if let Some(y) = yard {
                         let fits = s.fitted.as_ref();
                         ui.horizontal_wrapped(|ui| {
-                            ComboBox::from_label("Refit design")
-                                .selected_text(
-                                    self.revision
-                                        .and_then(|id| e.library.get(&id))
-                                        .map_or("Choose revision", |entry| {
-                                            entry.current.fit.name.as_str()
-                                        }),
-                                )
-                                .show_ui(ui, |ui| {
+                            let name = self
+                                .revision
+                                .and_then(|id| e.library.get(&id))
+                                .map_or("Choose revision", |d| d.current.fit.name.as_str());
+                            choice_menu(
+                                ui,
+                                a,
+                                "yard refit design",
+                                &format!("Refit / {name}"),
+                                |ui| {
                                     for d in e.library.values().filter(|d| {
                                         !d.retired
                                             && fits
                                                 .is_some_and(|f| f.fit.hull == d.current.fit.hull)
                                     }) {
-                                        ui.selectable_value(
-                                            &mut self.revision,
-                                            Some(d.current.id),
-                                            format!(
-                                                "{} · rev {}",
+                                        if action_key(
+                                            ui,
+                                            a,
+                                            &format!(
+                                                "{} / rev {}",
                                                 d.current.fit.name, d.current.revision
                                             ),
-                                        );
+                                            true,
+                                        )
+                                        .clicked()
+                                        {
+                                            self.revision = Some(d.current.id);
+                                        }
                                     }
-                                });
+                                },
+                            );
                             if e.ship_rules == ShipRules::Tactical
                                 && let Some(id) = self.revision
-                                && ui.button("Customize…").clicked()
+                                && action_key(ui, a, "Customize", true).clicked()
                             {
                                 self.designer = Some(Designer::new(c, e, Some(id)));
                             }
@@ -410,7 +441,7 @@ impl FleetOps {
                                         "Replacement {} PP   ·   Refit {} PP   ·   Offline {eta}",
                                         q.design.price, q.price
                                     ));
-                                    if ui.button("Refit this ship…").clicked() {
+                                    if action_key(ui, a, "Refit this ship", true).clicked() {
                                         self.confirm =
                                             Some(PlayerCommand::BeginRefit { quote: Box::new(q) });
                                     }
@@ -423,20 +454,22 @@ impl FleetOps {
                     }
                 }
                 ui.separator();
-                ComboBox::from_label("Destination")
-                    .selected_text(
-                        self.destination
-                            .map_or("Select system".into(), |id| g.stars()[&id].name.clone()),
-                    )
-                    .show_ui(ui, |ui| {
+                let dest = self
+                    .destination
+                    .map_or("Select system", |id| g.stars()[&id].name.as_str());
+                choice_menu(
+                    ui,
+                    a,
+                    "yard destination",
+                    &format!("Destination / {dest}"),
+                    |ui| {
                         for id in &e.explored_stars {
-                            ui.selectable_value(
-                                &mut self.destination,
-                                Some(*id),
-                                &g.stars()[id].name,
-                            );
+                            if action_key(ui, a, &g.stars()[id].name, true).clicked() {
+                                self.destination = Some(*id);
+                            }
                         }
-                    });
+                    },
+                );
                 if let Some(y) = yard {
                     ui.label(format!(
                         "{} completions go to {}",
@@ -445,13 +478,17 @@ impl FleetOps {
                             .map_or("local orbit", |id| g.stars()[&id].name.as_str())
                     ));
                     ui.horizontal(|ui| {
-                        if self.destination.is_some() && ui.button("Set relocation").clicked() {
+                        if self.destination.is_some()
+                            && action_key(ui, a, "Set relocation", true).clicked()
+                        {
                             *cmd = Some(PlayerCommand::Relocate {
                                 colony: y.id,
                                 target: self.destination,
                             });
                         }
-                        if y.relocation.is_some() && ui.button("Clear relocation").clicked() {
+                        if y.relocation.is_some()
+                            && action_key(ui, a, "Clear relocation", true).clicked()
+                        {
                             *cmd = Some(PlayerCommand::Relocate {
                                 colony: y.id,
                                 target: None,
@@ -459,14 +496,13 @@ impl FleetOps {
                         }
                     });
                     if let Ok((head, price)) = g.buy_quote(c, y.id)
-                        && ui
-                            .button(format!(
-                                "Buy {} at {} for {} BC…",
-                                head.label(c),
-                                y.name,
-                                price
-                            ))
-                            .clicked()
+                        && action_key(
+                            ui,
+                            a,
+                            &format!("Buy {} at {} for {} BC…", head.label(c), y.name, price),
+                            true,
+                        )
+                        .clicked()
                     {
                         self.confirm = Some(PlayerCommand::Buy {
                             colony_id: y.id,
@@ -477,13 +513,13 @@ impl FleetOps {
                 }
                 if let (Some(dest), Some(f)) =
                     (self.destination, self.focus.and_then(|id| g.fleet_of(id)))
-                    && ui
-                        .button(format!(
-                            "Send fleet {} to {}",
-                            f.id.0,
-                            g.stars()[&dest].name
-                        ))
-                        .clicked()
+                    && action_key(
+                        ui,
+                        a,
+                        &format!("Send fleet {} to {}", f.id.0, g.stars()[&dest].name),
+                        true,
+                    )
+                    .clicked()
                 {
                     *cmd = Some(PlayerCommand::MoveFleet {
                         fleet_id: f.id,

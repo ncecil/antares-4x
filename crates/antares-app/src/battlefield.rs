@@ -3,6 +3,7 @@ use crate::{
     art::{ACCENT, AMBER, Art, Panel, picture, plate},
     campaign::MenuAction,
     console::face,
+    management::{action_key, utility_dialog},
 };
 use antares_sim::*;
 use eframe::egui::*;
@@ -221,30 +222,38 @@ impl Battlefield {
                 }
             });
         if self.choose_target {
-            Modal::new("target roster".into()).show(ctx, |ui| {
-                ui.heading("Select target");
-                ScrollArea::vertical()
-                    .max_height(ctx.screen_rect().height() * 0.6)
-                    .show(ui, |ui| {
-                        for t in b
-                            .ships
-                            .iter()
-                            .filter(|t| t.live() && t.owner != active.owner)
-                        {
-                            let (r, _) = ui.allocate_exact_size(vec2(260., 32.), Sense::hover());
-                            ui.push_id(t.id.0, |ui| {
-                                if display::key(ui, a, r, &t.name, true).clicked() {
-                                    self.selected = Some(t.id);
-                                    self.aimed = None;
-                                    self.choose_target = false;
-                                }
-                            });
-                        }
-                    });
-                if ui.button("Cancel").clicked() || key(Key::Escape) {
-                    self.choose_target = false;
-                }
-            });
+            let modal = utility_dialog(
+                ctx,
+                a,
+                "target roster",
+                "Select target",
+                vec2(370., 275.),
+                |ui| {
+                    ScrollArea::vertical()
+                        .max_height(ui.available_height() - 40.)
+                        .show(ui, |ui| {
+                            for t in b
+                                .ships
+                                .iter()
+                                .filter(|t| t.live() && t.owner != active.owner)
+                            {
+                                let (r, _) =
+                                    ui.allocate_exact_size(vec2(260., 32.), Sense::hover());
+                                ui.push_id(t.id.0, |ui| {
+                                    if display::key(ui, a, r, &t.name, true).clicked() {
+                                        self.selected = Some(t.id);
+                                        self.aimed = None;
+                                        self.choose_target = false;
+                                    }
+                                });
+                            }
+                        });
+                    action_key(ui, a, "Cancel", true).clicked()
+                },
+            );
+            if modal.inner || modal.should_close() {
+                self.choose_target = false;
+            }
         }
         TopBottomPanel::bottom("tactical feedback")
             .frame(Frame::NONE.fill(Color32::from_rgb(10, 18, 28)))
@@ -330,16 +339,25 @@ impl Battlefield {
                         ui.label(sys.replace('_', " "));
                     }
                     if (active.systems.tractor.is_some() || active.systems.stasis.is_some())
-                        && ui
-                            .add_enabled(friendly, Button::new("Release link"))
-                            .clicked()
+                        && action_key(ui, a, "Release link", friendly).clicked()
                     {
                         order = Some(Maneuver::Release);
                     }
                     if friendly
                         && (active.has("sub_space_teleporter") || active.has("phase_shifter"))
+                        && action_key(
+                            ui,
+                            a,
+                            if self.teleport {
+                                "Cancel teleport"
+                            } else {
+                                "Choose teleport cell"
+                            },
+                            true,
+                        )
+                        .clicked()
                     {
-                        ui.toggle_value(&mut self.teleport, "Choose teleport cell");
+                        self.teleport ^= true;
                     }
                 } else {
                     for (i, bank) in active.banks.iter().enumerate() {
@@ -413,11 +431,7 @@ impl Battlefield {
                             .iter()
                             .copied()
                             .find(|i| b.can_intercept(c, active.id, *i, salvo))
-                            && ui
-                                .add_enabled(
-                                    friendly,
-                                    Button::new(format!("Intercept salvo {}", salvo.id)),
-                                )
+                            && action_key(ui, a, &format!("Intercept salvo {}", salvo.id), friendly)
                                 .clicked()
                         {
                             order = Some(Maneuver::Intercept {
@@ -577,175 +591,193 @@ impl Battlefield {
             .exact_height((ctx.screen_rect().height() * 0.26).clamp(140., 255.))
             .show(ctx, draw_console);
         if self.options {
-            Modal::new("battle options".into()).show(ctx, |ui| {
-                let tex = &a.battle_options;
-                let scale = (ctx.screen_rect().height() / 350.).clamp(1., 2.);
-                let (rect, _) = ui.allocate_exact_size(tex.size_vec2() * scale, Sense::hover());
-                picture(ui, tex, rect);
-                let panel = Panel::new(rect, tex.size_vec2());
-                if plate(
-                    ui,
-                    panel.area(45., 1., 76., 24.),
-                    "orders",
-                    "Return to orders (O)",
-                )
-                .clicked()
-                {
-                    self.options = false;
-                }
-                if ui
-                    .add_enabled_ui(friendly && active.ship.ship_id().is_some(), |ui| {
-                        plate(
-                            ui,
-                            panel.area(30., 47., 110., 26.),
-                            "scuttle",
-                            "Self-destruct active ship",
-                        )
-                    })
-                    .inner
-                    .clicked()
-                {
-                    self.scuttle = true;
-                    self.options = false;
-                }
-                for (i, label) in [
-                    "Missile warning",
-                    "Fast animations",
-                    "Show legal moves",
-                    "Show shield arcs",
-                    "Display grid",
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let y = 88. + 16. * i as f32;
-                    let on = [
-                        !self.hide_warning,
-                        self.fast,
-                        !self.hide_moves,
-                        !self.hide_shields,
-                        !self.hide_grid,
-                    ][i];
-                    picture(
+            let m = Modal::new("battle options".into())
+                .frame(Frame::NONE.fill(Color32::from_rgb(15, 24, 30)))
+                .show(ctx, |ui| {
+                    let tex = &a.battle_options;
+                    let scale = (ctx.screen_rect().height() / 350.).clamp(1., 2.);
+                    let size = tex.size_vec2();
+                    let (full, _) =
+                        ui.allocate_exact_size(vec2(size.x + 130., size.y) * scale, Sense::hover());
+                    let rect = Rect::from_min_size(full.min, size * scale);
+                    picture(ui, tex, rect);
+                    let panel = Panel::new(rect, tex.size_vec2());
+                    if plate(
                         ui,
-                        &a.battle_light[usize::from(on)],
-                        panel.area(
-                            19.,
-                            y,
-                            a.battle_light[0].size_vec2().x,
-                            a.battle_light[0].size_vec2().y,
-                        ),
-                    );
-                    let r = plate(ui, panel.area(12., y - 3., 146., 16.), label, label)
-                        .on_hover_text(format!("{label} · {}", if on { "on" } else { "off" }));
-                    if r.clicked() {
-                        match i {
-                            0 => self.hide_warning = on,
-                            1 => self.fast = !on,
-                            2 => self.hide_moves = on,
-                            3 => self.hide_shields = on,
-                            _ => self.hide_grid = on,
+                        panel.area(45., 1., 76., 24.),
+                        "orders",
+                        "Return to orders (O)",
+                    )
+                    .clicked()
+                    {
+                        self.options = false;
+                    }
+                    if ui
+                        .add_enabled_ui(friendly && active.ship.ship_id().is_some(), |ui| {
+                            plate(
+                                ui,
+                                panel.area(30., 47., 110., 26.),
+                                "scuttle",
+                                "Self-destruct active ship",
+                            )
+                        })
+                        .inner
+                        .clicked()
+                    {
+                        self.scuttle = true;
+                        self.options = false;
+                    }
+                    for (i, label) in [
+                        "Missile warning",
+                        "Fast animations",
+                        "Show legal moves",
+                        "Show shield arcs",
+                        "Display grid",
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let y = 88. + 16. * i as f32;
+                        let on = [
+                            !self.hide_warning,
+                            self.fast,
+                            !self.hide_moves,
+                            !self.hide_shields,
+                            !self.hide_grid,
+                        ][i];
+                        picture(
+                            ui,
+                            &a.battle_light[usize::from(on)],
+                            panel.area(
+                                19.,
+                                y,
+                                a.battle_light[0].size_vec2().x,
+                                a.battle_light[0].size_vec2().y,
+                            ),
+                        );
+                        let r = plate(ui, panel.area(12., y - 3., 146., 16.), label, label)
+                            .on_hover_text(format!("{label} · {}", if on { "on" } else { "off" }));
+                        if r.clicked() {
+                            match i {
+                                0 => self.hide_warning = on,
+                                1 => self.fast = !on,
+                                2 => self.hide_moves = on,
+                                3 => self.hide_shields = on,
+                                _ => self.hide_grid = on,
+                            }
                         }
                     }
-                }
-                ui.horizontal(|ui| {
-                    if ui.button("Fit view").clicked() {
-                        fit = true;
-                        self.options = false;
-                    }
-                    if ui.button("Resolve battle… (Z)").clicked() {
-                        self.finish = true;
-                        self.options = false;
-                    }
-                });
-                ui.horizontal(|ui| {
-                    for (label, act) in [("Save", MenuAction::Save), ("Load", MenuAction::Load)] {
-                        if ui.button(label).clicked() {
-                            menu = Some(act);
+                    let extras = Panel::new(
+                        Rect::from_min_max(rect.right_top(), full.max),
+                        vec2(130., size.y),
+                    );
+                    for (i, label) in ["Fit view", "Resolve battle", "Save", "Load", "Return"]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        if display::key(
+                            ui,
+                            a,
+                            extras.area(5., 8. + i as f32 * 32., 120., 25.),
+                            label,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            match i {
+                                0 => fit = true,
+                                1 => self.finish = true,
+                                2 => menu = Some(MenuAction::Save),
+                                3 => menu = Some(MenuAction::Load),
+                                _ => {}
+                            }
                             self.options = false;
                         }
                     }
                 });
-                if ui.button("Return to battle").clicked() {
-                    self.options = false;
-                }
-            });
+            if m.should_close() {
+                self.options = false;
+            }
         }
         if self.finish || self.scuttle {
-            Modal::new("confirm battle order".into()).show(ctx, |ui| {
-                ui.heading(if self.finish {
-                    "Resolve the rest of this battle?".into()
-                } else {
-                    format!("Destroy {}?", active.name)
-                });
-                ui.label(if self.finish {
-                    "Both fleets will fight automatically to the result."
-                } else {
-                    "The ship and its crew will be lost."
-                });
-                ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() || key(Key::Escape) {
-                        self.finish = false;
-                        self.scuttle = false;
-                    } else if ui
-                        .button(if self.finish {
-                            "Resolve battle"
-                        } else {
-                            "Self-destruct"
-                        })
-                        .clicked()
-                    {
-                        if self.finish {
-                            control = Some(TacticalCommand::Finish)
-                        } else {
-                            order = Some(Maneuver::SelfDestruct)
-                        }
-                        self.finish = false;
-                        self.scuttle = false;
+            let (title, detail) = if self.finish {
+                (
+                    "Resolve the rest of this battle?".to_owned(),
+                    "Both fleets will fight automatically to the result.",
+                )
+            } else {
+                (
+                    format!("Destroy {}?", active.name),
+                    "The ship and its crew will be lost.",
+                )
+            };
+            if let Some(yes) = crate::management::session_question(ctx, a, &title, detail) {
+                if yes {
+                    if self.finish {
+                        control = Some(TacticalCommand::Finish);
+                    } else {
+                        order = Some(Maneuver::SelfDestruct);
                     }
-                });
-            });
+                }
+                self.finish = false;
+                self.scuttle = false;
+            }
         }
         if self.history {
-            Modal::new("combat history".into()).show(ctx, |ui| {
-                ui.heading("Battle log");
-                ScrollArea::vertical()
-                    .max_height(ctx.screen_rect().height() * 0.58)
-                    .show(ui, |ui| {
-                        if b.effects.is_empty() {
-                            ui.label("No combat events yet");
-                        }
-                        for e in b.effects.iter().rev() {
-                            ui.label(e.text.replace('_', " "));
-                        }
-                    });
-                if ui.button("Close").clicked() || key(Key::Escape) {
-                    self.history = false;
-                }
-            });
+            let m = utility_dialog(
+                ctx,
+                a,
+                "combat history",
+                "Battle log",
+                vec2(480., 330.),
+                |ui| {
+                    ScrollArea::vertical()
+                        .max_height(ui.available_height() - 40.)
+                        .show(ui, |ui| {
+                            if b.effects.is_empty() {
+                                ui.label("No combat events yet");
+                            }
+                            for e in b.effects.iter().rev() {
+                                ui.label(e.text.replace('_', " "));
+                            }
+                        });
+                    action_key(ui, a, "Return", true).clicked()
+                },
+            );
+            if m.inner || m.should_close() {
+                self.history = false;
+            }
         }
         if self.boarding
             && let Some(t) = chosen
         {
-            Modal::new("boarding party".into()).show(ctx, |ui| {
-                ui.heading(format!("Board {}", t.name));
-                ui.add(Slider::new(&mut self.party, 1..=active.crew.div_ceil(2)).text("Crew"));
-                ui.horizontal(|ui| {
-                    for (label, raid) in [("Raid", true), ("Capture", false)] {
-                        if ui.button(label).clicked() {
-                            order = Some(Maneuver::Board {
-                                target: t.id,
-                                party: self.party,
-                                raid,
-                            });
-                            self.boarding = false;
+            let m = utility_dialog(
+                ctx,
+                a,
+                "boarding party",
+                &format!("Board {}", t.name),
+                vec2(420., 195.),
+                |ui| {
+                    ui.add(Slider::new(&mut self.party, 1..=active.crew.div_ceil(2)).text("Crew"));
+                    ui.horizontal(|ui| {
+                        for (label, raid) in [("Raid", true), ("Capture", false)] {
+                            if action_key(ui, a, label, true).clicked() {
+                                order = Some(Maneuver::Board {
+                                    target: t.id,
+                                    party: self.party,
+                                    raid,
+                                });
+                                return true;
+                            }
                         }
-                    }
-                    if ui.button("Cancel").clicked() {
-                        self.boarding = false;
-                    }
-                });
-            });
+                        action_key(ui, a, "Cancel", true).clicked()
+                    })
+                    .inner
+                },
+            );
+            if m.inner || m.should_close() {
+                self.boarding = false;
+            }
         }
         CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
             let (response, p) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
@@ -1087,16 +1119,10 @@ impl Battlefield {
                 self.detail = None;
             }
         }
-        if let Some(help) = self.help.clone() {
-            Modal::new("battle help".into()).show(ctx, |ui| {
-                ui.heading("Combat help");
-                ui.label(help);
-                if ui.button("Close").clicked()
-                    || ctx.input(|i| i.key_pressed(Key::Escape) || i.key_pressed(Key::Enter))
-                {
-                    self.help = None;
-                }
-            });
+        if let Some(help) = &self.help
+            && crate::management::notice(ctx, a, "battle help", "Combat help", help)
+        {
+            self.help = None;
         }
         let paused = self.detail.is_some()
             || self.help.is_some()

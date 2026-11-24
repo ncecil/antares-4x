@@ -25,7 +25,7 @@ pub struct StarMap {
     pub dock_origin: Option<StarId>,
     pub world_order: Option<WorldOrder>,
     pub route_hint: Option<String>,
-    fleet_list: Option<StarId>,
+    pub fleet_list: Option<StarId>,
     clouds: Vec<(Vec2, usize)>,
     initial_view: bool,
     center: Vec2,
@@ -176,7 +176,7 @@ impl StarMap {
         keyboard: bool,
     ) -> Option<usize> {
         let mut cue = None;
-        if keyboard && self.preview.is_none() {
+        if keyboard && self.fleet_list.is_none() && self.preview.is_none() {
             for (key, fleets, forward) in [
                 (Key::F1, true, false),
                 (Key::F2, true, true),
@@ -208,7 +208,7 @@ impl StarMap {
                 .ok()
         });
         self.route_hint = None;
-        let input = if keyboard && self.preview.is_none() {
+        let input = if keyboard && self.fleet_list.is_none() && self.preview.is_none() {
             ui.input(|i| {
                 let axis = |neg: Key, alt_neg: Key, pos: Key, alt_pos: Key| {
                     i32::from(i.key_down(pos) || i.key_down(alt_pos)) as f32
@@ -551,40 +551,48 @@ impl StarMap {
             }
         }
         if let Some(star) = self.fleet_list {
-            let mut open = true;
-            Window::new(format!(
+            let title = format!(
                 "Fleets at {}",
                 g.star_name(c, human.id, star)
                     .unwrap_or("unexplored system")
-            ))
-            .open(&mut open)
-            .show(ui.ctx(), |ui| {
-                ScrollArea::vertical().max_height(320.).show(ui, |ui| {
-                    for f in g
-                        .fleets()
-                        .values()
-                        .filter(|f| f.location == FleetLocation::Orbiting(star))
-                    {
-                        let n = g.detected_ships(c, human.id, f).len();
-                        if n > 0
-                            && ui
-                                .button(format!(
-                                    "{} fleet {} · {} visible ships",
+            );
+            let modal = crate::management::utility_dialog(
+                ui.ctx(),
+                a,
+                "stacked fleets",
+                &title,
+                vec2(435., 260.),
+                |ui| {
+                    ScrollArea::vertical()
+                        .max_height(ui.available_height() - 40.)
+                        .show(ui, |ui| {
+                            for f in g
+                                .fleets()
+                                .values()
+                                .filter(|f| f.location == FleetLocation::Orbiting(star))
+                            {
+                                let n = g.detected_ships(c, human.id, f).len();
+                                let label = format!(
+                                    "{} fleet {} / {} visible ships",
                                     g.combatant_name(f.owner),
                                     f.id.0,
                                     n
-                                ))
-                                .clicked()
-                        {
-                            self.open_fleet(f.id, None);
-                            self.fleet_list = None;
-                        }
-                    }
-                });
-            });
-            if !open {
+                                );
+                                if n > 0
+                                    && crate::management::action_key(ui, a, &label, true).clicked()
+                                {
+                                    self.open_fleet(f.id, None);
+                                    self.fleet_list = None;
+                                }
+                            }
+                        });
+                    crate::management::action_key(ui, a, "Cancel", true).clicked()
+                },
+            );
+            if modal.inner || modal.should_close() {
                 self.fleet_list = None;
             }
+            return cue;
         }
         if let Some(id) = self.star {
             self.star_screen = project(g.stars()[&id].position);
