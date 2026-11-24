@@ -34,6 +34,9 @@ fn main() -> Result<()> {
     }
     let c = ContentRegistry::load_packs(None, &[])?;
     frontier(&c, Path::new(&out))?;
+    if std::env::args().nth(2).as_deref() == Some("--frontier-only") {
+        return Ok(());
+    }
     incursion(&c, Path::new(&out))?;
     huge(&c)
 }
@@ -52,7 +55,11 @@ fn frontier(c: &ContentRegistry, out: &Path) -> Result<()> {
         },
     )?;
     while g.fleets()[&fleet].location != FleetLocation::Orbiting(star) {
+        let before = g.clone();
         order(&mut g, c, PlayerCommand::EndTurn)?;
+        if g.fleets()[&fleet].location == FleetLocation::Orbiting(star) {
+            before.save_to_file(out.join("before-arrival.json"))?;
+        }
     }
     let ship = ShipId(5);
     assert_eq!(g.missions().get(&ship), Some(&target));
@@ -79,7 +86,12 @@ fn frontier(c: &ContentRegistry, out: &Path) -> Result<()> {
         first.missions().get(&ship),
         first.turn()
     );
-    assert_eq!(first.missions().get(&ship), Some(&PlanetId(21)));
+    let fallback = *first
+        .missions()
+        .get(&ship)
+        .ok_or("Rival lost its ship order")?;
+    assert_ne!(fallback, target);
+    assert!(first.settlement_eligible(rival, fallback, false));
     order(&mut g, c, PlayerCommand::EndTurn)?;
     let id = g.planets()[&target]
         .colony_id

@@ -4248,3 +4248,53 @@ fn private_refit_validates_the_offer_and_keeps_the_library_and_sister() {
             .all(|f| f.fit.picture_variant != 7)
     );
 }
+
+#[test]
+fn named_landing_preserves_the_other_ships_and_the_first_visit_on_reload() {
+    let mut g = GameState::new_campaign(
+        pack(),
+        config("small", 2, 209),
+        Civilization::Average,
+        ShipRules::Strategic,
+    )
+    .unwrap();
+    let star = StarId(21);
+    run(
+        &mut g,
+        PlayerCommand::MoveFleet {
+            fleet_id: FleetId(1),
+            destination: star,
+        },
+    );
+    while g.fleets[&FleetId(1)].location != FleetLocation::Orbiting(star) {
+        run(&mut g, PlayerCommand::EndTurn);
+    }
+    let cash = g.empires[&g.player_empire].treasury;
+    let ship = ShipId(2);
+    let target = PlanetId(67);
+    let mut ships = g.ships.clone();
+    ships.remove(&ship);
+    run(&mut g, PlayerCommand::LandSettler { ship, target });
+    let colony = g.planets[&target].colony_id.unwrap();
+    run(
+        &mut g,
+        PlayerCommand::NameSettledSystem {
+            colony,
+            name: "  Étoile 星  ".into(),
+        },
+    );
+    let mut loaded = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+    assert_eq!(g, loaded);
+    assert_eq!(g.ships, ships);
+    assert_eq!(g.empires[&g.player_empire].treasury, cash);
+    assert_eq!(g.stars[&star].name, "Étoile 星");
+    assert_eq!(g.colonies[&colony].name, "Étoile 星 1");
+    assert!(g.colonies[&colony].establishment_notice);
+    for state in [&mut g, &mut loaded] {
+        run(state, PlayerCommand::AcknowledgeSettlement { colony });
+        run(state, PlayerCommand::EndTurn);
+    }
+    assert_eq!(g, loaded);
+    assert!(!g.colonies[&colony].establishment_notice);
+    assert_ne!(g.missions.get(&ShipId(5)), Some(&target));
+}

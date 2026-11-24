@@ -19,6 +19,7 @@ mod encounter;
 mod endgame;
 mod fleet;
 mod fleet_ops;
+mod founding;
 mod hall;
 mod info;
 mod info_library;

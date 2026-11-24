@@ -265,6 +265,8 @@ pub struct Resident {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Colony {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub establishment_notice: bool,
     #[serde(default)]
     pub occupation: crate::Occupation,
     #[serde(default)]

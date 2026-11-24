@@ -9,6 +9,7 @@ use eframe::egui::*;
 
 pub enum FleetAction {
     Cue(usize),
+    Settle(ShipId),
     Detail(ShipId),
     Order(PlayerCommand),
 }
@@ -392,13 +393,12 @@ pub fn show(
         ui.add_enabled_ui(reason.is_none(), |ui| {
             let hit = button(ui, y, key.face(large), key.label());
             if hit.clicked() {
-                if ship.is_some() || key == FleetKey::Transport {
+                if let Some(ship) = ship {
+                    action = Some(FleetAction::Settle(ship));
+                } else if key == FleetKey::Transport {
                     map.close_fleet();
                     map.star = orbit;
-                    map.world_order = Some(ship.map_or_else(
-                        || WorldOrder::Unload(f.id, transports.clone()),
-                        WorldOrder::Settle,
-                    ));
+                    map.world_order = Some(WorldOrder::Unload(f.id, transports.clone()));
                     action = Some(FleetAction::Cue(41));
                 } else {
                     action = Some(FleetAction::Order(if key == FleetKey::Portal {

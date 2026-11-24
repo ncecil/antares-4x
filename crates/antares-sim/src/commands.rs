@@ -107,6 +107,17 @@ pub enum PlayerCommand {
         ship: ShipId,
         target: PlanetId,
     },
+    LandSettler {
+        ship: ShipId,
+        target: PlanetId,
+    },
+    NameSettledSystem {
+        colony: ColonyId,
+        name: String,
+    },
+    AcknowledgeSettlement {
+        colony: ColonyId,
+    },
     DecideSettlement {
         ship: ShipId,
         accept: bool,
@@ -736,6 +747,51 @@ impl GameState {
                     };
                 }
                 self.missions.insert(ship, target);
+            }
+            PlayerCommand::LandSettler { ship, target } => {
+                if let Some(reserved) = self.missions.get(&ship) {
+                    if *reserved != target {
+                        return Err(CommandError::Order("Ship is assigned to another world"));
+                    }
+                } else {
+                    self.settlement_order(content, empire, ship, target)?;
+                }
+                self.land_civilian_ship(content, empire, ship, target, &mut events)?;
+                if let Some(TurnEvent::ColonyFounded { colony_id, .. }) = events.last() {
+                    self.colonies
+                        .get_mut(colony_id)
+                        .unwrap()
+                        .establishment_notice = true;
+                }
+            }
+            PlayerCommand::NameSettledSystem { colony, name } => {
+                let col = self.owned_colony(empire, colony)?;
+                let star = col.star_id;
+                let planet = col.planet_id;
+                if !col.establishment_notice
+                    || self.stars[&star].planets.iter().any(|id| {
+                        *id != planet
+                            && (self.planets[id].colony_id.is_some()
+                                || self.outposts.contains_key(id))
+                    })
+                {
+                    return Err(CommandError::Order(
+                        "Only a newly settled system can be named",
+                    ));
+                }
+                let name = name.trim();
+                if name.chars().any(char::is_control) {
+                    return Err(CommandError::Order("Enter a single-line system name"));
+                }
+                if !name.is_empty() {
+                    self.stars.get_mut(&star).unwrap().name = name.into();
+                    self.colonies.get_mut(&colony).unwrap().name =
+                        format!("{} {}", name, self.planets[&planet].orbit + 1);
+                }
+            }
+            PlayerCommand::AcknowledgeSettlement { colony } => {
+                self.owned_colony(empire, colony)?;
+                self.colonies.get_mut(&colony).unwrap().establishment_notice = false;
             }
             PlayerCommand::DecideSettlement { ship, accept } => {
                 self.deploy(content, empire, ship, accept, &mut events)?

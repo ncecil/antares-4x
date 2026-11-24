@@ -117,7 +117,7 @@ impl Caption {
     }
 }
 
-fn text_box(ui: &Ui, s: &Stage, a: &Art, caption: &Caption, page: usize) {
+fn text_box(ui: &Ui, s: &Stage, a: &Art, caption: &Caption, page: usize, title: &str) -> Rect {
     let height = caption.visible(page).len() as f32 * caption.line_height;
     let body = (height + 14.).max(28.);
     let y = (480. - 85. - body) / 2.;
@@ -140,7 +140,7 @@ fn text_box(ui: &Ui, s: &Stage, a: &Art, caption: &Caption, page: usize) {
     a.fonts[3].paint(
         ui.painter(),
         s.at(140., y + 9., 360., 30.),
-        &a.news_title,
+        title,
         19. * s.scale,
         Color32::WHITE,
     );
@@ -164,6 +164,24 @@ fn text_box(ui: &Ui, s: &Stage, a: &Art, caption: &Caption, page: usize) {
         s.at(154., y + 42. + (body - height) / 2., 332., height),
         page,
     );
+    key
+}
+
+pub fn established(ui: &mut Ui, a: &Art, name: &str) -> bool {
+    let stage = Stage::new(ui.max_rect());
+    let mut caption = Caption::new(
+        ui,
+        &stage,
+        a,
+        &format!("{name} is ready for production orders."),
+        true,
+        false,
+    );
+    caption.color = Color32::LIGHT_GREEN;
+    let key = text_box(ui, &stage, a, &caption, 0, "Colony established");
+    ui.interact(key, ui.id().with("acknowledge settlement"), Sense::click())
+        .clicked()
+        || ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape))
 }
 
 fn studio(ui: &Ui, s: &Stage, frames: &[TextureHandle], raid: bool, tick: usize) {
@@ -290,7 +308,7 @@ impl News {
                 let caption = Caption::new(ui, &stage, a, &text, silent, report.incursion);
                 self.page = self.page.min(caption.pages() - 1);
                 if silent {
-                    text_box(ui, &stage, a, &caption, self.page);
+                    text_box(ui, &stage, a, &caption, self.page, &a.news_title);
                 } else {
                     ui.painter().rect_filled(full, 0., Color32::BLACK);
                     let frames = if report.incursion {

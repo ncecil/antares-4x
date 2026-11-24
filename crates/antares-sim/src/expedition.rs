@@ -220,44 +220,66 @@ impl GameState {
             .missions
             .get(&ship)
             .ok_or(CommandError::Order("Ship has no settlement order"))?;
+        if accept {
+            return self.land_civilian_ship(c, owner, ship, p, events);
+        }
+        self.landing_fleet(owner, ship, p)?;
+        self.missions.remove(&ship);
+        Ok(())
+    }
+    fn landing_fleet(
+        &self,
+        owner: EmpireId,
+        ship: ShipId,
+        p: PlanetId,
+    ) -> Result<FleetId, CommandError> {
         let f = self
             .fleet_of(ship)
             .ok_or(CommandError::Order("Ship is unavailable"))?;
         if f.owner != owner {
             return Err(CommandError::NotOwner);
         }
-        let id = f.id;
         let star = self.planets[&p].star_id;
         if f.location != FleetLocation::Orbiting(star) {
             return Err(CommandError::WrongSystem);
         }
-        if accept {
-            let outpost = self.ships[&ship].hull_id == "outpost_ship";
-            if !self.settlement_eligible(owner, p, outpost) {
-                return Err(CommandError::AlreadyColonized);
-            }
-            if outpost {
-                self.outposts.insert(p, owner);
-                events.push(TurnEvent::OutpostEstablished {
-                    owner,
-                    ship,
-                    planet: p,
-                    star,
-                });
-            } else {
-                let colony_id = self.found_colony(c, owner, p)?;
-                events.push(TurnEvent::ColonyFounded {
-                    colony_id,
-                    planet_id: p,
-                    star_id: star,
-                });
-            }
-            self.ships.remove(&ship);
-            let f = self.fleets.get_mut(&id).unwrap();
-            f.ships.retain(|s| *s != ship);
-            if f.ships.is_empty() {
-                self.fleets.remove(&id);
-            }
+        Ok(f.id)
+    }
+    pub(crate) fn land_civilian_ship(
+        &mut self,
+        c: &ContentRegistry,
+        owner: EmpireId,
+        ship: ShipId,
+        p: PlanetId,
+        events: &mut Vec<TurnEvent>,
+    ) -> Result<(), CommandError> {
+        let id = self.landing_fleet(owner, ship, p)?;
+        let star = self.planets[&p].star_id;
+        let outpost = self.ships[&ship].hull_id == "outpost_ship";
+        if !self.settlement_eligible(owner, p, outpost) {
+            return Err(CommandError::AlreadyColonized);
+        }
+        if outpost {
+            self.outposts.insert(p, owner);
+            events.push(TurnEvent::OutpostEstablished {
+                owner,
+                ship,
+                planet: p,
+                star,
+            });
+        } else {
+            let colony_id = self.found_colony(c, owner, p)?;
+            events.push(TurnEvent::ColonyFounded {
+                colony_id,
+                planet_id: p,
+                star_id: star,
+            });
+        }
+        self.ships.remove(&ship);
+        let f = self.fleets.get_mut(&id).unwrap();
+        f.ships.retain(|s| *s != ship);
+        if f.ships.is_empty() {
+            self.fleets.remove(&id);
         }
         self.missions.remove(&ship);
         Ok(())

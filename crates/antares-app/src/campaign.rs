@@ -22,6 +22,8 @@ enum Screen {
     Build(Box<Construction>),
 }
 pub struct Campaign {
+    arrival_ships: VecDeque<(ShipId, StarId)>,
+    founding: Option<super::founding::Founding>,
     council: super::council::Chamber,
     ending: super::endgame::Presentation,
     news: super::news::News,
@@ -86,7 +88,8 @@ impl Campaign {
             || self.defense.is_some()
     }
     pub fn covers_map(&self) -> bool {
-        self.managing()
+        self.founding.is_some()
+            || self.managing()
             || self.research
             || self.breakthrough
             || !self.discoveries.is_empty()
@@ -129,6 +132,8 @@ impl Campaign {
             );
         }
         let mut campaign = Self {
+            arrival_ships: VecDeque::new(),
+            founding: None,
             council: Default::default(),
             ending: Default::default(),
             news: Default::default(),
@@ -195,6 +200,26 @@ impl Campaign {
         let mut summary = Summary::default();
 
         for e in events {
+            if let TurnEvent::FleetArrived { fleet_id, star_id } = e
+                && let Some(fleet) = self
+                    .game
+                    .fleets()
+                    .get(fleet_id)
+                    .filter(|f| f.owner == player)
+            {
+                self.arrival_ships.extend(
+                    fleet
+                        .ships
+                        .iter()
+                        .filter(|id| {
+                            let ship = &self.game.ships()[id];
+                            !self.game.missions().contains_key(id)
+                                && (ship.hull_id == "outpost_ship"
+                                    || c.hulls()[&ship.hull_id].can_colonize)
+                        })
+                        .map(|ship| (*ship, *star_id)),
+                );
+            }
             if let Some(report) = Report::from_event(&self.game, c, self.game.player_empire(), e) {
                 match e {
                     TurnEvent::TechResearched { tech_id, .. } if advanced => {
@@ -539,6 +564,108 @@ impl Campaign {
                 None => None,
             };
         }
+        if matches!(self.screen, Screen::Galaxy)
+            && self.game.encounter().is_none()
+            && !self.managing()
+            && !self.research
+            && self.officer_offer.is_none()
+        {
+            if self.founding.is_none() {
+                let arrived = self
+                    .game
+                    .missions()
+                    .iter()
+                    .find(|(s, p)| {
+                        self.game.ships()[s].owner == self.game.player_empire()
+                            && self.game.fleet_of(**s).is_some_and(|f| {
+                                f.location
+                                    == FleetLocation::Orbiting(self.game.planets()[p].star_id)
+                            })
+                    })
+                    .map(|(ship, planet)| (*ship, *planet));
+                let mut next = arrived.map(|(id, _)| id);
+                while next.is_none()
+                    && let Some((ship, star)) = self.arrival_ships.pop_front()
+                {
+                    if self
+                        .game
+                        .fleet_of(ship)
+                        .is_some_and(|f| f.location == FleetLocation::Orbiting(star))
+                        && self.game.stars()[&star].planets.iter().any(|pid| {
+                            self.game
+                                .settlement_order(c, self.game.player_empire(), ship, *pid)
+                                .is_ok()
+                        })
+                    {
+                        next = Some(ship);
+                    }
+                }
+                if let Some(ship) = next {
+                    self.founding = super::founding::Founding::new(&self.game, ship);
+                }
+            }
+            if let Some(founding) = &mut self.founding {
+                self.quiet_since = None;
+                if !founding.has_landing() {
+                    console::panels(ctx, &self.game, c, a, false);
+                    CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                        ui.add_enabled_ui(false, |ui| {
+                            self.map.show(ui, &self.game, c, a, &mut None, false);
+                            console::game_key(ui, a, ui.max_rect());
+                        });
+                    });
+                }
+                match founding.show(ctx, &mut self.game, c, a, audio, prefs.animations) {
+                    Err(e) => return Some(MenuAction::Notice(e)),
+                    Ok(true) => {
+                        let star = founding.star;
+                        self.map.close_fleet();
+                        self.map.focus(&self.game.stars()[&star]);
+                        if self.game.fleets().contains_key(&founding.fleet) {
+                            self.map.open_fleet(founding.fleet, Some(star));
+                        }
+                        self.founding = None;
+                        self.feed = self.game.empires()[&self.game.player_empire()]
+                            .intel
+                            .reports
+                            .clone();
+                    }
+                    Ok(false) => {}
+                }
+                return None;
+            }
+        }
+        if let Screen::Colony(id) = self.screen
+            && self.game.colonies()[&id].establishment_notice
+        {
+            let acknowledged = CentralPanel::default()
+                .frame(Frame::NONE)
+                .show(ctx, |ui| {
+                    ui.add_enabled_ui(false, |ui| {
+                        colony::surface(
+                            ui,
+                            &self.game,
+                            c,
+                            a,
+                            &self.game.colonies()[&id],
+                            &mut self.resident,
+                            &mut None,
+                        )
+                    });
+                    super::news::established(ui, a, &self.game.colonies()[&id].name)
+                })
+                .inner;
+            if acknowledged
+                && let Err(e) = self.game.apply_command(
+                    c,
+                    self.game.player_empire(),
+                    PlayerCommand::AcknowledgeSettlement { colony: id },
+                )
+            {
+                return Some(MenuAction::Notice(e.to_string()));
+            }
+            return None;
+        }
         if matches!(self.screen, Screen::Galaxy) && std::mem::take(&mut self.colony_from_info) {
             self.info.open = true;
         }
@@ -585,21 +712,9 @@ impl Campaign {
         let mut command = None;
         let mut action = None;
         let key = |key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key));
-        let arrived = self
-            .game
-            .missions()
-            .iter()
-            .find(|(s, p)| {
-                self.game.ships()[s].owner == self.game.player_empire()
-                    && self.game.fleet_of(**s).is_some_and(|f| {
-                        f.location == FleetLocation::Orbiting(self.game.planets()[p].star_id)
-                    })
-            })
-            .map(|(ship, planet)| (*ship, *planet));
         let reports_ready = self.officer_offer.is_none()
             && !self.research
             && self.game.encounter().is_none()
-            && arrived.is_none()
             && matches!(self.screen, Screen::Galaxy);
         if reports_ready
             && self.surveys.is_empty()
@@ -639,7 +754,6 @@ impl Campaign {
             && self.detail.is_none()
             && self.colonies.dialog.is_none()
             && !self.research
-            && (arrived.is_none() || !matches!(self.screen, Screen::Galaxy))
             && self.map.fleet_list.is_none()
             && !ctx.memory(|m| m.any_popup_open())
         {
@@ -771,8 +885,7 @@ impl Campaign {
                 let active = active
                     && !self.game_menu.open
                     && self.accounts.is_none()
-                    && self.help.is_none()
-                    && arrived.is_none();
+                    && self.help.is_none();
                 let h = ctx.screen_rect().height();
                 if let Some(start) = self.quiet_since.take()
                     && active
@@ -808,6 +921,11 @@ impl Campaign {
                             .is_some_and(|id| self.game.fleets().contains_key(&id))
                         {
                             match super::fleet::show(ui, &self.game, c, a, &mut self.map) {
+                                Some(super::fleet::FleetAction::Settle(ship)) => {
+                                    self.founding =
+                                        super::founding::Founding::new(&self.game, ship);
+                                    audio.cue(41);
+                                }
                                 Some(super::fleet::FleetAction::Detail(id)) => {
                                     self.detail = Some(id);
                                     audio.cue(41);
@@ -1177,50 +1295,6 @@ impl Campaign {
             if m.inner || m.should_close() {
                 self.detail = None;
             }
-        }
-        if self.officer_offer.is_none()
-            && matches!(self.screen, Screen::Galaxy)
-            && !self.info.open
-            && self.defense.is_none()
-            && self.ops.is_none()
-            && self.prospects.is_none()
-            && !self.research
-            && let Some((ship, planet)) = arrived
-        {
-            let p = &self.game.planets()[&planet];
-            let s = &self.game.ships()[&ship];
-            let outpost = s.hull_id == "outpost_ship";
-            Modal::new("settlement confirmation".into()).show(ctx, |ui| {
-                ui.heading(if outpost {
-                    "Establish outpost"
-                } else {
-                    "Found colony"
-                });
-                ui.label(format!(
-                    "Deploy {} at {} {}?",
-                    s.name,
-                    self.game.stars()[&p.star_id].name,
-                    p.orbit + 1
-                ));
-                ui.label(if outpost {
-                    "The vessel becomes an unpopulated supply base."
-                } else {
-                    "The vessel establishes a populated settlement."
-                });
-                let legal = self.game.settlement_eligible(s.owner, p.id, outpost);
-                if !legal {
-                    ui.label("This orbit has since been settled.");
-                }
-                if ui.add_enabled(legal, Button::new("Deploy")).clicked() {
-                    command = Some(PlayerCommand::DecideSettlement { ship, accept: true });
-                }
-                if ui.button("Decline · retain vessel").clicked() {
-                    command = Some(PlayerCommand::DecideSettlement {
-                        ship,
-                        accept: false,
-                    });
-                }
-            });
         }
         if self.quiet_since.is_some() {
             Area::new("quiet turn date".into())

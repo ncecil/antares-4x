@@ -14,7 +14,7 @@ pub enum WorldAction {
     Close,
 }
 
-fn world_lines(g: &GameState, c: &ContentRegistry, survey: &Survey) -> Vec<String> {
+pub fn world_lines(g: &GameState, c: &ContentRegistry, survey: &Survey) -> Vec<String> {
     let p = &survey.planet;
     let viewer = g.player_empire();
     let system = g
@@ -90,7 +90,7 @@ fn world_lines(g: &GameState, c: &ContentRegistry, survey: &Survey) -> Vec<Strin
     lines
 }
 
-fn survey_card(ui: &Ui, a: &Art, bounds: Rect, body: Rect, lines: &[String], scale: f32) {
+pub fn survey_card(ui: &Ui, a: &Art, bounds: Rect, body: Rect, lines: &[String], scale: f32) {
     let line_height = 12. * scale;
     let width = lines.iter().map(|s| s.chars().count()).max().unwrap_or(1) as f32 * 6.3 * scale
         + 10. * scale;
@@ -197,7 +197,6 @@ pub fn system(
             ui.painter(),
             p.area(9., 235., 245., 26.),
             match order {
-                WorldOrder::Settle(_) => "Select the world to settle",
                 WorldOrder::Unload(..) => "Select a colony for these marines",
             },
             13. * scale,
@@ -235,10 +234,6 @@ pub fn system(
                     WorldAction::Inspect(lines.join("\n"))
                 } else if let Some(order) = &map.world_order {
                     WorldAction::Order(match order {
-                        WorldOrder::Settle(ship) => PlayerCommand::DispatchSettler {
-                            ship: *ship,
-                            target: planet.id,
-                        },
                         WorldOrder::Unload(fleet, ships) => PlayerCommand::UnloadTransports {
                             fleet: *fleet,
                             ships: ships.clone(),

@@ -4,7 +4,6 @@ use eframe::egui::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub enum WorldOrder {
-    Settle(ShipId),
     Unload(FleetId, BTreeSet<ShipId>),
 }
 pub struct StarMap {

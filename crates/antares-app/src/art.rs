@@ -91,6 +91,7 @@ pub struct Art {
     pub order_markers: Vec<TextureHandle>,
     pub summary_keys: Vec<[TextureHandle; 2]>,
     pub yard_keys: Vec<[TextureHandle; 2]>,
+    pub name_key: [TextureHandle; 2],
     pub surface_keys: Vec<[TextureHandle; 2]>,
     pub tax_keys: Vec<[TextureHandle; 2]>,
     pub answer_keys: Vec<[TextureHandle; 2]>,
@@ -291,6 +292,9 @@ impl Art {
                 .collect(),
             summary_keys: button_textures("Colony summary", &a.summary_keys),
             yard_keys: button_textures("Yard", &a.yard_keys),
+            name_key: std::array::from_fn(|i| {
+                pixel_art(format!("System name accept {i}"), &a.name_key[i])
+            }),
             surface_keys: button_textures("Colony key", &a.surface_keys),
             tax_keys: button_textures("Tax", &a.tax_keys),
             answer_keys: button_textures("Answer", &a.answer_keys),

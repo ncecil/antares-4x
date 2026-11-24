@@ -179,6 +179,7 @@ pub enum PanelArt {
     OrbitSelector,
     Colony,
     ColonySky,
+    SystemName,
     ColonySummary,
     PlanetSummary,
     FleetOperations,
@@ -296,6 +297,7 @@ pub struct AssetAtlas {
     pub order_markers: Vec<RgbaImage>,
     pub summary_keys: Vec<[RgbaImage; 2]>,
     pub yard_keys: Vec<[RgbaImage; 2]>,
+    pub name_key: [RgbaImage; 2],
     pub surface_keys: Vec<[RgbaImage; 2]>,
     pub tax_keys: Vec<[RgbaImage; 2]>,
     pub answer_keys: Vec<[RgbaImage; 2]>,
@@ -563,6 +565,7 @@ impl AssetAtlas {
             (Tax, "MAINPUPS.LBX", 69, &palette),
             (Governor, "COLPUPS.LBX", 22, &colony_palette),
             (Confirmation, "CONFIRM.LBX", 0, &colony_palette),
+            (SystemName, "INBOX.LBX", 0, &colony_palette),
             (ColonySky, "COLONY2.LBX", 49, &colony_palette),
             (Construction, "COLBLDG.LBX", 0, &colony_palette),
             (Designer, "DESIGN.LBX", 0, &palette),
@@ -929,6 +932,7 @@ impl AssetAtlas {
             roster_marks: roster.sprites(&roster_colors, 13..19)?,
             summary_keys: keys(&summary, 1..=20, &summary_palette)?,
             yard_keys: keys(&install.archive("COLBLDG.LBX")?, 1..=6, &colony_palette)?,
+            name_key: keys(&install.archive("INBOX.LBX")?, 1..=1, &colony_palette)?.remove(0),
             surface_keys: [1, 2, 4, 21]
                 .into_iter()
                 .map(|i| {
@@ -982,6 +986,38 @@ impl AssetAtlas {
             backgrounds: starbg.sprites(&palette, 0..3)?,
             nebulae: starbg.sprites(&palette, 6..54)?,
             data_dir: install.dir,
+        })
+    }
+    /// Landing frames are independent overlays, each with its own transparent margins.
+    pub fn landing_frames(dir: &Path, terrain: usize) -> Result<Vec<(u32, RgbaImage)>, AssetError> {
+        let install = Installation::open(dir)?;
+        let fonts = install.archive("FONTS.LBX")?;
+        let base = fonts.decode(2, read_palette)?;
+        let colors = install
+            .archive("PLANETS.LBX")?
+            .decode(terrain, |e| lbx::sprite_palette(e, &base))?;
+        let colors = fonts.decode(0, |e| lbx::ground_palette(e, &colors))?;
+        install.archive("COLONY.LBX")?.decode(6, |e| {
+            (0..73)
+                .map(|index| {
+                    let mut img = lbx::decode_keyframe(e, &colors, index)?;
+                    let stride = img.width as usize * 4;
+                    let visible = |row: &[u8]| row.as_chunks::<4>().0.iter().any(|p| p[3] != 0);
+                    let top = img
+                        .pixels
+                        .chunks_exact(stride)
+                        .position(visible)
+                        .unwrap_or(0);
+                    let bottom = img
+                        .pixels
+                        .chunks_exact(stride)
+                        .rposition(visible)
+                        .unwrap_or(top);
+                    img.pixels = img.pixels[top * stride..(bottom + 1) * stride].to_vec();
+                    img.height = (bottom + 1 - top) as u32;
+                    Ok((top as u32, img))
+                })
+                .collect()
         })
     }
     /// Expand just the current speaker. A victory speech can occupy ten full-screen frames.

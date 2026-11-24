@@ -653,6 +653,7 @@ impl GameState {
         self.colonies.insert(
             id,
             Colony {
+                establishment_notice: false,
                 occupation: Default::default(),
                 relocation: None,
                 id,
