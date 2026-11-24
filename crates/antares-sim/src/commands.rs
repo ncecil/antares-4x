@@ -1,6 +1,6 @@
 use crate::*;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,6 +16,7 @@ pub enum PlayerCommand {
         id: LeaderId,
         order: OfficerOrder,
     },
+    DeploySpies(BTreeMap<EmpireId, Network>),
     AssignSpies {
         target: EmpireId,
         count: u32,
@@ -542,6 +543,7 @@ impl GameState {
                 next.officer_command(content, empire, id, order)?;
                 *self = next;
             }
+            PlayerCommand::DeploySpies(networks) => self.deploy_spies(empire, &networks)?,
             PlayerCommand::AssignSpies {
                 target,
                 count,

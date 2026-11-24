@@ -419,6 +419,12 @@ impl Campaign {
         }
         if let Some(view) = &mut self.diplomacy {
             let result = view.show(ctx, &self.game, c, a);
+            if let Some(cmd) = view.deployment()
+                && let Err(e) = self.game.apply_command(c, self.game.player_empire(), cmd)
+            {
+                view.deployment_failed();
+                return Some(MenuAction::Notice(e.to_string()));
+            }
             return match result {
                 Some(super::diplomacy::Action::Close) => {
                     self.diplomacy = None;

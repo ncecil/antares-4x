@@ -1,3 +1,4 @@
+mod spies;
 use super::art::*;
 use super::management::{PointerEnter, field, label, metal_action};
 use antares_sim::*;
@@ -15,7 +16,8 @@ enum View {
     Board,
     Room,
     Report,
-    Agents,
+    Incident,
+    Receipt,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Target {
@@ -72,6 +74,8 @@ pub struct Races {
     view: View,
     target: Option<Target>,
     help: Option<usize>,
+    spies: spies::Deployment,
+    publish_spies: bool,
     menu: Option<Menu>,
     confirm: Option<Terms>,
     deal: Option<Deal>,
@@ -138,6 +142,18 @@ impl Races {
         self.reply.clear();
         None
     }
+    pub fn deployment(&mut self) -> Option<PlayerCommand> {
+        if !std::mem::take(&mut self.publish_spies) {
+            return None;
+        }
+        let draft = self.spies.edits();
+        (!draft.is_empty()).then_some(PlayerCommand::DeploySpies(draft))
+    }
+    pub fn deployment_failed(&mut self) {
+        self.view = View::Board;
+        self.confirm = None;
+        self.target = None;
+    }
     pub fn show(
         &mut self,
         ctx: &Context,
@@ -161,6 +177,7 @@ impl Races {
                 .or_else(|| contacts.first().map(|e| e.id));
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::S)) {
+            self.publish_spies = true;
             return Some(Action::Save);
         }
         let mut action = None;
@@ -171,9 +188,82 @@ impl Races {
                 (View::Board, _) | (_, None) => action = self.board(ui, p, g, c, a, &contacts),
                 (View::Room, Some(e)) => action = self.room(ui, p, g, c, a, e),
                 (View::Report, Some(e)) => self.report(ui, p, g, c, a, e),
-                (View::Agents, Some(e)) => action = self.agents(ui, p, g, a, e),
+                (View::Incident | View::Receipt, Some(_)) => {
+                    self.board(ui, p, g, c, a, &contacts);
+                }
             }
         });
+        if self.view == View::Receipt {
+            if super::management::notice(
+                ctx,
+                a,
+                "incident attribution",
+                "Intelligence report",
+                &self.reply,
+            ) {
+                self.view = View::Board;
+                self.reply.clear();
+            }
+            return None;
+        }
+        if self.view == View::Incident
+            && let Some(b) = self.selected
+        {
+            let incident = g.pending_frames(owner).find(|i| i.victim == b);
+            if let Some(i) = incident {
+                let candidate = &g.empires()[&i.candidate].name;
+                let m = super::management::frame_dialog(
+                    ctx,
+                    a,
+                    "intelligence decision",
+                    vec2(475., 290.),
+                    |ui, p| {
+                        text(
+                            ui,
+                            a,
+                            p,
+                            [23., 25., 267., 34.],
+                            "Intelligence report",
+                            22.,
+                            AMBER,
+                        );
+                        super::info_library::paragraph(
+                            ui,
+                            p.area(36., 73., 241., 76.),
+                            "spy evidence",
+                            &format!(
+                                "{}: {} Your agents can implicate {}.",
+                                g.empires()[&b].name,
+                                i.outcome,
+                                candidate
+                            ),
+                        );
+                        for (x, frame, name) in [
+                            (20., true, format!("Implicate {candidate}")),
+                            (159., false, "Leave evidence intact".to_string()),
+                        ] {
+                            if metal_action(ui, a, p.area(x, 175., 134., 31.), &name, true)
+                                .activated()
+                            {
+                                return Some(frame);
+                            }
+                        }
+                        None
+                    },
+                );
+                if let Some(frame) = m.inner {
+                    action = Some(Action::Order(PlayerCommand::ResolveFrame {
+                        incident: i.id,
+                        frame,
+                    }));
+                    self.view = View::Receipt;
+                } else if m.should_close() {
+                    self.view = View::Board;
+                }
+                return action;
+            }
+            self.view = View::Board;
+        }
         if let Some(topic) = self.help {
             if super::management::notice(
                 ctx,
@@ -213,6 +303,13 @@ impl Races {
                     accept: false,
                 }));
             }
+            if self.view == View::Board {
+                if self.target.is_some() {
+                    self.spies = Default::default();
+                } else {
+                    self.publish_spies = true;
+                }
+            }
             return self.back();
         }
         action
@@ -229,8 +326,19 @@ impl Races {
         let owner = g.player_empire();
         let mut action = None;
         picture(ui, &a.panels[&PanelArt::Relations], p.rect);
+        let green = Color32::from_rgb(97, 220, 78);
+        let race = g.empires()[&owner].race(c);
+        let icon = race
+            .original_index
+            .and_then(|i| a.relations_pictures.get(&(46 + i)))
+            .or_else(|| a.portrait(&race));
+        let held_at_start = self.spies.holding();
+        let mut group_clicked = false;
+        let who_at_start = self.target;
+        let ctx_spies = spies::Board { g, art: a, icon };
         let active = contacts.iter().any(|e| !e.eliminated);
-        if ui.input(|i| i.key_pressed(Key::F1)) {
+        let ordinary = self.help.is_none() && self.confirm.is_none() && self.view == View::Board;
+        if ordinary && ui.input(|i| i.key_pressed(Key::F1)) {
             self.help = Some(257);
         }
         for (mode, x, y, i, key, topic, name) in [
@@ -253,10 +361,12 @@ impl Races {
             }
             if hit.activated()
                 || (active
+                    && ordinary
                     && self.confirm.is_none()
                     && self.help.is_none()
                     && ui.input_mut(|i| i.consume_key(Modifiers::NONE, key)))
             {
+                self.spies.release();
                 self.target = if self.target == Some(mode) {
                     None
                 } else {
@@ -276,9 +386,11 @@ impl Races {
         )
         .activated()
         {
+            self.publish_spies = true;
             return Some(Action::Close);
         }
         if metal_action(ui, a, p.area(550., 14., 61., 21.), "Save", true).activated() {
+            self.publish_spies = true;
             return Some(Action::Save);
         }
         let pages = contacts.len().div_ceil(7).max(1);
@@ -303,14 +415,20 @@ impl Races {
             let y = [49., 155., 261., 368.][i % 4];
             let sx = if i < 4 { 120. } else { 333. };
             let Some(e) = contacts.get(self.page * 7 + i) else {
+                let bar = if i < 4 { 105. } else { 528. };
+                picture(
+                    ui,
+                    &a.relations_pictures[&2],
+                    p.area(bar - 8., y + 75., 25., 13.),
+                );
                 text(
                     ui,
                     a,
                     p,
                     [sx, y + 5., 185., 24.],
-                    "◆ No contact ◆",
-                    13.,
-                    ACCENT,
+                    "- NO CONTACT -",
+                    19.,
+                    green,
                 );
                 continue;
             };
@@ -358,31 +476,89 @@ impl Races {
                     Pact::NonAggression => "Non-aggression pact",
                 }
             };
-            text(ui, a, p, [sx, y, 185., 19.], status, 12., ACCENT);
-            let details = if incident {
-                "Intelligence decision".into()
+            text(
+                ui,
+                a,
+                p,
+                [sx, y + 1., 185., 20.],
+                status.to_uppercase(),
+                16.,
+                green,
+            );
+            let notice = if incident {
+                Some("Intelligence decision")
             } else if pending {
-                "Incoming emissary".into()
+                Some("Incoming emissary")
             } else {
-                [(rel.trade, "Trade"), (rel.research, "Research")]
-                    .into_iter()
-                    .filter_map(|(v, n)| {
-                        v.map(|v| {
-                            format!(
-                                "{n} {:+} {}",
-                                v.current,
-                                if n == "Research" && v.current > 0 {
-                                    "RP"
-                                } else {
-                                    "BC"
-                                }
-                            )
-                        })
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" · ")
+                None
             };
-            text(ui, a, p, [sx, y + 20., 185., 23.], details, 12., AMBER);
+            let mut accounts = [(rel.trade, "Trade"), (rel.research, "Research")]
+                .into_iter()
+                .filter_map(|(v, name)| {
+                    v.map(|v| {
+                        format!(
+                            "{name} {:+} {}",
+                            v.current,
+                            if name == "Research" && v.current > 0 {
+                                "RP"
+                            } else {
+                                "BC"
+                            }
+                        )
+                    })
+                })
+                .collect::<Vec<_>>();
+            if rel.tribute != 0 {
+                accounts.push(format!("Pay {}%", rel.tribute * 5));
+            }
+            if let Some(rate) = g
+                .relationship(e.id, owner)
+                .map(|r| r.tribute)
+                .filter(|v| *v != 0)
+            {
+                accounts.push(format!("Receive {}%", rate * 5));
+            }
+            let suspension = g.spy_suspension(owner, e.id);
+            if suspension > 0 {
+                accounts.push(format!("Spying suspended {suspension} turns"));
+            }
+            let details = accounts.join(" / ");
+            if !details.is_empty() {
+                text(
+                    ui,
+                    a,
+                    p,
+                    [sx, y + 21., 185., 20.],
+                    details.to_uppercase(),
+                    15.,
+                    green,
+                );
+            }
+            if let Some(notice) = notice {
+                if details.is_empty() {
+                    text(
+                        ui,
+                        a,
+                        p,
+                        [sx, y + 21., 185., 20.],
+                        notice.to_uppercase(),
+                        15.,
+                        AMBER,
+                    );
+                } else {
+                    let badge = p.area(x + 1., y + 1., 74., 15.);
+                    ui.painter()
+                        .rect_filled(badge, 0., Color32::from_black_alpha(200));
+                    label(
+                        ui,
+                        a,
+                        badge,
+                        if incident { "DECISION" } else { "EMISSARY" },
+                        badge.height() * 0.9,
+                        AMBER,
+                    );
+                }
+            }
             let bar = if i < 4 { 105. } else { 528. };
             picture(ui, &a.relations_pictures[&3], p.area(bar, y, 8., 88.));
             let offset = (100. - f32::from(rel.disposition.clamp(-100, 100))) * 0.38;
@@ -404,12 +580,19 @@ impl Races {
             if hit.secondary_clicked() || hit2.secondary_clicked() {
                 self.help = Some(258);
             }
-            if !e.eliminated && (hit.activated() || hit2.activated()) {
+            if !e.eliminated && !held_at_start && (hit.activated() || hit2.activated()) {
                 self.selected = Some(e.id);
                 self.reply.clear();
-                match self.target.take().unwrap_or(Target::Audience) {
+                let chosen = self.target.take();
+                if incident && chosen.is_none() {
+                    self.view = View::Incident;
+                    self.publish_spies = true;
+                    continue;
+                }
+                match chosen.unwrap_or(Target::Audience) {
                     Target::Audience => {
                         if pending || g.audience(owner, e.id).is_ok() {
+                            self.publish_spies = true;
                             self.view = View::Room;
                             if rel.ignored {
                                 action = Some(Action::Order(PlayerCommand::IgnoreMessages {
@@ -422,16 +605,19 @@ impl Races {
                         }
                     }
                     Target::Report => {
+                        self.publish_spies = true;
                         self.library = Default::default();
                         self.view = View::Report;
                     }
                     Target::Ignore => {
+                        self.spies = Default::default();
                         action = Some(Action::Order(PlayerCommand::IgnoreMessages {
                             other: e.id,
                             ignored: !rel.ignored,
                         }))
                     }
                     Target::War => {
+                        self.publish_spies = true;
                         if g.political_actions(c, owner, e.id).contains(&Terms::War) {
                             self.confirm = Some(Terms::War)
                         } else {
@@ -440,20 +626,58 @@ impl Races {
                     }
                 }
             }
-            if !e.eliminated
-                && self.target.is_none()
-                && metal_action(
+            if !e.eliminated && self.target.is_none() {
+                let allowed = g.spy_suspension(owner, e.id) == 0;
+                let hit = self.spies.group(
                     ui,
-                    a,
-                    p.area(sx, y + 49., 185., 23.),
-                    &format!("{} spies · {}", g.network(owner, e.id).count, e.name),
-                    true,
-                )
-                .activated()
-            {
-                self.selected = Some(e.id);
-                self.view = View::Agents;
+                    &ctx_spies,
+                    p.area(sx, y + 44., 185., 30.),
+                    Some(e.id),
+                    allowed,
+                );
+                group_clicked |= hit.activated();
+                if hit.secondary_clicked() {
+                    self.help = Some(258);
+                }
+                self.spies
+                    .mission(ui, p, &ctx_spies, (i, [sx, y + 76.], e.id), allowed);
             }
+        }
+        let (spy, agent) = g.spy_modifiers(c, owner);
+        for (x, name, value) in [(416., "SPY", spy), (519., "AGENT", agent)] {
+            text(
+                ui,
+                a,
+                p,
+                [x, 366., 99., 22.],
+                format!("{name}: {value}%"),
+                15.,
+                green,
+            );
+        }
+        if self.target.is_none() {
+            let hit = self
+                .spies
+                .group(ui, &ctx_spies, p.area(334., 391., 283., 27.), None, active);
+            group_clicked |= hit.activated();
+            if hit.secondary_clicked() {
+                self.help = Some(259);
+            }
+        }
+        if ordinary && held_at_start && !group_clicked && ui.input(|i| i.pointer.primary_clicked())
+        {
+            self.spies.release();
+        }
+        if self.help.is_none() {
+            self.spies.cursor(ui, icon);
+        }
+        if ordinary
+            && who_at_start.is_some()
+            && self.target == who_at_start
+            && ui.input(|i| i.pointer.primary_clicked())
+        {
+            self.target = None;
+            self.spies = Default::default();
         }
         let hint = self
             .target
@@ -464,19 +688,12 @@ impl Races {
                 Target::War => "Choose the target of the declaration",
             })
             .unwrap_or(&self.reply);
-        text(
-            ui,
-            a,
-            p,
-            [334., 390., 283., 26.],
-            if hint.is_empty() {
-                format!("Home defense · {} agents", g.home_agents(owner))
-            } else {
-                hint.to_owned()
-            },
-            13.,
-            AMBER,
-        );
+        if !hint.is_empty() {
+            let r = p.area(334., 391., 283., 26.);
+            ui.painter()
+                .rect_filled(r, 0., Color32::from_black_alpha(218));
+            label(ui, a, r, hint, r.height() * 0.66, AMBER);
+        }
         action
     }
     fn room(
@@ -520,23 +737,7 @@ impl Races {
         ScrollArea::vertical()
             .id_salt(("audience", b, self.menu.map(|m| m.name())))
             .show(&mut child, |ui| {
-                if let Some(i) = g.pending_frames(owner).find(|i| i.victim == b) {
-                    speech = i.outcome.clone();
-                    for (frame, name) in [
-                        (
-                            true,
-                            format!("Implicate {}", g.empires()[&i.candidate].name),
-                        ),
-                        (false, "Leave evidence intact".into()),
-                    ] {
-                        if choice(ui, a, &name, true) {
-                            action = Some(Action::Order(PlayerCommand::ResolveFrame {
-                                incident: i.id,
-                                frame,
-                            }));
-                        }
-                    }
-                } else if let Some((id, desc, counter)) = g
+                if let Some((id, desc, counter)) = g
                     .incoming_offers(owner)
                     .find(|o| o.from == b)
                     .map(|o| {
@@ -803,91 +1004,5 @@ impl Races {
             self.view = View::Board;
             self.reply.clear();
         }
-    }
-    fn agents(
-        &mut self,
-        ui: &mut Ui,
-        p: Panel,
-        g: &GameState,
-        a: &Art,
-        e: &Empire,
-    ) -> Option<Action> {
-        a.backdrop(ui.painter(), p.rect, Vec2::ZERO);
-        let owner = g.player_empire();
-        let n = g.network(owner, e.id);
-        let home = g.home_agents(owner);
-        text(
-            ui,
-            a,
-            p,
-            [80., 48., 480., 45.],
-            format!("Intelligence · {}", e.name),
-            23.,
-            AMBER,
-        );
-        text(
-            ui,
-            a,
-            p,
-            [80., 98., 480., 40.],
-            format!("{home} home · {} deployed · 1 BC per agent", n.count),
-            16.,
-            ACCENT,
-        );
-        for (i, (name, count, enabled)) in [
-            (
-                "Assign one",
-                n.count.saturating_add(1),
-                home > 0 && g.spy_suspension(owner, e.id) == 0,
-            ),
-            ("Recall one", n.count.saturating_sub(1), n.count > 0),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if metal_action(
-                ui,
-                a,
-                p.area(95. + 230. * i as f32, 160., 210., 32.),
-                name,
-                enabled,
-            )
-            .activated()
-            {
-                return Some(Action::Order(PlayerCommand::AssignSpies {
-                    target: e.id,
-                    count,
-                    mission: n.mission,
-                }));
-            }
-        }
-        for (i, m) in [
-            SpyMission::Espionage,
-            SpyMission::Sabotage,
-            SpyMission::Hide,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if metal_action(
-                ui,
-                a,
-                p.area(60. + 175. * i as f32, 220., 170., 30.),
-                &format!("{m:?}"),
-                n.count > 0,
-            )
-            .activated()
-            {
-                return Some(Action::Order(PlayerCommand::AssignSpies {
-                    target: e.id,
-                    count: n.count,
-                    mission: m,
-                }));
-            }
-        }
-        if metal_action(ui, a, p.area(265., 355., 110., 32.), "Return", true).activated() {
-            self.view = View::Board;
-        }
-        None
     }
 }

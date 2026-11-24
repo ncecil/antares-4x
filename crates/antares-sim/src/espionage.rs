@@ -92,9 +92,9 @@ impl GameState {
         if self.espionage.defense.keys().any(|id| !known(*id))
             || self.espionage.networks.iter().any(|(a, row)| {
                 !known(*a)
-                    || row
-                        .iter()
-                        .any(|(b, n)| a == b || !known(*b) || n.count == 0)
+                    || row.iter().any(|(b, n)| {
+                        a == b || !known(*b) || (n.count == 0 && n.mission == SpyMission::Hide)
+                    })
             })
             || self
                 .espionage
@@ -116,6 +116,42 @@ impl GameState {
         }
         Ok(())
     }
+    /// Reconcile all edited foreign groups against the domestic pool in one transaction.
+    pub(crate) fn deploy_spies(
+        &mut self,
+        a: EmpireId,
+        draft: &BTreeMap<EmpireId, Network>,
+    ) -> Result<(), CommandError> {
+        let mut home = i128::from(self.home_agents(a));
+        for (&b, n) in draft {
+            if a == b
+                || self.empires.get(&b).is_none_or(|e| e.eliminated)
+                || self.relationship(a, b).is_none()
+            {
+                return Err(CommandError::Order("Select a living, contacted government"));
+            }
+            if n.count > 0 && self.spy_suspension(a, b) > 0 {
+                return Err(CommandError::Order(
+                    "Spying is suspended by diplomatic agreement",
+                ));
+            }
+            home += i128::from(self.network(a, b).count) - i128::from(n.count);
+        }
+        if home < 0 {
+            return Err(CommandError::Order("Train or recall another spy first"));
+        }
+        let home = u32::try_from(home).map_err(|_| CommandError::LimitReached)?;
+        self.espionage.defense.insert(a, home);
+        let row = self.espionage.networks.entry(a).or_default();
+        for (&b, &network) in draft {
+            if network == Network::default() {
+                row.remove(&b);
+            } else {
+                row.insert(b, network);
+            }
+        }
+        Ok(())
+    }
     pub(crate) fn assign_spies(
         &mut self,
         a: EmpireId,
@@ -123,31 +159,7 @@ impl GameState {
         count: u32,
         mission: SpyMission,
     ) -> Result<(), CommandError> {
-        if a == b
-            || self.empires.get(&b).is_none_or(|e| e.eliminated)
-            || self.relationship(a, b).is_none()
-        {
-            return Err(CommandError::Order("Select a living, contacted government"));
-        }
-        let old = self.network(a, b);
-        if count > 0 && self.spy_suspension(a, b) > 0 {
-            return Err(CommandError::Order(
-                "Spying is suspended by diplomatic agreement",
-            ));
-        }
-        let available = u64::from(self.home_agents(a)) + u64::from(old.count);
-        let home = available
-            .checked_sub(u64::from(count))
-            .ok_or(CommandError::Order("Train or recall another spy first"))?;
-        let home = u32::try_from(home).map_err(|_| CommandError::LimitReached)?;
-        self.espionage.defense.insert(a, home);
-        let row = self.espionage.networks.entry(a).or_default();
-        if count == 0 {
-            row.remove(&b);
-        } else {
-            row.insert(b, Network { count, mission });
-        }
-        Ok(())
+        self.deploy_spies(a, &BTreeMap::from([(b, Network { count, mission })]))
     }
     pub(crate) fn suspend_spies(
         &mut self,
@@ -177,7 +189,7 @@ impl GameState {
         self.espionage.networks.remove(&from);
         Ok(())
     }
-    fn spy_modifiers(&self, c: &ContentRegistry, a: EmpireId) -> (i32, i32) {
+    pub fn spy_modifiers(&self, c: &ContentRegistry, a: EmpireId) -> (i32, i32) {
         let e = &self.empires[&a];
         let race = e.race(c);
         let traits = race.trait_levels;
@@ -456,6 +468,9 @@ impl GameState {
                 }
                 continue;
             }
+            if n.count == 0 {
+                continue;
+            }
             let attack = self.spy_modifiers(c, a).0 + count_bonus(n.count);
             let defense = self.spy_modifiers(c, b).1 + count_bonus(self.home_agents(b));
             let roll = self.rng.index(100) as i32 + 1;
@@ -655,6 +670,48 @@ mod tests {
         }
         g.register_contacts(true, &mut vec![]);
         g
+    }
+    #[test]
+    fn redeployment_balances_groups_before_publishing_and_preserves_empty_missions() {
+        let c = ContentRegistry::vanilla().unwrap();
+        let mut g = game(&c);
+        let [a, b, w] = [0, 1, 2].map(EmpireId);
+        g.espionage.defense.insert(a, 11);
+        g.assign_spies(a, w, 11, SpyMission::Espionage).unwrap();
+        let mut draft = BTreeMap::from([
+            (
+                b,
+                Network {
+                    count: 12,
+                    mission: SpyMission::Sabotage,
+                },
+            ),
+            (
+                w,
+                Network {
+                    count: 0,
+                    mission: SpyMission::Espionage,
+                },
+            ),
+        ]);
+        let before = g.clone();
+        assert!(
+            g.apply_command(&c, a, PlayerCommand::DeploySpies(draft.clone()))
+                .is_err()
+        );
+        assert_eq!(g, before);
+        draft.get_mut(&b).unwrap().count = 5;
+        g.apply_command(&c, a, PlayerCommand::DeploySpies(draft))
+            .unwrap();
+        assert_eq!(g.home_agents(a), 6);
+        assert_eq!(g.network(a, b).count, 5);
+        assert_eq!(g.empire_summary(&c, a).unwrap().spy_upkeep, 11);
+        let mut resumed = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+        assert_eq!(resumed.network(a, w).mission, SpyMission::Espionage);
+        for game in [&mut g, &mut resumed] {
+            game.apply_command(&c, a, PlayerCommand::EndTurn).unwrap();
+        }
+        assert_eq!(g, resumed);
     }
     #[test]
     fn frame_replay_and_recipient_specific_evidence() {
