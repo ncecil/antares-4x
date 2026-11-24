@@ -1186,7 +1186,7 @@ fn hull<'a>(
         CombatObject::Installation { colony, building } => {
             let p = &g.planets()[&g.colonies()[colony].planet_id];
             if s.ship.surface() {
-                &a.planets[p.climate as usize * 5 + p.size as usize]
+                &a.combat_planets[p.climate as usize * 5 + p.size as usize]
             } else {
                 let tier = c
                     .equipment

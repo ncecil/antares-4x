@@ -33,6 +33,13 @@ pub enum OrbitOrder {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LandingReport {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stats: Option<[GroundStats; 2]>,
+    /// Samples at actual casualty boundaries for the optional landing playback.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exchanges: Vec<[[u32; 4]; 2]>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub transport_names: std::collections::BTreeMap<ShipId, String>,
     pub attackers: [u32; 4],
     pub defenders: [u32; 4],
     pub surviving_attackers: [u32; 4],
@@ -436,6 +443,12 @@ impl GameState {
             .unwrap_or(0);
         let mut d = self.defenders(c, id);
         let mut r = LandingReport {
+            stats: Some([a.stats, d.stats]),
+            exchanges: vec![],
+            transport_names: ships
+                .iter()
+                .map(|&id| (id, self.ships[&id].name.clone()))
+                .collect(),
             attackers: a.units,
             defenders: d.units,
             surviving_attackers: [0; 4],
@@ -444,7 +457,22 @@ impl GameState {
             retained: vec![],
             spoils: vec![],
         };
-        resolve_ground(&mut a, &mut d, &mut self.rng);
+        let total = |a: &GroundForce, d: &GroundForce| {
+            a.units
+                .iter()
+                .chain(&d.units)
+                .map(|n| u64::from(*n))
+                .sum::<u64>()
+        };
+        let mut remaining = total(&a, &d);
+        let step = remaining.div_ceil(12).max(1);
+        observe_ground(&mut a, &mut d, &mut self.rng, |a, d| {
+            let alive = total(a, d);
+            if remaining - alive >= step {
+                r.exchanges.push([a.units, d.units]);
+                remaining = alive;
+            }
+        });
         r.surviving_attackers = a.units;
         r.surviving_defenders = d.units;
         if a.units[1] > 0 {
@@ -567,6 +595,7 @@ mod tests {
         let t = o.target;
         let transport = g.landing_transports(&c, t)[0];
         g.colonies.get_mut(&id).unwrap().occupation.armor = 80;
+        let transport_name = g.ships[&transport].name.clone();
         let mut replay = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
         let mut r = o.clone();
         g.orbit_order(&c, &mut o, OrbitOrder::Invade).unwrap();
@@ -579,6 +608,23 @@ mod tests {
         assert_eq!(result.surviving_attackers, [0; 4]);
         assert!(result.surviving_defenders[0] > 0);
         assert_eq!(result.consumed, [transport]);
+        assert_eq!(
+            result.transport_names.get(&transport),
+            Some(&transport_name)
+        );
+        assert!(result.stats.is_some());
+        let mut previous = [result.attackers, result.defenders];
+        for sample in &result.exchanges {
+            assert!(
+                sample
+                    .iter()
+                    .flatten()
+                    .zip(previous.iter().flatten())
+                    .all(|(now, before)| now <= before)
+            );
+            assert_ne!(sample, &previous);
+            previous = *sample;
+        }
 
         let (mut g, mut o) = fixture(&c);
         let other: Vec<_> = g

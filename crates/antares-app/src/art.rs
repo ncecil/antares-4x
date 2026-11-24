@@ -48,6 +48,12 @@ pub struct Art {
     pub antaran_room: Vec<TextureHandle>,
     pub antares_planet: TextureHandle,
     pub monster_hulls: std::collections::BTreeMap<usize, Vec<TextureHandle>>,
+    pub occupation_panel: TextureHandle,
+    pub occupation_keys: BTreeMap<usize, [TextureHandle; 2]>,
+    pub combat_planets: Vec<TextureHandle>,
+    pub ground_panel: TextureHandle,
+    pub ground_troops: Vec<Vec<TextureHandle>>,
+    pub bomb_effects: Vec<Vec<TextureHandle>>,
     pub battle_panel: TextureHandle,
     pub battle_options: TextureHandle,
     pub battle_light: [TextureHandle; 2],
@@ -359,6 +365,61 @@ impl Art {
                             .map(|(i, im)| cropped(format!("monster {id} facing {i}"), im))
                             .collect(),
                     )
+                })
+                .collect(),
+            occupation_panel: pixel_art("Orbital command".into(), &a.occupation_panel),
+            occupation_keys: a
+                .occupation_keys
+                .iter()
+                .map(|(&i, pair)| {
+                    (
+                        i,
+                        std::array::from_fn(|j| {
+                            pixel_art(format!("Orbital order {i}/{j}"), &pair[j])
+                        }),
+                    )
+                })
+                .collect(),
+            combat_planets: a
+                .combat_planets
+                .iter()
+                .enumerate()
+                .map(|(i, im)| cropped(format!("Combat planet {i}"), im))
+                .collect(),
+            ground_panel: pixel_art("Ground forces".into(), &a.ground_panel),
+            bomb_effects: a
+                .bomb_effects
+                .iter()
+                .enumerate()
+                .map(|(i, frames)| textures(&format!("Bombardment {i}"), frames))
+                .collect(),
+            ground_troops: LIVERIES
+                .iter()
+                .enumerate()
+                .map(|(banner, color)| {
+                    a.ground_troops
+                        .iter()
+                        .enumerate()
+                        .map(|(i, (image, mask))| {
+                            let mut tinted = image.clone();
+                            for (pixel, ink) in tinted
+                                .pixels
+                                .as_chunks_mut::<4>()
+                                .0
+                                .iter_mut()
+                                .zip(mask.pixels.as_chunks::<4>().0.iter())
+                            {
+                                if ink[3] > 0 {
+                                    for channel in 0..3 {
+                                        pixel[channel] =
+                                            (u16::from(color[channel]) * u16::from(ink[0]) / 255)
+                                                as u8;
+                                    }
+                                }
+                            }
+                            cropped(format!("Ground troop {banner}/{i}"), &tinted)
+                        })
+                        .collect()
                 })
                 .collect(),
             battle_panel: pixel_art("Battle console".into(), &a.battle_panel),

@@ -21,6 +21,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M13 — Research, design and refit** | Ready for independent review and human playtest | Inspect an application, make a mandatory research or Mutation choice, edit a blueprint and follow one veteran through refit and purchase. |
 | **M14 — Races, spies and officers** | Ready for independent review and human playtest | Negotiate a conditional pact, deploy spies between governments, resolve an accusation and hire or transfer an officer. |
 | **M15 — Turn Summary and news** | Ready for independent review and human playtest | Visit a completed colony, acknowledge discoveries, watch the GNN studio or read a crisis over the galaxy. |
+| **M16 — Tactical battle and occupation** | Ready for independent review and human playtest | Aim and inspect at Wazn, follow fire and shield damage, then decide the fate of Alderamin 2 and inspect the surviving fleet. |
 
 ## Launch
 
@@ -38,6 +39,25 @@ cargo run -p antares-app -- --save saves/quicksave.json
 ```
 
 **Game → Save** and **Load Game** show nine named manual slots and a reserved **Continue** checkpoint in the active profile. For older playtests that refer to `saves/quicksave.json`, select **Quicksave** and then **Save** or **Load**. That path is relative to the working directory. The CLI accepts either kind of save.
+
+## Milestone 16 tactical battle and occupation
+
+Allow about ten minutes. From the repository root, launch each checkpoint separately and resize the client to **820×560** and **1600×900**. If the checkpoints are missing, generate them with the [M4 recipe](#milestone-4-agent-playtest).
+
+```bash
+export ANTARES_PROFILE_DIR="$(mktemp -d)"
+cargo build -p antares-app
+target/debug/antares-app --save saves/m4/tactical.json
+target/debug/antares-app --save saves/m4/orbital.json
+target/debug/antares-app --save saves/m4/landing-result.json
+```
+
+1. **Inspect a target at Wazn.** Click Battleship 2, press **S** for Scan and click the ship again. Inspect the hull and its defenses. Right-click a weapon bank for its description. Close the description, then press Enter to return to the same target. Click the reduced map to pan and press **C** to recenter on the frigate.
+2. **Fire and follow the next ship.** Move the frigate to the empty cell immediately left of Battleship 1. Click that battleship, read the range of one cell and press **Fire [1]**. The laser misses. Press **D** for Done, select Battleship 2 with Destroyer 8 and fire its three nuclear missiles. Press **W** to wait. Read the incoming volley in Battle log and compare the frigate’s front shield (5 to 0) and armor (4 to 3). **O** opens the five tactical display options. **A** starts Auto and **[** returns to manual orders. On a fresh replay, **Z → Resolve battle** gives the Alkari victory after three rounds.
+3. **Decide the fate of Alderamin 2.** Open the orbital checkpoint and select **Inspect fleet** to see both loaded transports. Return, choose **Bombard** once and check the defender’s marine count drops from two to one. **Halt** gives up the remaining eleven hits. Choose **Invade**. Watch eight Bulrathi defeat one marine and one militia, then inspect the transport entries. Ship #13 was expended and #14 returned with four troops. Open **Surviving fleet** and select Battleship 6 (#5) to see its 17 armor damage. Return, then **Continue** to the next campaign report.
+4. **Compare the other outcomes.** Reopen the orbital checkpoint and choose **Cancel** to refrain. The Alkari keep five residents, two marines and both buildings. On a separate replay, **Drop All** destroys all five residents, both marines and both buildings. Open the landing-result checkpoint to review an already resolved battle and inspect its fleet without fighting again. The older save identifies the expended transport by ID.
+
+[Original comparisons and installed-client captures](docs/presentation-audit.md#m16-tactical-battle-and-occupation)
 
 ## Milestone 15 Turn Summary and news
 
@@ -313,7 +333,7 @@ cargo run -p antares-app -- --save saves/m7/roaming.json
 cargo run -p antares-app -- --save saves/m7/roaming-battle.json
 ```
 
-Engage the incoming ship or open the deployed battlefield directly. Use individual ship orders or **Fast Finish**. In the agent playthrough the defenders held orbit after six rounds. Colony #0 survived to turn 253. The original battle music played at Music 55%. At Music 0%, recording the finish on an isolated output captured the firing sounds. Its laser-cannon cue matched installed SOUND entry 1 with correlation 0.93. The amoeba constructor includes special bit 39. The recovered evidence establishes its presence and the web weapon, and leaves the bit's independent gameplay effect unresolved.
+Engage the incoming ship or open the deployed battlefield directly. Use individual ship orders or **Z → Resolve battle**. In the agent playthrough the defenders held orbit after six rounds. Colony #0 survived to turn 253. The original battle music played at Music 55%. At Music 0%, recording the finish on an isolated output captured the firing sounds. Its laser-cannon cue matched installed SOUND entry 1 with correlation 0.93. The amoeba constructor includes special bit 39. The recovered evidence establishes its presence and the web weapon, and leaves the bit's independent gameplay effect unresolved.
 
 ## Milestone 7 Antaran raid and portal expedition
 
@@ -347,7 +367,7 @@ cargo run -p antares-app -- --save saves/m7/portal-tactical.json
 
 From departure, press **Home** to fit the map. Click the fleet-count badge at Diphda, select Fleet 0, then choose **All to Antares**. The engage save opens at the same encounter. Inspect the 137 attacking ships and select **Engage**. Both cruisers (#362 and #363), Titan #364 and fortress #365 fall in four rounds. Only 24 Silicoid ships survive. Continue to claim the Antaran victory. The loss branch sends frigate #31 from the same departure. Antares holds in one round and the empire can continue.
 
-The Tactical scout branches at the earlier turn 39 portal. Engage frigate #31 against Titan #39 and fortress #40. Move or use **Fast Finish**. The planet occupies space and the fortress fights beside it. The ship is lost in round one. Full original DOS play from a constructed portal to victory remains unobserved. These are Antares campaigns verified against recovered ship, reserve, bombardment and home-defense rules.
+The Tactical scout branches at the earlier turn 39 portal. Engage frigate #31 against Titan #39 and fortress #40. Move or use **Z → Resolve battle**. The planet occupies space and the fortress fights beside it. The ship is lost in round one. Full original DOS play from a constructed portal to victory remains unobserved. These are Antares campaigns verified against recovered ship, reserve, bombardment and home-defense rules.
 
 ## Milestone 7 Council, endings and Hall of Fame
 
@@ -486,10 +506,10 @@ Launch `cargo run -p antares-app -- --save saves/m4/strategic.json`. Human Fleet
 
 ### Manual flight and a prize in Tactical mode
 
-- Open `tactical.json` for the Human campaign on turn 8. The yard delivered Frigate #6 and Destroyer #7. Approach with the frigate, launch a nuclear salvo with the destroyer, then order both to retreat. Both reached Regulus (star 6) on turn 11 with their IDs and hulls intact. From the same save, **Auto** and **Fast finish** both lost #6 and #7 after three rounds. Alkari Cruiser #2 took seven armor damage. The generator compares the two autonomous paths through final state and RNG.
-- Open `boarding.json` for the Bulrathi campaign on turn 203. Boarding cruiser #10 has Battleship 1 (#0) immobilized one cell away. Leave the party at ten, choose **Capture**, then **Fast finish**. Three marines occupy the prize. The Alkari hold at round 50. The captured ship retreats toward Regulus with 50 armor and 28 structure damage. Choose **Continue**, open **Fleets**, and inspect #0 for its Alkari builder, crew and fit. Select only that ship to see its scrap quotation. In transit, scrapping the battleship releases four command points and returns zero BC.
-- Relaunch `boarding.json` and choose **Raid**. All ten marines return after six system hits and the Alkari retain #0. To operate the tractor yourself, open `tractor.json` in round 2, select only the tractor bank, fire at the selected ship and finish the activation. The link persists across activations. The missile escorts can attack at range but lack the boarding cruiser's tractor.
-- Open `colony-assault.json` and choose **Fast finish** to see how this fleet earned its second checkpoint. At Alderamin 2 the escorts destroy the Battlestation in three rounds. Transports #13 and #14 hold orbit. The generator also scuttles the escorts in a replay. Both transports are then lost.
+- Open `tactical.json` for the Human campaign on turn 8. The yard delivered Frigate #6 and Destroyer #7. Approach with the frigate, launch a nuclear salvo with the destroyer, then order both to retreat. Both reached Regulus (star 6) on turn 11 with their IDs and hulls intact. From the same save, **Auto** and **Z → Resolve battle** both lost #6 and #7 after three rounds. Alkari Cruiser #2 took seven armor damage. The generator compares the two autonomous paths through final state and RNG.
+- Open `boarding.json` for the Bulrathi campaign on turn 203. Boarding cruiser #10 has Battleship 1 (#0) immobilized one cell away. Choose **Board**, leave the party at ten, choose **Capture**, then **Z → Resolve battle**. Three marines occupy the prize. The Alkari hold at round 50. The captured ship retreats toward Regulus with 50 armor and 28 structure damage. Choose **Continue**, open **Fleets**, and inspect #0 for its Alkari builder, crew and fit. Select only that ship to see its scrap quotation. In transit, scrapping the battleship releases four command points and returns zero BC.
+- Relaunch `boarding.json` and choose **Board → Raid**. All ten marines return after six system hits and the Alkari retain #0. To operate the tractor yourself, open `tractor.json` in round 2, select only the tractor bank, fire at the selected ship and finish the activation. The link persists across activations. The missile escorts can attack at range but lack the boarding cruiser's tractor.
+- Open `colony-assault.json` and choose **Z → Resolve battle** to see how this fleet earned its second checkpoint. At Alderamin 2 the escorts destroy the Battlestation in three rounds. Transports #13 and #14 hold orbit. The generator also scuttles the escorts in a replay. Both transports are then lost.
 
 ### Alderamin 2 from orbit
 
@@ -497,8 +517,8 @@ Open `orbital.json`. On turn 200, Bulrathi Fleet 1 holds orbit above Alkari colo
 
 | Order | Result | Turn 201 colony and accounts |
 | --- | --- | --- |
-| **Refrain**, then **Continue** | The Alkari retain the blockaded colony, both facilities and their garrison. Both Bulrathi transports hold orbit. | Four Alkari residents after deprivation. Bulrathi 125 BC (−25/turn), Alkari 3,281 BC (+19/turn). |
-| **Bombard once**, **Halt bombardment**, **Land troops** | The hit kills a marine. Eight invaders defeat the remaining marine and one militia. All eight attackers survive. Four stay aboard #14 and four garrison the world. #13 is expended. | Bulrathi retain Hydroponic Farm. Marine Barracks is removed on capture. Resident #18 is lost to deprivation during turn processing. Bulrathi 138 BC (−13/turn), Alkari 3,276 BC (+18/turn). |
+| **Cancel** to refrain, then **Continue** | The Alkari retain the blockaded colony, both facilities and their garrison. Both Bulrathi transports hold orbit. | Four Alkari residents after deprivation. Bulrathi 125 BC (−25/turn), Alkari 3,281 BC (+19/turn). |
+| **Bombard** once, **Halt**, **Invade** | The hit kills a marine. Eight invaders defeat the remaining marine and one militia. All eight attackers survive. Four stay aboard #14 and four garrison the world. #13 is expended. | Bulrathi retain Hydroponic Farm. Marine Barracks is removed on capture. Resident #18 is lost to deprivation during turn processing. Bulrathi 138 BC (−13/turn), Alkari 3,276 BC (+18/turn). |
 | **Drop all**, then **Continue** | Bombardment destroys both named facilities, both marines and all five residents. Both transports survive. | The planet is uncolonized. Bulrathi 125 BC (−25/turn), Alkari 3,276 BC (+18/turn). |
 
 After landing, continue to the turn report and click the Alderamin 2 entry. Its four Alkari residents are #16 and #17 farming, #19 researching and #52 working. The occupation panel shows 30/240 assimilation and four garrison marines. Select #16, then **Scientist**. Local research changes from 2 to 3 RP. Return to the map and advance seven more turns, closing each report. On turn 208 the report identifies #19 as assimilated. That resident retains Alkari species and origin and now has Bulrathi allegiance.

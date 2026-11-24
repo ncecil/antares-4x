@@ -26,6 +26,7 @@ pub struct Campaign {
     news: super::news::News,
     pub game: GameState,
     battlefield: super::battlefield::Battlefield,
+    occupation: super::encounter::OccupationView,
     map: StarMap,
     game_menu: GameMenu,
     help: Option<String>,
@@ -130,6 +131,7 @@ impl Campaign {
             ending: Default::default(),
             news: Default::default(),
             battlefield: Default::default(),
+            occupation: Default::default(),
             game,
             map,
             game_menu: Default::default(),
@@ -1213,7 +1215,16 @@ impl Campaign {
             }
             return None;
         }
-        super::encounter::show(ctx, &self.game, c, a, &mut command, &mut action);
+        self.occupation.animations = prefs.animations;
+        super::encounter::show(
+            ctx,
+            &self.game,
+            c,
+            a,
+            &mut command,
+            &mut action,
+            &mut self.occupation,
+        );
         if let Some(cmd) = command {
             self.quiet_since = None;
             let before = self.game.turn();

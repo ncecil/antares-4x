@@ -252,6 +252,12 @@ pub struct AssetAtlas {
     pub antaran_room: Vec<RgbaImage>,
     pub antares_planet: RgbaImage,
     pub monster_hulls: BTreeMap<usize, Vec<RgbaImage>>,
+    pub occupation_panel: RgbaImage,
+    pub occupation_keys: BTreeMap<usize, [RgbaImage; 2]>,
+    pub combat_planets: Vec<RgbaImage>,
+    pub ground_panel: RgbaImage,
+    pub ground_troops: Vec<(RgbaImage, RgbaImage)>,
+    pub bomb_effects: Vec<Vec<RgbaImage>>,
     pub battle_panel: RgbaImage,
     pub battle_options: RgbaImage,
     pub battle_light: [RgbaImage; 2],
@@ -640,6 +646,41 @@ impl AssetAtlas {
             }
         }
         let planets = install.archive("CMBTPLNT.LBX")?;
+        let mut combat_planets = Vec::new();
+        for climate in 0..10 {
+            let first = 6 * climate;
+            let colors = planets.decode(first + 5, |e| lbx::sprite_palette(e, &base))?;
+            combat_planets.extend(planets.sprites(&colors, first..first + 5)?);
+        }
+        let occupation = install.archive("MAINPUPS.LBX")?;
+        let occupation_panel = occupation.decode(78, |e| decode_sprite(e, &base))?;
+        let mut occupation_keys = BTreeMap::new();
+        for range in [53..=55, 60..=60, 79..=80, 82..=82] {
+            occupation_keys.extend(range.clone().zip(keys(&occupation, range, &base)?));
+        }
+        let ground = install.archive("COLGCBT.LBX")?;
+        let ground_panel = ground.decode(21, |e| decode_sprite(e, &colony_palette))?;
+        let mut uniform = [[0; 4]; 256];
+        for i in (192..200).chain(232..236) {
+            let shade = ground_palette[i][..3].iter().copied().max().unwrap_or(0);
+            uniform[i] = [shade, shade, shade, 255];
+        }
+        let ground_troops = [0, 5, 10, 15]
+            .into_iter()
+            .map(|i| {
+                ground.decode(i, |e| {
+                    Ok((
+                        decode_sprite(e, &ground_palette)?,
+                        decode_sprite(e, &uniform)?,
+                    ))
+                })
+            })
+            .collect::<Result<_, _>>()?;
+        let glass = fonts.decode(0, |entry| lbx::ground_palette(entry, &base))?;
+        let bomb_effects = [61, 73]
+            .into_iter()
+            .map(|i| occupation.decode(i, |e| lbx::animation_frames(e, &glass)))
+            .collect::<Result<_, _>>()?;
         let planet_palette = planets.decode(62, |e| lbx::sprite_palette(e, &combat_palette))?;
         let antares_planet = planets.decode(60, |e| decode_sprite(e, &planet_palette))?;
         let council = install.archive("COUNCIL.LBX")?;
@@ -771,6 +812,12 @@ impl AssetAtlas {
             treaty_labels,
             battle_options,
             battle_light,
+            occupation_panel,
+            occupation_keys,
+            combat_planets,
+            ground_panel,
+            ground_troops,
+            bomb_effects,
             battle_panel,
             battle_detail,
             battle_keys,

@@ -84,6 +84,14 @@ impl GroundForce {
     }
 }
 pub(crate) fn resolve_ground(a: &mut GroundForce, d: &mut GroundForce, rng: &mut SimRng) {
+    observe_ground(a, d, rng, |_, _| {});
+}
+pub(crate) fn observe_ground(
+    a: &mut GroundForce,
+    d: &mut GroundForce,
+    rng: &mut SimRng,
+    mut after: impl FnMut(&GroundForce, &GroundForce),
+) {
     let (mut aw, mut dw) = (0, 0);
     while let (Some(i), Some(j)) = (
         a.units.iter().position(|n| *n > 0),
@@ -97,5 +105,6 @@ pub(crate) fn resolve_ground(a: &mut GroundForce, d: &mut GroundForce, rng: &mut
         if defense <= attack {
             d.hit(j, &mut dw)
         }
+        after(a, d);
     }
 }
