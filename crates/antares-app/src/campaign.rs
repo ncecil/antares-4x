@@ -45,9 +45,14 @@ pub struct Campaign {
     feed: VecDeque<Report>,
 }
 impl Campaign {
-    pub fn notice_space(&self) -> Option<(Rect, Option<Rect>)> {
-        (matches!(self.screen, Screen::Galaxy) && self.map.viewport.is_positive())
-            .then_some((self.map.viewport, self.map.popup_rect))
+    pub fn notice_space(&self, screen: Rect) -> Option<(Rect, Option<Rect>)> {
+        match self.screen {
+            Screen::Galaxy if self.map.viewport.is_positive() => {
+                Some((self.map.viewport, self.map.popup_rect))
+            }
+            Screen::Colony(_) => Some((Panel::scene_rect(screen).area(0., 158., 290., 89.), None)),
+            _ => None,
+        }
     }
 
     pub fn new(game: GameState, c: &ContentRegistry) -> Self {
@@ -627,11 +632,7 @@ impl Campaign {
                             Races => self.diplomacy = Some(Default::default()),
                             Info => self.info.enter(),
                             Research => self.research = true,
-                            Treasury => {
-                                self.accounts = Some(super::accounts::Account::Budget(
-                                    self.game.empires()[&self.game.player_empire()].tax_percent,
-                                ))
-                            }
+                            Treasury => self.accounts = Some(super::accounts::Account::Budget),
                             Command | Food | Freighters => {
                                 if let Ok(s) =
                                     self.game.empire_summary(c, self.game.player_empire())
@@ -690,11 +691,15 @@ impl Campaign {
                     Some(colony::ColonyAction::Accounts) => {
                         self.accounts = Some(super::accounts::Account::Buy(id))
                     }
-                    Some(colony::ColonyAction::Help(message)) => self.help = Some(message),
+                    Some(colony::ColonyAction::Help(message)) => {
+                        self.accounts = Some(super::accounts::Account::Detail(message))
+                    }
                     Some(colony::ColonyAction::Sale(key)) => {
                         self.accounts = Some(super::accounts::Account::Sale(id, key))
                     }
-                    Some(colony::ColonyAction::Leaders) => self.officers = Some(Default::default()),
+                    Some(colony::ColonyAction::Leaders(selected)) => {
+                        self.officers = Some(super::officers::Personnel { selected })
+                    }
                     Some(colony::ColonyAction::Transport) => {
                         if let [r] = self.resident.as_slice() {
                             self.colonies.transport(id, *r, None);

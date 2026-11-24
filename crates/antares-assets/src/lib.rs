@@ -166,6 +166,8 @@ pub enum PanelArt {
     Colony,
     ColonySky,
     Confirmation,
+    Governor,
+    Tax,
     Construction,
     Designer,
     TurnSummary,
@@ -189,6 +191,7 @@ pub struct AssetAtlas {
     pub volume_bar: RgbaImage,
     pub game_keys: Vec<[RgbaImage; 2]>,
     pub race_portraits: Vec<RgbaImage>,
+    pub colony_officers: Vec<RgbaImage>,
     pub officer_portraits: Vec<RgbaImage>,
     pub officer_names: Vec<(String, String)>,
     pub officer_labels: Vec<String>,
@@ -212,6 +215,7 @@ pub struct AssetAtlas {
     pub colony_icons: Vec<RgbaImage>,
     pub yard_keys: Vec<[RgbaImage; 2]>,
     pub surface_keys: Vec<[RgbaImage; 2]>,
+    pub tax_keys: Vec<[RgbaImage; 2]>,
     pub answer_keys: Vec<[RgbaImage; 2]>,
     pub workers: Vec<RgbaImage>,
     pub structures: BTreeMap<usize, RgbaImage>,
@@ -315,6 +319,8 @@ impl AssetAtlas {
         }
         for (panel, name, index, pal) in [
             (Colony, "COLPUPS.LBX", 5, &colony_palette),
+            (Tax, "MAINPUPS.LBX", 69, &palette),
+            (Governor, "COLPUPS.LBX", 22, &colony_palette),
             (Confirmation, "CONFIRM.LBX", 0, &colony_palette),
             (ColonySky, "COLONY2.LBX", 49, &colony_palette),
             (Construction, "COLBLDG.LBX", 0, &colony_palette),
@@ -443,6 +449,9 @@ impl AssetAtlas {
             officer_names: install
                 .archive("HERODATA.LBX")?
                 .decode(0, lbx::officer_names)?,
+            colony_officers: install
+                .archive("OFFICER.LBX")?
+                .sprites(&colony_palette, 210..277)?,
             officer_portraits: install.archive("OFFICER.LBX")?.sprites(&base, 21..88)?,
             officer_labels: install
                 .archive("ESTRINGS.LBX")?
@@ -499,6 +508,7 @@ impl AssetAtlas {
                     })
                 })
                 .collect::<Result<_, AssetError>>()?,
+            tax_keys: keys(&install.archive("MAINPUPS.LBX")?, 62..=68, &palette)?,
             answer_keys: keys(&install.archive("CONFIRM.LBX")?, 1..=2, &confirm_colors)?,
             workers: install.archive("RACEICON.LBX")?.sprites(
                 &colony_palette,

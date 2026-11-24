@@ -330,7 +330,7 @@ impl eframe::App for Client {
                 let (space, popup) = self
                     .campaign
                     .as_ref()
-                    .and_then(Campaign::notice_space)
+                    .and_then(|campaign| campaign.notice_space(ctx.screen_rect()))
                     .unwrap_or((ctx.screen_rect(), None));
                 let width = (space.width() * 0.46).clamp(160., 550.);
                 let font = TextStyle::Body.resolve(&ctx.style());

@@ -13,6 +13,7 @@ pub struct Art {
     pub data_dir: std::path::PathBuf,
     pub mod_portraits: BTreeMap<String, TextureHandle>,
     pub race_portraits: Vec<TextureHandle>,
+    pub colony_officers: Vec<TextureHandle>,
     pub officer_portraits: Vec<TextureHandle>,
     pub officer_names: Vec<(String, String)>,
     pub officer_labels: Vec<String>,
@@ -34,6 +35,7 @@ pub struct Art {
     pub colony_icons: Vec<TextureHandle>,
     pub yard_keys: Vec<[TextureHandle; 2]>,
     pub surface_keys: Vec<[TextureHandle; 2]>,
+    pub tax_keys: Vec<[TextureHandle; 2]>,
     pub answer_keys: Vec<[TextureHandle; 2]>,
     pub citizens: Vec<TextureHandle>,
     pub housing: Vec<TextureHandle>,
@@ -158,6 +160,7 @@ impl Art {
                 .collect(),
             yard_keys: button_textures("Yard", &a.yard_keys),
             surface_keys: button_textures("Colony key", &a.surface_keys),
+            tax_keys: button_textures("Tax", &a.tax_keys),
             answer_keys: button_textures("Answer", &a.answer_keys),
             data_dir: a.data_dir().to_owned(),
             mod_portraits: Default::default(),
@@ -169,6 +172,12 @@ impl Art {
                 .collect(),
             officer_names: a.officer_names.clone(),
             officer_labels: a.officer_labels.clone(),
+            colony_officers: a
+                .colony_officers
+                .iter()
+                .enumerate()
+                .map(|(i, image)| pixel_art(format!("Colony officer {i}"), image))
+                .collect(),
             officer_portraits: a
                 .officer_portraits
                 .iter()
@@ -544,7 +553,9 @@ impl Panel {
         Self { rect, native }
     }
     pub fn scene(ui: &Ui) -> Self {
-        let space = ui.max_rect();
+        Self::scene_rect(ui.max_rect())
+    }
+    pub fn scene_rect(space: Rect) -> Self {
         let size = vec2(
             space.width().min(space.height() * 2.35),
             space.height().min(space.width() * 0.78),

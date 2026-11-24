@@ -15,6 +15,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 | **M7 — Events, Antarans, Council & Audio** | Independently reviewed at `2639b3d` | Survive a crisis, defeat the Guardian, defend against a raid, take a fleet through the portal, vote or fight the Council and finish in the local Hall of Fame. |
 | **M8 — 1.0 Polish, Modding SDK & Playthrough** | Playable alpha. Placeholder UI blocks 1.0 review. | Found a custom empire, activate ordered data packs, play Heliograph and take a fresh campaign to a scored ending. |
 | **M9 — Galaxy, System and Fleet presentation** | Ready for independent review and human playtest | Inspect Sol, visit its colonies, select ships and send the group shown in the fleet panel. |
+| **M10 — Colony surface, construction and accounts** | Ready for independent review and human playtest | Reassign a group of residents, inspect and sell structures, edit the build queue and reconcile a purchase or tax change. |
 
 ## Launch
 
@@ -32,6 +33,23 @@ cargo run -p antares-app -- --save saves/quicksave.json
 ```
 
 **Save**, **Load**, and the title screen’s **Load Save** use `saves/quicksave.json` relative to the launch directory. Save your campaign before choosing **New Game**.
+
+## Milestone 10 colony controls
+
+Allow about ten minutes. Try one checkpoint at **820×560**, the other at **1600×900**, then swap sizes. From the repository root, launch either save. If the checkpoints are missing, generate them with `cargo run -p antares-sim --example m2_playtest -- saves/m2`.
+
+```bash
+cargo run -p antares-app -- --save saves/m2/developed.json
+cargo run -p antares-app -- --save saves/m2/frontier.json
+```
+
+1. **Developed, Naga 1.** Press **C**, then open Naga 1’s **Surface**. The orbit strip shows population and capacity for each colony and conditions for unsettled worlds. Visit Naga 2 and return to Naga 1 through the strip. Open **Industry**. Its 88 gross PP less 33 cleanup leaves 55 PP. Dismiss the account and try Cash, Food and Research. The loaded-save notice sits below the strip.
+2. Pick a farmer near the left of its row. The hand shows how many matching residents you picked up. Drop on Worker and check both rows and Industry. Pick up another group and cancel with Esc. Shift-click picks up one resident. Right-click a ground building for its description. Click the **Astro University** and decline the 100 BC sale. Click the orbiting **Star Base** and check its own 200 BC quote and projected command capacity. Decline to preserve the starting position.
+3. Return to Galaxy and click **Treasury**. At **10%** tax, Naga 1 converts five PP to cash and retains 50 PP. The empire income changes from +57 to +63 BC per turn. Press Esc, reopen Treasury and check that 10% is still selected. Press **0** to restore the original rate, then **Accept**.
+4. **Frontier, Caph 4.** Press **C** and open its **Queue**. The Hydroponic Farm starts at 11/60 PP. Click the Marine Barracks and Star Base offers. Select the Barracks row, then click Housing to insert it there. Select the Farm row and click another slot to move it. Click the same row twice to remove it. With a row selected, the first Cancel clears the selection and the next discards the edits. Reopen, make a change, accept and check it on return. Right-click an offered ship to inspect its design.
+5. Relaunch the frontier checkpoint. **Buy** from the list quotes 155 BC for 49 PP. Choose **No**, enter Caph 4 and click the surface **Buy**. Confirm the same quote. The Farm is now paid, the treasury has fallen from 580 to 425 BC, and another Buy cannot charge it again. Enter **Change**, cancel and return through the colony to the list. For the alternate entry, click Caph on the galaxy map and visit its inhabited orbit. Return from the yard to the surface and then to the same system.
+
+[Installed comparisons and original frames](.local/playtests/m10/index.html) · [Control comparison and observed results](docs/presentation-audit.md#m10-colony-surface-comparison)
 
 ## Milestone 9 strategic screens
 
@@ -425,9 +443,9 @@ cargo run -p antares-sim --example m2_playtest -- saves/m2
 cargo run -p antares-app -- --save saves/m2/frontier.json
 ```
 
-1. Click **2 colonies** on the right rail. On turn 41, Pollux 1 exports five food to Caph 4 using all five freighters. Caph 4 has five workers, 11 spendable PP per turn and **11/60 PP** stored toward a Hydroponic Farm. Open **Surface** to inspect gross production and cleanup. Move a worker to science, check the change to the Farm's five-turn estimate, then move the same resident back.
+1. Open **Colonies** from the galaxy console. On turn 41, Pollux 1 exports five food to Caph 4 using all five freighters. Caph 4 has five workers, 11 spendable PP per turn and **11/60 PP** stored toward a Hydroponic Farm. Open **Surface** to inspect gross production and cleanup. Move a worker to science, check the change to the Farm's five-turn estimate, then move the same resident back.
 2. In **Colonies**, select Pollux 1's first scientist, **#7**. On Caph 4 click **Send selected resident here**. The trip takes **three turns**. Decline to keep food flowing, then reopen and confirm to try the other outcome. The five freighters now carry the scientist. Caph 4 has five unmet food despite the surplus at home. Go to **Galaxy → Save** to preserve this decision in transit.
-3. Reopen the list and choose **Buy / sell** at Caph 4. The quote is **155 BC**, with **580 BC** in the treasury. Close the quote, reopen it and confirm. Cash drops to **425 BC** and the Farm shows **49 paid PP**. End the turn and click the Farm completion report. Hover the Farm on its terrain. Its two food cut the next shortage from five to three.
+3. Reopen the list and choose **Buy** at Caph 4. The quote is **155 BC**, with **580 BC** in the treasury. Close the quote, reopen it and confirm. Cash drops to **425 BC** and the Farm shows **49 paid PP**. End the turn and click the Farm completion report. Hover the Farm on its terrain. Its two food cut the next shortage from five to three.
 4. Continue to arrival. On this branch the second turn reports the loss of resident #37. On the third turn #7 arrives, three freighters carry food and two are free. Use **Galaxy → Load** to replay the in-transit decision. To try leaving the freighters on food duty, relaunch the original checkpoint. Buying the Farm on that branch reduces deliveries from five to three without the interruption.
 5. To develop the region further, queue **Colony Base · orbit 2** at Pollux 1. Allow production to accumulate or buy the remaining work when affordable. After it founds **Pollux 2**, move the new resident to industry in **Colonies**. Click the treasury on the rail to reconcile the three colonies' income, building upkeep, food sales and freight charges.
 
@@ -437,8 +455,8 @@ cargo run -p antares-app -- --save saves/m2/frontier.json
 cargo run -p antares-app -- --save saves/m2/developed.json
 ```
 
-1. Open **3 colonies** and sort by **Production**. Enter Naga 1 to inspect its orbital Star Base and ten ground buildings. **Auto Build · Sell…** lists each structure by name. Naga 2 is the former desert, now Gaia. Naga 5 was a gas giant and now supports a settlement with three fixed android specialties.
-2. Before advancing, open Naga 1 at your display’s fullscreen resolution. Count **8 farmers, 8 workers and 2 scientists**. Each portrait, including the last in each row, should be fully visible between the metal dividers and centered vertically on its job label. Select the rightmost farmer and click **Worker**. Check for 7 farmers and 9 workers, then drag that resident back to **Farmer**. Resize the window smaller and check the portraits and selection outline again.
+1. Open **Colonies** and sort by **Production**. Enter Naga 1 to inspect its orbital Star Base and ten ground buildings. Hover a structure to see its name or click for its sale quote. Naga 2 is the former desert, now Gaia. Naga 5 was a gas giant and now supports a settlement with three fixed android specialties.
+2. Before advancing, open Naga 1 at your display’s fullscreen resolution. Count **8 farmers, 8 workers and 2 scientists**. Each portrait, including the last in each row, should be fully visible between the metal dividers and centered vertically on its job label. Shift-click the rightmost farmer and click **Worker**. Check for 7 farmers and 9 workers, then drag that resident back to **Farmer**. Resize the window smaller and check the portraits and selection outline again.
 3. At Naga 1 the **Galactic Cybernet** has 31 stored and 219 paid PP. End the turn. The reports show the Cybernet completed and Auto Build selected a **Recyclotron**. Follow the report back to Naga 1. Compare its **91 RP** with the prior **68 RP**.
 4. Switch off **Auto Build**. In **Change**, remove the Recyclotron, add a **Scout**, and confirm with **OK**. The stock carried forward covers its 40 PP. End the turn and open the launch report to return to the producing world. Resize the window and try the build list again.
 

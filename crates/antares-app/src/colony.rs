@@ -10,7 +10,7 @@ pub enum ColonyAction {
     Accounts,
     Sale(String),
     Help(String),
-    Leaders,
+    Leaders(Option<LeaderId>),
 }
 pub fn surface(
     ui: &mut Ui,
@@ -223,22 +223,51 @@ pub fn surface(
                             || format!("{} {}", star.name, world.orbit + 1),
                             |col| col.name.clone(),
                         );
+                        let settled = world.colony_id.and_then(|id| g.colonies().get(&id));
+                        let climate = settled.map_or(world.climate, |col| g.effective_climate(col));
                         let details = match world.body {
                             Body::Planet => format!(
-                                "{:?} · {:?} · {:?} gravity",
-                                world.climate, world.richness, world.gravity
+                                "{:?} · {:?} · {:?} minerals · {:?} gravity",
+                                world.size, climate, world.richness, world.gravity
                             ),
                             Body::GasGiant => "Gas giant".into(),
                             Body::AsteroidBelt => "Asteroid belt".into(),
+                        };
+                        let (first, second) = if let Some(col) = settled.filter(|col| !col.outpost)
+                        {
+                            let species = &g.empires()[&col.owner];
+                            let capacity = col
+                                .residents
+                                .iter()
+                                .map(|r| &r.species)
+                                .collect::<std::collections::BTreeSet<_>>()
+                                .into_iter()
+                                .filter_map(|s| g.species_limit(c, world, col.owner, s).ok())
+                                .max()
+                                .unwrap_or(0);
+                            (
+                                name.clone(),
+                                format!(
+                                    "{} {}/{}",
+                                    species.race(c).name,
+                                    col.population(),
+                                    capacity
+                                ),
+                            )
+                        } else if world.body == Body::Planet {
+                            (
+                                format!("{:?} {:?}", world.size, climate),
+                                format!("{:?} / {:?} G", world.richness, world.gravity),
+                            )
+                        } else {
+                            (name.clone(), details.clone())
                         };
                         let (rect, resp) = ui.allocate_exact_size(
                             vec2(strip.width() - 3., strip.height() / 5.),
                             Sense::click(),
                         );
                         let image = match world.body {
-                            Body::Planet => {
-                                &a.planets[world.climate as usize * 5 + world.size as usize]
-                            }
+                            Body::Planet => &a.planets[climate as usize * 5 + world.size as usize],
                             Body::GasGiant => &a.gas_giant,
                             Body::AsteroidBelt => &a.belts[0],
                         };
@@ -249,17 +278,29 @@ pub fn surface(
                         );
                         let label =
                             Rect::from_min_max(rect.min + vec2(rect.height() + 2., 0.), rect.max);
-                        a.fonts[1].paint(
-                            ui.painter(),
-                            label,
-                            &name,
-                            rect.height() * 0.64,
-                            if *id == colony.planet_id {
-                                AMBER
-                            } else {
-                                MUTED
-                            },
-                        );
+                        let mut top = label;
+                        top.max.y = label.center().y;
+                        for (line, area, color) in [
+                            (
+                                &first,
+                                top,
+                                if *id == colony.planet_id {
+                                    AMBER
+                                } else {
+                                    Color32::WHITE
+                                },
+                            ),
+                            (&second, top.translate(vec2(0., top.height())), MUTED),
+                        ] {
+                            a.fonts[1].paint_aligned(
+                                ui.painter(),
+                                area,
+                                line,
+                                area.height(),
+                                color,
+                                Align::Min,
+                            );
+                        }
                         resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &name));
                         if resp.on_hover_text(format!("{name} · {details}")).clicked() {
                             return Some(match owned {
@@ -303,7 +344,7 @@ pub fn surface(
             1,
             y.production,
             format!(
-                "Gross {} PP · cleanup {} PP\nResident upkeep {} PP · replication {} PP · tax {} PP\nAvailable {} PP / turn",
+                "Gross {} PP · cleanup {} PP\nResidents {} PP · replication {} PP · tax {} PP\nAvailable {} PP / turn",
                 y.gross_production,
                 y.cleanup,
                 y.industry_demand,
@@ -350,6 +391,7 @@ pub fn surface(
         if plate(ui, rect, label, label)
             .on_hover_text(format!("{label} breakdown"))
             .clicked()
+            && selected.is_empty()
         {
             return Some(ColonyAction::Help(format!(
                 "{} · {label}\n{detail}",
@@ -595,8 +637,13 @@ pub fn surface(
         if count == 0 {
             continue;
         }
-        let visible = count.min(4);
-        let width = 28. * visible as f32 + 28.;
+        let compact = colony
+            .occupation
+            .marines
+            .saturating_add(colony.occupation.armor)
+            > 8;
+        let visible = if compact { 1 } else { count };
+        let width = 28. * (visible as f32 + f32::from(compact));
         if let Some(tex) = race
             .original_index
             .and_then(|i| a.garrison_icons.get(i * 4 + variant))
@@ -607,20 +654,68 @@ pub fn surface(
             }
         }
         let area = p.area(troop_x, 440., width, 39.);
-        a.fonts[1].paint(
-            ui.painter(),
-            p.area(troop_x + width - 28., 450., 28., 25.),
-            &count.to_string(),
-            area.height() * 0.45,
-            AMBER,
-        );
-        if plate(ui, area, label, label).on_hover_text(label).clicked() {
+        if compact {
+            a.fonts[1].paint(
+                ui.painter(),
+                p.area(troop_x + width - 28., 450., 28., 25.),
+                &count.to_string(),
+                area.height() * 0.45,
+                AMBER,
+            );
+        }
+        if plate(ui, area, label, label)
+            .on_hover_text(format!("{count} {label}"))
+            .clicked()
+        {
             return Some(ColonyAction::Help(format!(
                 "{} garrison\n{} defending marines · {} armor",
                 colony.name, colony.occupation.marines, colony.occupation.armor
             )));
         }
         troop_x += width + 4.;
+    }
+    let governor = g.officers().values().find_map(|officer| {
+        if officer.owner == Some(colony.owner)
+            && let Service::Posted {
+                post: OfficerPost::System(star),
+                eta,
+            } = officer.service
+            && star == colony.star_id
+        {
+            Some((officer.id, eta))
+        } else {
+            None
+        }
+    });
+    if let Some((id, eta)) = governor {
+        let rect = p.area(544., 351., 87., 101.);
+        picture(ui, &a.panels[&PanelArt::Governor], rect);
+        if let Some(image) = c
+            .officers
+            .template(id)
+            .and_then(|t| a.colony_officers.get(t.portrait))
+        {
+            picture(ui, image, p.area(550., 357., 73., 88.));
+        }
+        let name = a
+            .officer_names
+            .get(id.0 as usize)
+            .map_or("Administrator", |n| &n.0);
+        let label = if eta > 0 {
+            format!("ETA {eta}")
+        } else {
+            name.to_owned()
+        };
+        let caption = p.area(550., 433., 73., 11.);
+        ui.painter()
+            .rect_filled(caption, 0., Color32::from_black_alpha(165));
+        a.fonts[1].paint(ui.painter(), caption, &label, caption.height(), AMBER);
+        if plate(ui, rect, "governor", name)
+            .on_hover_text(name)
+            .clicked()
+        {
+            return Some(ColonyAction::Leaders(Some(id)));
+        }
     }
     for (i, (x, y, w, h, label, action)) in [
         (
@@ -640,11 +735,14 @@ pub fn surface(
             ColonyAction::Accounts,
         ),
         (556., 459., 73., 20., "Return", ColonyAction::Return),
-        (556., 427., 73., 20., "Leaders", ColonyAction::Leaders),
+        (556., 427., 73., 20., "Leaders", ColonyAction::Leaders(None)),
     ]
     .into_iter()
     .enumerate()
     {
+        if matches!(action, ColonyAction::Leaders(_)) && governor.is_some() {
+            continue;
+        }
         let rect = p.area(x, y, w, h);
         if super::console::face(ui, rect, rect, &a.surface_keys[i], label).clicked() {
             return Some(action);

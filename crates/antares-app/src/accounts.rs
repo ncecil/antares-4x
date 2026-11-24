@@ -5,7 +5,8 @@ use eframe::egui::*;
 pub enum Account {
     Buy(ColonyId),
     Sale(ColonyId, String),
-    Budget(u8),
+    Budget,
+    Detail(String),
 }
 impl Account {
     pub fn show(
@@ -101,67 +102,185 @@ impl Account {
             }
             return dismissed || answer.is_some();
         }
-        let mut close = false;
-        let modal = Modal::new("empire accounts".into()).show(ctx, |ui| {
-            ui.set_max_width(580.);
-            match self {
-                Account::Sale(..) | Account::Buy(_) => unreachable!(),
-                Account::Budget(rate) => {
-                    ui.heading("Empire budget");
-                    let mut preview = g.clone();
-                    ui.horizontal(|ui| {
-                        ui.label("Industry tax");
-                        for n in (0..=50).step_by(10) {
-                            ui.selectable_value(rate, n, format!("{n}%"));
-                        }
-                    });
-                    let cmd = PlayerCommand::SetTax { percent: *rate };
-                    if preview.apply_command(c, owner, cmd.clone()).is_ok()
-                        && let (Ok(s), Ok(f)) =
-                            (preview.empire_summary(c, owner), preview.forecast(c, owner))
-                    {
-                        ui.label(format!(
-                            "Treasury {} BC · next change {:+} BC",
-                            s.treasury, s.net_income
-                        ));
-                        ui.label(format!(
-                            "Agreements {:+} BC · {:+} RP · tribute {:+} BC",
-                            s.treaty_bc, s.treaty_rp, s.tribute_net
-                        ));
-                        ui.label(format!("Officer salaries {} BC", s.officer_upkeep));
-                        ui.label(format!("Spy maintenance {} BC", s.spy_upkeep));
-                        ui.label(format!(
-                            "Command {} used / {} capacity · {} BC excess charges · {} BC freight",
-                            s.command_used, s.command_capacity, s.command_cost, s.freight_upkeep
-                        ));
-                        ui.label(format!(
-                            "Food sales {} BC · {} food delivered · {} unmet · {} free freight",
-                            s.food_sale, s.freight_used, s.unmet_food, s.freight_free
-                        ));
-                        ScrollArea::vertical().max_height(280.).show(ui, |ui| {
-                            for (id, y) in f.colonies {
-                                ui.label(format!(
-                                    "{} · {:+} BC income − {} upkeep · {} PP tax · {} PP available",
-                                    g.colonies()[&id].name,
-                                    y.gross_income,
-                                    y.maintenance,
-                                    y.tax,
-                                    y.production
-                                ));
-                            }
-                        });
-                    }
-                    if ui.button("Apply tax").clicked() {
-                        *command = Some(cmd);
-                        close = true;
-                    }
-                }
-            }
-            if ui.button("Close").clicked() {
-                close = true;
-            }
+        if let Account::Detail(message) = self {
+            let (title, body) = message.split_once('\n').unwrap_or((message, ""));
+            let modal = Modal::new("colony detail".into())
+                .frame(Frame::NONE)
+                .show(ctx, |ui| {
+                    let scale = (ctx.screen_rect().height() / 560.).clamp(1., 1.65);
+                    let (rect, _) =
+                        ui.allocate_exact_size(vec2(372., 194.) * scale, Sense::hover());
+                    ui.painter()
+                        .rect_filled(rect, 0., Color32::from_rgb(20, 24, 33));
+                    art.bezel(ui.painter(), rect);
+                    let dismiss = ui.interact(rect, ui.id().with("dismiss"), Sense::click());
+                    let p = Panel::new(rect, vec2(372., 194.));
+                    art.fonts[2].paint(
+                        ui.painter(),
+                        p.area(22., 20., 328., 23.),
+                        title,
+                        20. * scale,
+                        AMBER,
+                    );
+                    ui.scope_builder(
+                        UiBuilder::new().max_rect(p.area(25., 53., 322., 92.)),
+                        |ui| {
+                            ScrollArea::vertical().show(ui, |ui| {
+                                ui.add(
+                                    Label::new(RichText::new(body).size(16. * scale))
+                                        .selectable(false),
+                                );
+                            });
+                        },
+                    );
+                    let key = p.area(153., 153., 66., 19.);
+                    super::console::face(ui, key, key, &art.surface_keys[2], "Return").clicked()
+                        || dismiss.clicked()
+                        || ui.input(|i| i.key_pressed(Key::Enter))
+                });
+            return modal.inner || modal.should_close();
+        }
+        let modal = Modal::new("empire accounts".into())
+            .frame(Frame::NONE)
+            .show(ctx, |ui| budget(ui, g, c, art, command));
+        modal.inner
+            || (modal.is_top_modal
+                && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)))
+    }
+}
+
+fn budget(
+    ui: &mut Ui,
+    g: &GameState,
+    c: &ContentRegistry,
+    art: &Art,
+    command: &mut Option<PlayerCommand>,
+) -> bool {
+    let owner = g.player_empire();
+    let scale = (ui.ctx().screen_rect().height() / 560.).clamp(1., 1.65);
+    let (rect, _) = ui.allocate_exact_size(vec2(459., 332.) * scale, Sense::hover());
+    let p = Panel::new(rect, vec2(459., 332.));
+    let ledger_rect = p.area(0., 142., 459., 190.);
+    ui.painter()
+        .rect_filled(ledger_rect, 0., Color32::from_rgb(20, 24, 33));
+    art.bezel(ui.painter(), ledger_rect);
+    let tax = p.area(86., 0., 286., 145.);
+    ui.painter().image(
+        art.panels[&PanelArt::Tax].id(),
+        tax,
+        Rect::from_min_max(
+            pos2(132. / 640., 145. / 480.),
+            pos2(418. / 640., 290. / 480.),
+        ),
+        Color32::WHITE,
+    );
+    let rate = g.empires()[&owner].tax_percent;
+    let enter = ui.input(|i| i.key_pressed(Key::Enter));
+    for (i, (x, shortcut)) in [
+        (147., Key::Num0),
+        (193., Key::Num1),
+        (234., Key::Num2),
+        (275., Key::Num3),
+        (316., Key::Num4),
+        (357., Key::Num5),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let n = i as u8 * 10;
+        let frames = &art.tax_keys[i];
+        let r = Rect::from_min_size(
+            tax.min + vec2(x - 132., 53.) * scale,
+            frames[0].size_vec2() * scale,
+        );
+        let resp = ui.interact(r, ui.id().with(("tax", n)), Sense::click());
+        resp.widget_info(|| {
+            WidgetInfo::selected(
+                WidgetType::RadioButton,
+                true,
+                n == rate,
+                format!("{n}% industry tax"),
+            )
         });
-        close || modal.should_close()
+        picture(
+            ui,
+            &frames[usize::from(n == rate || resp.is_pointer_button_down_on())],
+            r,
+        );
+        if resp.clicked_by(PointerButton::Primary)
+            || (enter && resp.contains_pointer())
+            || ui.input(|i| i.key_pressed(shortcut))
+        {
+            *command = Some(PlayerCommand::SetTax { percent: n });
+        }
+    }
+    let accept = p.area(191., 109., 73., 19.);
+    let ok = super::console::face(ui, accept, accept, &art.tax_keys[6], "Accept");
+    ui.scope_builder(
+        UiBuilder::new().max_rect(p.area(20., 158., 419., 154.)),
+        |ui| {
+            ScrollArea::vertical().show(ui, |ui| ledger(ui, g, c, scale));
+        },
+    );
+    ok.clicked_by(PointerButton::Primary) || (enter && ok.contains_pointer())
+}
+
+fn ledger(ui: &mut Ui, g: &GameState, c: &ContentRegistry, scale: f32) {
+    let owner = g.player_empire();
+    if let (Ok(s), Ok(f)) = (g.empire_summary(c, owner), g.forecast(c, owner)) {
+        let line = |ui: &mut Ui, text: String| {
+            ui.label(RichText::new(text).size(14. * scale));
+        };
+        ui.label(
+            RichText::new(format!(
+                "Treasury {} BC     {:+} BC / turn",
+                s.treasury, s.net_income
+            ))
+            .size(18. * scale)
+            .color(AMBER),
+        );
+        for (id, y) in f.colonies {
+            line(
+                ui,
+                format!(
+                    "{}    {:+} BC − {} upkeep    {} PP tax    {} PP available",
+                    g.colonies()[&id].name,
+                    y.gross_income,
+                    y.maintenance,
+                    y.tax,
+                    y.production
+                ),
+            );
+        }
+        ui.separator();
+        line(
+            ui,
+            format!(
+                "Agreements {:+} BC · {:+} RP · tribute {:+} BC",
+                s.treaty_bc, s.treaty_rp, s.tribute_net
+            ),
+        );
+        line(
+            ui,
+            format!(
+                "Officer salaries {} BC · spy maintenance {} BC",
+                s.officer_upkeep, s.spy_upkeep
+            ),
+        );
+        line(
+            ui,
+            format!(
+                "Command {} / {} · {} BC excess · {} BC freight",
+                s.command_used, s.command_capacity, s.command_cost, s.freight_upkeep
+            ),
+        );
+        line(
+            ui,
+            format!(
+                "Food sales {} BC · {} delivered · {} unmet · {} free freight",
+                s.food_sale, s.freight_used, s.unmet_food, s.freight_free
+            ),
+        );
     }
 }
 
@@ -182,11 +301,14 @@ pub fn quote(ctx: &Context, art: &Art, lines: &[String], allowed: bool) -> (Opti
             let mut answer = None;
             for (i, (x, label)) in [(74., "Yes"), (184., "No")].into_iter().enumerate() {
                 let rect = p.area(x, 185., 54., 24.);
-                let response = super::console::face(ui, rect, rect, &art.answer_keys[i], label);
-                if i == 0 && !allowed {
-                    ui.painter()
-                        .rect_filled(rect, 1., Color32::from_black_alpha(150));
-                }
+                let response = ui
+                    .scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+                        if i == 0 && !allowed {
+                            ui.disable();
+                        }
+                        super::console::face(ui, rect, rect, &art.answer_keys[i], label)
+                    })
+                    .inner;
                 if response.clicked() && (i == 1 || allowed) {
                     answer = Some(i == 0);
                 }
