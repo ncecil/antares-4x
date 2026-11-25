@@ -129,7 +129,7 @@ impl Hall {
         let e = &g.empires()[&g.player_empire()];
         let row = Row {
             campaign: Some(g.campaign_id().into()),
-            ruler: e.name.clone(),
+            ruler: e.ruler().to_owned(),
             race: e.race(c).name.clone(),
             difficulty: g.difficulty(),
             score,

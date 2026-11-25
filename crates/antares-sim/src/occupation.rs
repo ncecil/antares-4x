@@ -140,6 +140,13 @@ impl GameState {
             .and_then(|s| c.hulls.get(&s.hull_id))
             .map_or(0, |h| u32::from(h.landing_troops))
     }
+    pub fn empty_orbital_decision(&self, c: &ContentRegistry, o: &OrbitalDecision) -> bool {
+        o.lost_people.is_empty()
+            && o.lost_buildings.is_empty()
+            && o.lost_marines == 0
+            && o.lost_armor == 0
+            && self.orbit_options(c, o) == [OrbitOrder::Refrain]
+    }
     pub fn orbit_options(&self, c: &ContentRegistry, o: &OrbitalDecision) -> Vec<OrbitOrder> {
         use OrbitOrder::*;
         if o.result.is_some() {
@@ -253,8 +260,11 @@ impl GameState {
             result: None,
             landing: None,
         };
+        let options = self.orbit_options(c, &o);
+        if options == [OrbitOrder::Refrain] {
+            return Ok(None);
+        }
         if t.attacker != self.player_empire {
-            let options = self.orbit_options(c, &o);
             let strength: u32 = self
                 .landing_transports(c, t)
                 .into_iter()
@@ -585,6 +595,26 @@ mod tests {
         };
         let o = *g.open_orbit(c, &report).unwrap().unwrap();
         (g, o)
+    }
+
+    #[test]
+    fn unequipped_visitors_skip_the_colony_decision() {
+        let c = ContentRegistry::vanilla().unwrap();
+        let (mut g, o) = fixture(&c);
+        let fleet = g.fleets[&o.target.fleet].ships.clone();
+        // A support hull without weapons or marines cannot issue an orbital order.
+        g.add_ship(o.target.fleet, &c.hulls["colony_ship"]).unwrap();
+        for id in fleet {
+            g.take_ship(id);
+        }
+        let report = BattleReport {
+            target: o.target,
+            attacker_won: true,
+            rounds: 0,
+            ships: vec![],
+            lost_buildings: vec![],
+        };
+        assert!(g.open_orbit(&c, &report).unwrap().is_none());
     }
 
     #[test]

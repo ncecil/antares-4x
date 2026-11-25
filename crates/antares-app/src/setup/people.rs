@@ -12,7 +12,6 @@ impl Setup {
         ctx: &Context,
         c: &ContentRegistry,
         a: &Art,
-        active: bool,
     ) -> Option<SetupAction> {
         CentralPanel::default()
             .frame(Frame::NONE)
@@ -23,45 +22,63 @@ impl Setup {
                 match page {
                     Page::Race => self.templates(ui, p, c, a),
                     Page::Custom => self.editor(ui, p, c, a),
-                    Page::Banner => self.banners(ui, p, c, a),
-                    Page::Naming | Page::Confirm => self.identity(ui, p, c, a),
+                    Page::Banner => {
+                        if self.banners(ui, p, c, a) {
+                            if self.founding.home.is_empty()
+                                && let Some(name) = c.default_home_name(&c.races()[&self.race])
+                            {
+                                self.founding.home = name.to_owned();
+                            }
+                            self.page = Page::HomeName;
+                        }
+                    }
+                    Page::Naming | Page::HomeName => {
+                        let ruler = page == Page::Naming;
+                        let panel = Panel::new(p.area(176., 164., 288., 151.), vec2(288., 151.));
+                        picture(ui, &a.panels[&PanelArt::SystemName], panel.rect);
+                        let title = panel.area(12., 9., 264., 30.);
+                        a.fonts[2].paint(
+                            ui.painter(),
+                            title,
+                            if ruler {
+                                &a.ruler_prompt
+                            } else {
+                                &a.system_labels[257]
+                            },
+                            title.height() * 0.76,
+                            Color32::WHITE,
+                        );
+                        let input = panel.area(28., 50., 232., 30.);
+                        let field = ui.put(
+                            input,
+                            TextEdit::singleline(if ruler {
+                                &mut self.founding.ruler
+                            } else {
+                                &mut self.founding.home
+                            })
+                            .id_salt(("founder name", ruler))
+                            .text_color(Color32::WHITE)
+                            .frame(false)
+                            .font(FontId::proportional(input.height() * 0.65)),
+                        );
+                        if !ctx.wants_keyboard_input() {
+                            field.request_focus();
+                        }
+                        let ok = panel.area(96., 103., 98., 28.);
+                        if crate::console::face(ui, ok, ok, &a.name_key, "Accept name").activated()
+                            || crate::endgame::fresh_key(ui, Key::Enter)
+                        {
+                            if ruler {
+                                self.page = Page::Banner;
+                            } else {
+                                return Some(SetupAction::Start);
+                            }
+                        }
+                    }
                     _ => unreachable!(),
                 }
-                let custom = page == Page::Custom;
-                let back = p.area(
-                    if custom { 4. } else { 35. },
-                    if custom { 448. } else { 439. },
-                    if custom { 65. } else { 80. },
-                    21.,
-                );
-                if metal_action(ui, a, back, "Back", true).activated()
-                    || (!ctx.wants_keyboard_input()
-                        && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)))
-                {
+                if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
                     self.back();
-                }
-                if !custom
-                    && metal_action(ui, a, p.area(122., 439., 94., 21.), "Cancel setup", true)
-                        .activated()
-                {
-                    self.page = Page::Title;
-                    if active {
-                        return Some(SetupAction::Resume);
-                    }
-                }
-                let next = match page {
-                    Page::Naming => Some(("Choose banner", Page::Banner)),
-                    Page::Banner => Some(("Review setup", Page::Confirm)),
-                    Page::Confirm => Some(("Start campaign", Page::Confirm)),
-                    _ => None,
-                };
-                if let Some((name, dest)) = next
-                    && metal_action(ui, a, p.area(455., 439., 147., 23.), name, true).activated()
-                {
-                    if page == Page::Confirm {
-                        return Some(SetupAction::Start);
-                    }
-                    self.page = dest;
                 }
                 if !self.error.is_empty() {
                     let r = p.area(99., 417., 445., 20.);
@@ -88,7 +105,7 @@ impl Setup {
             .take(13)
             .enumerate()
         {
-            let x = 359. + 126. * (i / 7) as f32;
+            let x = 351. + 126. * (i / 7) as f32;
             let y = 90. + 48. * (i % 7) as f32;
             let area = p.area(x, y, 123., 45.);
             let hit = if let Some(frames) = r.original_index.and_then(|j| a.race_buttons.get(j)) {
@@ -118,17 +135,14 @@ impl Setup {
         if custom.activated() {
             self.custom_armed = !self.custom_armed;
         }
-        caption(
-            ui,
-            a,
-            p.area(340., 48., 274., 36.),
-            if self.custom_armed {
-                "Choose a custom template"
-            } else {
-                "Choose a race"
-            },
-            AMBER,
-        );
+        let (kind, x, y) = if self.custom_armed {
+            (PanelArt::TemplateHeading, 367., 48.)
+        } else {
+            (PanelArt::RaceHeading, 366., 52.)
+        };
+        let title = &a.panels[&kind];
+        let size = title.size_vec2();
+        picture(ui, title, p.area(x, y, size.x, size.y));
         let portrait = p.area(54., 63., 290., 253.);
         if let Some(t) = a.portrait(preview) {
             fitted(ui, t, portrait);
@@ -138,9 +152,50 @@ impl Setup {
             &a.panels[&PanelArt::PortraitFrame],
             p.area(48., 58., 300., 262.),
         );
-        let stock = RaceDraft::from_template(preview);
-        caption(ui, a, p.area(49., 322., 297., 24.), &preview.name, AMBER);
-        traits_panel(ui, p.area(47., 347., 299., 80.), &stock);
+        if !self.custom_armed {
+            let mut traits = Vec::new();
+            for (i, &level) in preview.trait_levels.iter().enumerate().skip(1) {
+                if i < 10 && (1..=3).contains(&level) {
+                    traits.push(format!(
+                        "{} {}",
+                        a.trait_names[i],
+                        VALUES[i - 1][level as usize - 1]
+                    ));
+                } else if level == 1 {
+                    traits.push(a.trait_names[i].clone());
+                } else if i == 15 && level < 0 {
+                    traits.push(a.trait_names[31].clone());
+                }
+            }
+            let mut description = traits.join(", ");
+            if !description.is_empty() {
+                description.push_str(&a.trait_conjunction);
+            }
+            let government = usize::try_from(preview.trait_levels[0])
+                .ok()
+                .filter(|i| *i < 8)
+                .unwrap_or(2);
+            description.push_str(&a.officer_labels[636 + government]);
+            let area = p.area(50., 391., 295., 86.);
+            let h = 13. * p.rect.height() / 480.;
+            if let Some(lines) = a.fonts[2].wrap(&description.replace('−', "-"), h, area.width())
+            {
+                for (i, line) in lines.iter().enumerate() {
+                    let row = Rect::from_min_size(
+                        area.min + vec2(0., h * i as f32),
+                        vec2(area.width(), h),
+                    );
+                    a.fonts[2].paint_aligned(
+                        ui.painter(),
+                        row,
+                        line,
+                        h,
+                        Color32::from_gray(187),
+                        Align::Min,
+                    );
+                }
+            }
+        }
         if pages > 1
             && metal_action(
                 ui,
@@ -153,18 +208,20 @@ impl Setup {
         {
             self.template_page = (self.template_page + 1) % pages;
         }
-        if metal_action(
-            ui,
-            a,
-            p.area(389., 439., 210., 21.),
-            "Recall last custom race",
-            Self::remembered_path().is_file(),
-        )
-        .activated()
-            && let Err(e) = self.recall(c)
-        {
-            self.error = e;
-        }
+        custom.context_menu(|ui| {
+            if ui
+                .add_enabled(
+                    Self::remembered_path().is_file(),
+                    Button::new("Recall last custom race"),
+                )
+                .clicked()
+            {
+                if let Err(e) = self.recall(c) {
+                    self.error = e;
+                }
+                ui.close_menu();
+            }
+        });
         if let Some(r) = choice {
             if self.race != r.id {
                 self.founding = Founding {
@@ -174,6 +231,17 @@ impl Setup {
                 };
             }
             self.race.clone_from(&r.id);
+            if self.founding.ruler.is_empty() {
+                let choice = self
+                    .seed
+                    .trim()
+                    .parse::<u64>()
+                    .unwrap_or_else(|_| u64::from(getrandom::u32().unwrap_or(0)));
+                let name = r
+                    .original_index
+                    .and_then(|i| a.ruler_names.get(i * 8 + (choice % 8) as usize));
+                self.founding.ruler = name.unwrap_or(&r.name).clone();
+            }
             self.founding.custom = self.custom_armed.then(|| RaceDraft::from_template(r));
             self.page = if self.custom_armed {
                 Page::Custom
@@ -262,7 +330,8 @@ impl Setup {
         }
     }
 
-    fn banners(&mut self, ui: &mut Ui, p: Panel, c: &ContentRegistry, a: &Art) {
+    fn banners(&mut self, ui: &mut Ui, p: Panel, c: &ContentRegistry, a: &Art) -> bool {
+        let mut accepted = false;
         picture(
             ui,
             &a.panels[&PanelArt::Banner],
@@ -300,9 +369,17 @@ impl Setup {
             }
             if hit.activated() {
                 self.founding.banner = Some(*color);
+                accepted = true;
             }
         }
-        let mut choices: Vec<_> = c.races().values().collect();
+        let mut choices: Vec<_> = c
+            .races()
+            .values()
+            .filter(|r| !LIVERIES.contains(&r.color_rgb))
+            .collect();
+        if choices.is_empty() {
+            return accepted;
+        }
         choices.sort_by_key(|r| &r.name);
         let mut row = ui.new_child(
             UiBuilder::new()
@@ -324,136 +401,12 @@ impl Setup {
                         .clicked()
                     {
                         self.founding.banner = Some(r.color_rgb);
+                        accepted = true;
                     }
                 }
             });
+        accepted
     }
-
-    fn identity(&mut self, ui: &mut Ui, p: Panel, c: &ContentRegistry, a: &Art) {
-        let race = &c.races()[&self.race];
-        let draft = self
-            .founding
-            .custom
-            .clone()
-            .unwrap_or_else(|| RaceDraft::from_template(race));
-        if let Some(t) = a.portrait(race) {
-            fitted(ui, t, p.area(55., 96., 202., 245.));
-        }
-        let [red, green, blue] = self.founding.banner.unwrap_or(race.color_rgb);
-        let banner = Color32::from_rgb(red, green, blue);
-        let r = p.area(273., 60., 323., 357.);
-        ui.painter()
-            .rect_filled(r, 3., Color32::from_rgb(20, 23, 26));
-        a.bezel(ui.painter(), r);
-        caption(ui, a, p.area(292., 76., 284., 31.), &draft.name, banner);
-        if self.page == Page::Naming {
-            for (i, (label, name, hint)) in [
-                ("Ruler", &mut self.founding.ruler, draft.name.as_str()),
-                ("Home system", &mut self.founding.home, "Use generated name"),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let y = 126. + 89. * i as f32;
-                caption(ui, a, p.area(304., y, 260., 22.), label, AMBER);
-                let input = p.area(302., y + 27., 264., 33.);
-                ui.put(
-                    input,
-                    TextEdit::singleline(name)
-                        .hint_text(hint)
-                        .font(FontId::proportional((input.height() * 0.56).max(16.))),
-                );
-            }
-        } else {
-            let on = |value: bool| if value { "On" } else { "Off" };
-            let ruler = self.founding.ruler.trim();
-            let home = self.founding.home.trim();
-            for (i, (name, value)) in [
-                (
-                    "Ruler",
-                    if ruler.is_empty() {
-                        draft.name.clone()
-                    } else {
-                        ruler.into()
-                    },
-                ),
-                (
-                    "Home system",
-                    if home.is_empty() {
-                        "Generated".into()
-                    } else {
-                        home.into()
-                    },
-                ),
-                (
-                    "Galaxy",
-                    format!(
-                        "{} · {} stars",
-                        title_case(&self.size),
-                        c.sizes()[&self.size].star_count
-                    ),
-                ),
-                ("Galaxy age", format!("{:?}", self.founding.age)),
-                ("Players", self.empires.to_string()),
-                ("Difficulty", format!("{:?}", self.difficulty)),
-                (
-                    "Starting technology",
-                    match self.civilization {
-                        Civilization::PreWarp => "Pre-warp",
-                        Civilization::Average => "Average",
-                        Civilization::Advanced => "Advanced",
-                    }
-                    .into(),
-                ),
-                ("Combat", format!("{:?}", self.ship_rules)),
-                (
-                    "Ship initiative",
-                    on(self.ship_rules == ShipRules::Tactical && self.founding.initiative).into(),
-                ),
-                ("Random events", on(self.options.random_events).into()),
-                ("Antaran attacks", on(self.options.antaran_attacks).into()),
-                (
-                    "Galaxy seed",
-                    if self.seed.trim().is_empty() {
-                        "Random".into()
-                    } else {
-                        self.seed.clone()
-                    },
-                ),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let y = 113. + 23. * i as f32;
-                for (x, w, t, color, align) in [
-                    (289., 135., name, AMBER, Align::Min),
-                    (424., 155., value.as_str(), Color32::WHITE, Align::Max),
-                ] {
-                    let r = p.area(x, y, w, 19.);
-                    a.fonts[1].paint_aligned(ui.painter(), r, t, r.height() * 0.91, color, align);
-                }
-            }
-        }
-        traits_panel(ui, p.area(46., 340., 209., 77.), &draft);
-    }
-}
-
-fn traits_panel(ui: &mut Ui, rect: Rect, draft: &RaceDraft) {
-    ui.painter()
-        .rect_filled(rect, 3., Color32::from_rgb(19, 24, 28));
-    let mut pane = ui.new_child(UiBuilder::new().max_rect(rect.shrink(4.)));
-    let font = (rect.height() * 0.16).clamp(14., 23.);
-    ScrollArea::vertical()
-        .id_salt(("race traits", &draft.template))
-        .show(&mut pane, |ui| {
-            ui.set_width(ui.available_width());
-            let traits = (0..53)
-                .filter(|&i| draft.selected(i))
-                .map(pick_label)
-                .collect::<Vec<_>>()
-                .join("  ·  ");
-            ui.add(Label::new(RichText::new(traits).size(font).color(Color32::WHITE)).wrap());
-        });
 }
 
 pub(crate) fn trait_grid(

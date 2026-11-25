@@ -18,7 +18,6 @@ pub struct Personnel {
 }
 pub enum Action {
     Close,
-    Save,
     Order(PlayerCommand),
 }
 fn order(id: LeaderId, order: OfficerOrder) -> Action {
@@ -459,9 +458,6 @@ impl Personnel {
                         ))
                     }
                 }
-            }
-            if metal_action(ui, a, p.area(304., 411., 45., 20.), "Save", true).activated() {
-                action = Some(Action::Save);
             }
         });
         if let Some((title, body)) = &self.help {

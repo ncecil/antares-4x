@@ -112,6 +112,9 @@ pub(crate) struct Diplomacy {
     wars: BTreeMap<EmpireId, Vec<EmpireId>>,
 }
 impl Empire {
+    pub fn ruler(&self) -> &str {
+        self.ruler_name.as_deref().unwrap_or(&self.name)
+    }
     pub fn diplomatic_profile(&self) -> Option<(usize, usize)> {
         self.government_plan
             .map(|p| (usize::from(p.personality), p.objective))

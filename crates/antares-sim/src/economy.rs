@@ -39,6 +39,7 @@ impl ColonyYields {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct EmpireSummary {
+    pub food_produced: i64,
     pub command_used: i32,
     pub command_capacity: i32,
     pub command_cost: i32,
@@ -196,6 +197,11 @@ impl GameState {
             None => None,
         };
         Ok(EmpireSummary {
+            food_produced: forecast
+                .colonies
+                .values()
+                .map(|y| i64::from(y.food_produced))
+                .sum(),
             command_capacity,
             command_used,
             command_cost,

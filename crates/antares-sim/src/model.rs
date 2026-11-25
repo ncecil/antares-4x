@@ -413,6 +413,9 @@ pub struct Empire {
     #[serde(default)]
     pub hyper_levels: BTreeMap<String, u32>,
     pub id: EmpireId,
+    /// Personal name, stored separately from the empire label in new campaigns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ruler_name: Option<String>,
     pub name: String,
     pub race_id: String,
     pub color_rgb: [u8; 3],

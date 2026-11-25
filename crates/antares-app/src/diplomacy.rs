@@ -121,7 +121,7 @@ fn choice(ui: &mut Ui, a: &Art, value: &str, enabled: bool) -> bool {
     } else {
         Color32::from_rgb(150, 236, 109)
     };
-    a.fonts[1].paint_aligned(ui.painter(), r, value, r.height() * 0.85, col, Align::LEFT);
+    a.fonts[3].paint_aligned(ui.painter(), r, value, r.height() * 0.88, col, Align::LEFT);
     resp.activated()
 }
 impl Races {
@@ -379,6 +379,7 @@ impl Races {
             .and_then(|i| a.relations_pictures.get(&(46 + i)))
             .or_else(|| a.portrait(&race));
         let held_at_start = self.spies.holding();
+        let mut meter_hint = None;
         let mut group_clicked = false;
         let who_at_start = self.target;
         let ctx_spies = spies::Board { g, art: a, icon };
@@ -434,10 +435,6 @@ impl Races {
         {
             self.publish_spies = true;
             return Some(Action::Close);
-        }
-        if metal_action(ui, a, p.area(550., 14., 61., 21.), "Save", true).activated() {
-            self.publish_spies = true;
-            return Some(Action::Save);
         }
         let pages = contacts.len().div_ceil(7).max(1);
         if pages > 1 {
@@ -607,7 +604,18 @@ impl Races {
             }
             let bar = if i < 4 { 105. } else { 528. };
             picture(ui, &a.relations_pictures[&3], p.area(bar, y, 8., 88.));
-            let offset = (100. - f32::from(rel.disposition.clamp(-100, 100))) * 0.38;
+            // InitRaceDisplay's 26 slider positions and 17 inclusive disposition bands.
+            let disposition = (rel.disposition.clamp(-100, 100) + 100) as u8;
+            let offset = f32::from(
+                [
+                    74_u8, 72, 68, 66, 62, 60, 56, 54, 50, 48, 44, 42, 38, 36, 32, 30, 26, 24, 20,
+                    18, 14, 12, 8, 6, 2, 0,
+                ][usize::from(disposition / 8)],
+            );
+            let band = [
+                9, 21, 33, 45, 57, 69, 81, 93, 107, 119, 131, 143, 155, 167, 179, 191, 255,
+            ]
+            .partition_point(|v| *v < disposition);
             picture(
                 ui,
                 &a.relations_pictures[&2],
@@ -623,6 +631,10 @@ impl Races {
                 .on_hover_text(format!("{} · {status}", e.name));
             let portrait_lower = p.area(x, y + 45., 76., 43.);
             let hit2 = plate(ui, portrait_lower, ("portrait", e.id), &e.name);
+            let meter = p.area(bar - 6., y, 21., 88.);
+            if ui.rect_contains_pointer(meter) {
+                meter_hint = Some(format!("{} · {}", e.name, a.relations_labels[band]));
+            }
             if hit.secondary_clicked() || hit2.secondary_clicked() {
                 self.help = Some(258);
             }
@@ -733,7 +745,7 @@ impl Races {
                 Target::Ignore => "Choose a ruler to toggle messages",
                 Target::War => "Choose the target of the declaration",
             })
-            .unwrap_or(&self.reply);
+            .unwrap_or_else(|| meter_hint.as_deref().unwrap_or(&self.reply));
         if !hint.is_empty() {
             let r = p.area(334., 391., 283., 26.);
             ui.painter()
@@ -805,9 +817,9 @@ impl Races {
             a,
             p,
             [125., 4., 390., 27.],
-            format!("{} ambassador", e.name),
-            16.,
-            AMBER,
+            format!("{} Ambassador", e.race(c).name),
+            18.,
+            Color32::from_rgb(e.color_rgb[0], e.color_rgb[1], e.color_rgb[2]),
         );
         let race = e.race(c);
         let player = &g.empires()[&owner];
@@ -826,10 +838,10 @@ impl Races {
         let greeting = variants[(g.turn() as usize + b.0 as usize) % variants.len()]
             .chars()
             .map(|ch| match ch {
-                '\u{80}' => player.name.clone(),
+                '\u{80}' => player.ruler().to_owned(),
                 '\u{81}' => player.race(c).name.clone(),
                 '\u{82}' => race.name.clone(),
-                '\u{83}' => e.name.clone(),
+                '\u{83}' => e.ruler().to_owned(),
                 '\u{84}' | '\u{85}' => {
                     let name = if ch == '\u{84}' {
                         player.race(c).name.clone()
@@ -978,12 +990,12 @@ impl Races {
                     }
                 }
             });
-        let caption = p.area(12., 402., 616., 66.);
-        let height = p.rect.height() * 0.026;
-        if let Some(lines) = a.fonts[2].wrap(&speech, height, caption.width()) {
+        let caption = p.area(12., 401., 616., 68.);
+        let height = p.rect.height() * 0.037;
+        if let Some(lines) = a.fonts[3].wrap(&speech, height, caption.width()) {
             for (i, line) in lines.iter().enumerate() {
                 let y = caption.center().y + (i as f32 - (lines.len() as f32 - 1.) * 0.5) * height;
-                a.fonts[2].paint(
+                a.fonts[3].paint(
                     ui.painter(),
                     Rect::from_center_size(
                         pos2(caption.center().x, y),

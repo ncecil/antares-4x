@@ -89,8 +89,15 @@ pub fn world_lines(g: &GameState, c: &ContentRegistry, survey: &Survey) -> Vec<S
 }
 
 pub fn survey_card(ui: &Ui, a: &Art, bounds: Rect, body: Rect, lines: &[String], scale: f32) {
-    let line_height = 12. * scale;
-    let width = lines.iter().map(|s| s.chars().count()).max().unwrap_or(1) as f32 * 6.3 * scale
+    let line_height = 14. * scale;
+    let width = lines
+        .iter()
+        .map(|s| {
+            a.fonts[2]
+                .width(s, line_height)
+                .unwrap_or(s.chars().count() as f32 * line_height * 0.6)
+        })
+        .fold(0_f32, f32::max)
         + 10. * scale;
     let size = vec2(
         width.min(bounds.width()),
@@ -117,12 +124,17 @@ pub fn survey_card(ui: &Ui, a: &Art, bounds: Rect, body: Rect, lines: &[String],
             origin + vec2(4. * scale, 4. * scale + line_height * row as f32),
             vec2(size.x - 8. * scale, line_height),
         );
-        a.fonts[1].paint(
+        a.fonts[2].paint_aligned(
             ui.painter(),
             area,
             line,
             line_height,
-            Color32::from_rgb(163, 192, 232),
+            if row == 0 {
+                Color32::WHITE
+            } else {
+                Color32::from_rgb(167, 198, 237)
+            },
+            Align::Min,
         );
     }
 }
@@ -174,8 +186,8 @@ pub fn system(
     map.popup_rect = Some(p.rect);
     picture(ui, &a.panels[&PanelArt::System], p.rect);
     let title = g.star_name(c, viewer, id).map_or_else(
-        || "Unexplored system".into(),
-        |s| format!("Star System {s}"),
+        || a.system_labels[363].clone(),
+        |s| a.system_labels[362].replace("%s", s),
     );
     a.fonts[3].paint(
         ui.painter(),
@@ -266,13 +278,19 @@ pub fn system(
             return action;
         }
     } else {
-        a.fonts[2].paint(
-            ui.painter(),
-            ring,
-            "No planetary survey",
-            17. * scale,
-            MUTED,
-        );
+        let desc = &a.system_labels[15 + g.stars()[&id].class as usize];
+        let h = 14. * scale;
+        if let Some(lines) = a.fonts[2].wrap(desc, h, ring.width()) {
+            let top = ring.center().y - h * lines.len() as f32 / 2.;
+            for (i, line) in lines.iter().enumerate() {
+                let row = Rect::from_min_size(
+                    pos2(ring.left(), top + h * i as f32),
+                    vec2(ring.width(), h),
+                );
+                a.fonts[2].paint(ui.painter(), row, line, h, Color32::LIGHT_BLUE);
+            }
+        }
+        return None;
     }
     if map.world_order.is_some() {
         return None;
@@ -289,18 +307,21 @@ pub fn system(
                 }) {
                     let (rect, hit) =
                         ui.allocate_exact_size(vec2(29., 22.) * scale, Sense::click());
-                    ui.painter().image(
-                        a.fleet_icon(g.empires()[&f.owner].color_rgb),
-                        rect,
-                        UV,
-                        Color32::WHITE,
+                    fitted(
+                        ui,
+                        a.fleet_marker(g.empires()[&f.owner].color_rgb, 3),
+                        rect.shrink(2. * scale),
                     );
                     if hit.hovered() {
-                        dock_label = Some(format!(
-                            "{} fleet / {} visible ships",
-                            g.combatant_name(f.owner),
-                            g.detected_ships(c, viewer, f).len()
-                        ));
+                        let mut counts = std::collections::BTreeMap::new();
+                        for ship in g.detected_ships(c, viewer, f) {
+                            *counts
+                                .entry(&c.hulls()[&g.ships()[&ship].hull_id].hull_class)
+                                .or_insert(0) += 1;
+                        }
+                        let mut lines = vec![format!("{} Fleet", g.combatant_name(f.owner))];
+                        lines.extend(counts.into_iter().map(|(class, n)| format!("{n} {class}")));
+                        dock_label = Some((rect, lines));
                     }
                     if hit.clicked() {
                         opened = Some(WorldAction::Fleet(f.id));
@@ -309,17 +330,8 @@ pub fn system(
             });
         });
     });
-    if let Some(label) = dock_label {
-        let card = p.area(11., 214., 238., 21.);
-        ui.painter()
-            .rect_filled(card, 1., Color32::from_rgb(10, 17, 28));
-        a.fonts[2].paint(
-            ui.painter(),
-            card,
-            &label,
-            13. * scale,
-            Color32::LIGHT_GREEN,
-        );
+    if let Some((at, lines)) = dock_label {
+        survey_card(ui, a, p.area(13., 47., 321., 181.), at, &lines, scale);
     }
     opened
 }

@@ -40,7 +40,7 @@ struct Session<'a> {
 }
 impl Session<'_> {
     fn name(&self, id: EmpireId) -> &str {
-        &self.g.empires()[&id].name
+        self.g.empires()[&id].ruler()
     }
     fn message(&self, entry: usize, first: EmpireId, second: EmpireId, votes: u64) -> String {
         let mut line = String::new();

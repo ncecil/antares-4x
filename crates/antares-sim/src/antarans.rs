@@ -593,7 +593,14 @@ impl GameState {
             Some(owner),
             Some(report.target.star),
             result.into(),
-            report.attacker_won.then_some(NewsScene::AntaranVictory),
+            report.attacker_won.then(|| {
+                self.bulletin(
+                    140,
+                    Some(owner),
+                    Some(report.target.star),
+                    Default::default(),
+                )
+            }),
             events,
         );
         Ok(())
@@ -740,6 +747,7 @@ mod tests {
                 .iter()
                 .enumerate()
                 .map(|(i, &id)| ShipOutcome {
+                    hull_id: None,
                     id,
                     name: String::new(),
                     owner: if i == 1 { a } else { owner },

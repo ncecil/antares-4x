@@ -303,7 +303,8 @@ impl Campaign {
                     }
                     _ => {}
                 }
-                if let Some(row) = reports::Row::new(e, &report, player) {
+                if let Some(mut row) = reports::Row::new(e, &report, player) {
+                    row.localize(&self.game, c, e);
                     summary.rows.push(row);
                 }
                 let yard = match e {
@@ -377,14 +378,21 @@ impl Campaign {
                 .extend(summary.rows);
         }
     }
-    pub fn track(&self, prefs: &super::preferences::Preferences) -> Option<super::audio::Track> {
-        if let Some(news) = self.game.pending_news() {
+    pub fn track(
+        &self,
+        a: &Art,
+        prefs: &super::preferences::Preferences,
+    ) -> Option<super::audio::Track> {
+        if let Some(news) = self.news.current(&self.game) {
             if news.scene == Some(NewsScene::RaidMovie) {
                 Some(super::audio::Track::Movie)
             } else if news.incursion {
                 Some(super::audio::Track::Incursion)
             } else {
-                prefs.gnn.then_some(super::audio::Track::News)
+                (prefs.gnn
+                    && super::news::is_bulletin(news)
+                    && super::news::installed_story(a, &self.game, news).is_some())
+                .then_some(super::audio::Track::News)
             }
         } else if matches!(self.game.encounter(), Some(Encounter::Tactical(_))) {
             Some(super::audio::Track::Battle)
@@ -514,9 +522,12 @@ impl Campaign {
             ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Space));
         }
         self.map.prefs = *prefs;
-        if let Some(first) = self.game.pending_news() {
-            let on_map =
-                (!first.incursion && !prefs.gnn) || first.scene == Some(NewsScene::RaidMovie);
+        if let Some(first) = self.news.current(&self.game) {
+            let on_map = (!first.incursion
+                && (!prefs.gnn
+                    || !super::news::is_bulletin(first)
+                    || super::news::installed_story(a, &self.game, first).is_none()))
+                || first.scene == Some(NewsScene::RaidMovie);
             if on_map {
                 console::panels(ctx, &self.game, c, a, false);
                 CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
@@ -593,10 +604,13 @@ impl Campaign {
             return menu;
         }
         if let Some(panel) = &mut self.officers {
+            if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::S)) {
+                return Some(MenuAction::Save);
+            }
+
             let result = panel.show(ctx, &self.game, c, a);
             match result {
                 Some(super::officers::Action::Close) => self.officers = None,
-                Some(super::officers::Action::Save) => return Some(MenuAction::Save),
                 Some(super::officers::Action::Order(cmd)) => {
                     if let Err(e) = self.game.apply_command(c, self.game.player_empire(), cmd) {
                         return Some(MenuAction::Notice(e.to_string()));
@@ -1204,9 +1218,15 @@ impl Campaign {
                                             super::accounts::command_summary(&self.game, c, a, &s)
                                         )
                                     } else {
+                                        let produced = s.food_produced;
                                         format!(
-                                            "Food balance\n{:+} food per turn. Freighters deliver {} food. {} demand remains unmet.",
-                                            s.food_net, s.freight_used, s.unmet_food
+                                            "Food balance\n{}   {produced}\n{}   {}\n{}",
+                                            a.economy_labels[22],
+                                            a.economy_labels[25].trim(),
+                                            produced - i64::from(s.food_net),
+                                            a.officer_labels[102]
+                                                .replace("%s", "")
+                                                .replace("%+d", &format!("{:+}", s.food_net)),
                                         )
                                     });
                                 }
@@ -1340,23 +1360,17 @@ impl Campaign {
         if let Some(message) = &self.help {
             let (title, body) = message.split_once('\n').unwrap_or(("Galaxy help", message));
             if matches!(title, "Food balance" | "Command points") {
-                let (close, colonies) = super::news::strategic_notice(
+                if super::news::strategic_notice(
                     ctx,
                     a,
                     if title == "Command points" {
                         &a.command_labels[17]
                     } else {
-                        title
+                        &a.economy_labels[23]
                     },
                     body,
-                    title == "Food balance",
-                );
-                if close {
+                ) {
                     self.help = None;
-                }
-                if colonies {
-                    self.colonies.focus_food();
-                    self.screen = Screen::Colonies;
                 }
             } else {
                 let modal = super::management::utility_dialog(
@@ -1385,7 +1399,7 @@ impl Campaign {
             self.visit(target);
         }
         if reports_ready && let Some(&star) = self.surveys.front() {
-            if reports::survey(ctx, a, &self.game, star) {
+            if reports::survey(ctx, a, &self.game, c, star) {
                 self.surveys.pop_front();
             }
             return None;
@@ -1617,8 +1631,4 @@ impl Campaign {
         }
         action
     }
-}
-
-pub fn turns(n: Option<u32>) -> String {
-    n.map_or_else(|| "stalled".into(), |n| format!("{n}t"))
 }

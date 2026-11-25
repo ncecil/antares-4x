@@ -1755,6 +1755,7 @@ impl GameState {
                 ShipFate::Holding
             };
             ships.push(ShipOutcome {
+                hull_id: Some(s.hull_id.clone()),
                 captured_from,
                 id,
                 name: s.name.clone(),

@@ -752,37 +752,6 @@ impl OccupationView {
     }
 }
 
-fn vessel(ui: &mut Ui, a: &Art, tex: Option<&TextureHandle>, name: &str, status: &str, h: f32) {
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
-    let picture = Rect::from_min_size(r.min, vec2(h * 1.25, h));
-    if let Some(tex) = tex {
-        fitted(ui, tex, picture);
-    }
-    let left = if tex.is_some() {
-        picture.right() + 4.
-    } else {
-        r.left() + 4.
-    };
-    for (i, text) in [name, status].into_iter().enumerate() {
-        let line = Rect::from_min_size(
-            pos2(left, r.top() + i as f32 * h * 0.49),
-            vec2((r.right() - left).max(1.), h * 0.48),
-        );
-        a.fonts[1].paint_aligned(
-            ui.painter(),
-            line,
-            text,
-            line.height() * 0.8,
-            if i == 0 { ACCENT } else { Color32::WHITE },
-            Align::Min,
-        );
-    }
-    ui.painter().hline(
-        r.x_range(),
-        r.bottom(),
-        Stroke::new(1_f32, Color32::from_gray(47)),
-    );
-}
 pub(super) fn survivors(
     ctx: &Context,
     g: &GameState,
@@ -790,124 +759,55 @@ pub(super) fn survivors(
     a: &Art,
     r: &BattleReport,
     cmd: &mut Option<PlayerCommand>,
-    menu: &mut Option<MenuAction>,
 ) {
-    Modal::new("battle survivors".into())
-        .frame(Frame::NONE)
-        .show(ctx, |ui| {
-            let p = panel(ui, ctx, a);
-            heading(
-                ui,
-                a,
-                p.area(18., 10., 604., 38.),
-                &format!("Battle of {}", g.battle_system(r.target)),
-            );
-            let victor = if r.attacker_won {
-                r.target.attacker
-            } else {
-                r.target.defender
-            };
-            caption(
-                ui,
-                a,
-                p.area(18., 67., 604., 23.),
-                format!(
-                    "{} holds orbit after {} rounds",
-                    g.combatant_name(victor),
-                    r.rounds
-                ),
-                AMBER,
-            );
-            for (i, side) in [r.target.attacker, r.target.defender]
-                .into_iter()
-                .enumerate()
-            {
-                let x = 23. + i as f32 * 303.;
-                caption(
-                    ui,
-                    a,
-                    p.area(x, 101., 285., 20.),
-                    g.combatant_name(side),
-                    ACCENT,
-                );
-                rows(
-                    ui,
-                    p.area(x, 128., 286., 179.),
-                    if i == 0 {
-                        "attacking vessels"
-                    } else {
-                        "defending vessels"
-                    },
-                    |ui| {
-                        let h = p.rect.height() * 0.104;
-                        if r.ships.iter().all(|s| s.owner != side) {
-                            entry(ui, a, h * 0.53, "No ships engaged", Color32::WHITE);
-                        }
-                        for s in r.ships.iter().filter(|s| s.owner == side) {
-                            let status = match s.fate {
-                                ShipFate::Holding => format!(
-                                    "Holding / damage {} armor, {} hull",
-                                    s.armor_damage, s.structure_damage
-                                ),
-                                ShipFate::Destroyed => "Destroyed".into(),
-                                ShipFate::Stranded => "Lost / no retreat destination".into(),
-                                ShipFate::Retreated(star) => format!(
-                                    "To {} / damage {} armor, {} hull",
-                                    g.stars()[&star].name,
-                                    s.armor_damage,
-                                    s.structure_damage
-                                ),
-                            };
-                            let prize = s.captured_from.map_or(String::new(), |from| {
-                                format!(" / prize from {}", g.combatant_name(from))
-                            });
-                            vessel(
-                                ui,
-                                a,
-                                g.combat_ship(s.id)
-                                    .and_then(|ship| ship_image(g, c, a, ship)),
-                                &format!("{} #{}{}", s.name, s.id.0, prize),
-                                &status,
-                                h,
-                            );
-                        }
-                    },
-                );
+    let labels = &a.combat_labels;
+    let location = r
+        .target
+        .planet
+        .map(|p| g.planet_name(p, false))
+        .unwrap_or_else(|| g.battle_system(r.target).to_owned());
+    let mut body = Vec::new();
+    for side in [r.target.attacker, r.target.defender] {
+        if !r.ships.iter().any(|s| s.owner == side)
+            && (side != r.target.defender || r.lost_buildings.is_empty())
+        {
+            continue;
+        }
+        body.push(g.combatant_name(side).to_owned());
+        let mut hulls = std::collections::BTreeMap::new();
+        for ship in r.ships.iter().filter(|s| s.owner == side) {
+            let class = ship
+                .hull_id
+                .as_ref()
+                .or_else(|| g.combat_ship(ship.id).map(|s| &s.hull_id))
+                .and_then(|id| c.hulls().get(id))
+                .map_or(&ship.name, |h| &h.hull_class);
+            let (start, killed) = hulls.entry(class).or_insert((0, 0));
+            *start += 1;
+            *killed += usize::from(matches!(
+                ship.fate,
+                ShipFate::Destroyed | ShipFate::Stranded
+            ));
+        }
+        for (class, (start, killed)) in hulls {
+            body.push(format!(
+                "{class}   {} {start}   {} {killed}",
+                labels[1], labels[2]
+            ));
+        }
+        if side == r.target.defender {
+            for id in &r.lost_buildings {
+                body.push(format!("{}   {} 1", c.buildings()[id].name, labels[2]));
             }
-            rows(
-                ui,
-                p.area(24., 315., 592., 42.),
-                "orbital installations",
-                |ui| {
-                    let h = p.rect.height() * 0.044;
-                    for id in &r.lost_buildings {
-                        entry(
-                            ui,
-                            a,
-                            h,
-                            &format!("Installation lost: {}", c.buildings()[id].name),
-                            AMBER,
-                        );
-                    }
-                    if r.attacker_won
-                        && let Some(col) = r.target.planet.and_then(|id| g.planets()[&id].colony_id)
-                    {
-                        entry(
-                            ui,
-                            a,
-                            h,
-                            &format!(
-                                "{} is exposed to the surviving fleet.",
-                                g.colonies()[&col].name
-                            ),
-                            Color32::WHITE,
-                        );
-                    }
-                },
-            );
-            session(ui, a, p, menu);
-            if metal_action(ui, a, p.area(484., 368., 134., 29.), "Continue", true).clicked() {
-                *cmd = Some(PlayerCommand::AcknowledgeBattle);
-            }
-        });
+        }
+    }
+    body.push(labels[if r.attacker_won { 3 } else { 4 }].clone());
+    if crate::news::strategic_notice(
+        ctx,
+        a,
+        &format!("{} {location}", labels[0].trim_end()),
+        &body.join("\n"),
+    ) {
+        *cmd = Some(PlayerCommand::AcknowledgeBattle);
+    }
 }

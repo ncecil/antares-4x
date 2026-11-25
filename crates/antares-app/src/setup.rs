@@ -22,9 +22,10 @@ enum Page {
     Custom,
     Naming,
     Banner,
-    Confirm,
+    HomeName,
 }
 pub(super) struct Setup {
+    advanced: bool,
     custom_armed: bool,
     template_page: usize,
     preview_race: Option<String>,
@@ -51,6 +52,7 @@ impl Setup {
             .get("human")
             .unwrap_or_else(|| content.races().first_key_value().unwrap().1);
         Self {
+            advanced: false,
             custom_armed: false,
             template_page: 0,
             preview_race: None,
@@ -135,7 +137,7 @@ impl Setup {
             Page::Naming if self.founding.custom.is_some() => Page::Custom,
             Page::Naming => Page::Race,
             Page::Banner => Page::Naming,
-            Page::Confirm => Page::Banner,
+            Page::HomeName => Page::Banner,
         };
     }
     pub(super) fn show(
@@ -149,7 +151,7 @@ impl Setup {
         if matches!(self.page, Page::Title | Page::Galaxy) {
             return self.front(ctx, c, art, can_resume, load_error);
         }
-        self.people(ctx, c, art, can_resume)
+        self.people(ctx, c, art)
     }
 }
 const GROUPS: [&str; 9] = [

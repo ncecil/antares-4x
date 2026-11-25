@@ -16,10 +16,20 @@ pub enum Destination {
 pub enum NewsScene {
     Rescue(LeaderId),
     Event(String),
+    /// Installed EVENTMSG record and its substitutions, frozen when the event happens.
+    Bulletin {
+        entry: usize,
+        fields: std::collections::BTreeMap<u8, String>,
+    },
+    Cache(i32),
+    Splinter,
     Expansion,
     AntaranVictory,
     Orion,
-    RaidRoom { returning: bool, variant: u8 },
+    RaidRoom {
+        returning: bool,
+        variant: u8,
+    },
     RaidMovie,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -582,8 +592,13 @@ mod tests {
         e.surveys.retain(|_, s| s.planet.star_id != at);
         e.visible_empires.clear();
         assert_eq!(g.star_name(&c, a, at), None);
+        assert_eq!(g.visible_star_banners(&c, a, &g.stars[&at]).count(), 0);
         g.empires.get_mut(&a).unwrap().visible_empires.insert(other);
         assert_eq!(g.star_name(&c, a, at), Some(g.stars[&at].name.as_str()));
+        assert!(
+            g.visible_star_banners(&c, a, &g.stars[&at])
+                .any(|(owner, _)| owner == other)
+        );
         assert!(!g.charted(a, at));
     }
     #[test]

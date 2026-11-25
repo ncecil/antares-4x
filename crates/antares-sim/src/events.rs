@@ -200,6 +200,22 @@ impl GameState {
         }
         Ok(())
     }
+    pub(crate) fn bulletin(
+        &self,
+        entry: usize,
+        owner: Option<EmpireId>,
+        star: Option<StarId>,
+        mut fields: BTreeMap<u8, String>,
+    ) -> NewsScene {
+        if let Some(empire) = owner.and_then(|id| self.empires.get(&id)) {
+            fields.insert(0x85, empire.name.clone());
+            fields.insert(0x90, empire.name.clone());
+        }
+        if let Some(star) = star.and_then(|id| self.stars.get(&id)) {
+            fields.insert(0x8b, star.name.clone());
+        }
+        NewsScene::Bulletin { entry, fields }
+    }
     pub(crate) fn dated_news(
         &mut self,
         owner: Option<EmpireId>,
@@ -493,7 +509,12 @@ impl GameState {
                         "{} now controls {n} settled systems",
                         self.empires[&owner].name
                     ),
-                    Some(NewsScene::Expansion),
+                    Some(self.bulletin(
+                        128 + usize::from(stage),
+                        Some(owner),
+                        None,
+                        BTreeMap::from([(0x81, n.to_string())]),
+                    )),
                     events,
                 );
             }
@@ -567,6 +588,11 @@ impl GameState {
     ) -> Result<bool, CommandError> {
         let mut outcome = String::new();
         let star = e.star;
+        let fields = e
+            .colony
+            .and_then(|id| self.colonies.get(&id))
+            .map(|col| BTreeMap::from([(0x80, col.name.clone())]))
+            .unwrap_or_default();
         match e.id.as_str() {
             "supernova" | "plague" | "comet" | "pirate_activity" => {
                 if e.id == "pirate_activity"
@@ -643,7 +669,19 @@ impl GameState {
             e.owner,
             star,
             format!("{name}{location} · {outcome}"),
-            Some(NewsScene::Event(e.id.clone())),
+            c.events.iter().find(|rule| rule.id == e.id).map(|r| {
+                self.bulletin(
+                    8 + 4 * r.slot
+                        + if matches!(r.slot, 2 | 24) && e.remaining > 0 {
+                            3
+                        } else {
+                            2
+                        },
+                    e.owner,
+                    star,
+                    fields,
+                )
+            }),
             events,
         );
         Ok(true)
@@ -883,6 +921,11 @@ impl GameState {
         {
             return Ok(!matches!(slot, 16 | 17));
         }
+        let mut fields = BTreeMap::new();
+        if let Some(col) = colony.map(|id| &self.colonies[&id]) {
+            fields.insert(0x80, col.name.clone());
+        }
+        let mut variant = usize::from(matches!(slot, 9 | 25 | 26)) * 3;
         let mut detail = String::new();
         let mut active = false;
         match slot {
@@ -892,6 +935,10 @@ impl GameState {
                 if grants.is_empty() {
                     return Ok(false);
                 }
+                for (token, id) in [0x8d, 0x8e].into_iter().zip(&grants) {
+                    fields.insert(token, c.techs[id].name.clone());
+                }
+                variant = usize::from(grants.len() > 1);
                 for k in &grants {
                     self.empires
                         .get_mut(&a)
@@ -923,6 +970,7 @@ impl GameState {
                     } else {
                         (old + 2).min(4)
                     }];
+                    fields.insert(0x8c, format!("{:?}", p.richness));
                     detail = format!("Minerals are now {:?}", p.richness);
                 }
             }
@@ -937,6 +985,10 @@ impl GameState {
                     return Ok(true);
                 }
                 let loss = p.research_progress.min(50 + self.galaxy_events.draw(50));
+                fields.insert(0x81, loss.to_string());
+                if let Some(tech) = p.active_research.as_ref().and_then(|k| c.techs.get(k)) {
+                    fields.insert(0x86, tech.name.clone());
+                }
                 p.research_progress -= loss;
                 detail = format!("{loss} RP lost");
             }
@@ -956,6 +1008,7 @@ impl GameState {
                 let Some(b) = self.galaxy_events.pick(&contacts) else {
                     return Ok(false);
                 };
+                fields.insert(0x92, self.empires[&b].name.clone());
                 let delta = if slot == 4 { -100 } else { 100 };
                 for (i, j) in [(a, b), (b, a)] {
                     let rel = self.foreign_office(i, j);
@@ -978,10 +1031,23 @@ impl GameState {
                     .treasury
                     .checked_add(gift)
                     .ok_or(CommandError::LimitReached)?;
+                fields.insert(0x81, gift.to_string());
                 detail = format!("Received {gift} BC");
             }
             7 | 10 => {
-                detail = self.event_damage(c, colony.unwrap(), slot == 10, false)?;
+                let id = colony.unwrap();
+                let col = &self.colonies[&id];
+                let before = (col.population(), col.buildings.len());
+                detail = self.event_damage(c, id, slot == 10, false)?;
+                let after = self.colonies.get(&id);
+                let killed = before.0 - after.map_or(0, |col| col.population());
+                let lost = before.1 - after.map_or(0, |col| col.buildings.len());
+                fields.insert(0x81, killed.to_string());
+                fields.insert(0x82, lost.to_string());
+                if slot == 7 && killed == 0 {
+                    variant = 1;
+                    fields.insert(0x81, lost.to_string());
+                }
             }
             8 | 26 | 27 => {
                 let a = owner.unwrap();
@@ -1040,6 +1106,7 @@ impl GameState {
                 let loss = crate::economy::amount(
                     i64::from(p.treasury) * i64::from(29 + self.galaxy_events.draw(21)) / 100,
                 )?;
+                fields.insert(0x81, loss.to_string());
                 p.treasury -= loss;
                 detail = format!("{loss} BC stolen");
             }
@@ -1063,6 +1130,7 @@ impl GameState {
                 for tech_id in grants {
                     events.push(TurnEvent::TechResearched { empire: a, tech_id });
                 }
+                fields.insert(0x86, c.techs[&k].name.clone());
                 detail = format!("Completed {}", c.techs[&k].name);
                 self.refresh_equipment(c, a)?;
             }
@@ -1095,11 +1163,15 @@ impl GameState {
                 let Some((f, s)) = self.galaxy_events.pick(&fleets) else {
                     return Ok(false);
                 };
+                fields.insert(0x81, self.fleets[&f].ships.len().to_string());
                 self.arrive(c, f, s, events)?;
                 e.star = Some(s);
                 detail = format!("Fleet #{} delivered to {}", f.0, self.stars[&s].name);
             }
             _ => return Ok(false),
+        }
+        if matches!(slot, 2 | 24) {
+            fields.insert(0x81, e.turns.to_string());
         }
         let subject = e
             .star
@@ -1134,7 +1206,7 @@ impl GameState {
             owner,
             e.star,
             format!("{title} · {detail}"),
-            Some(NewsScene::Event(r.id.clone())),
+            Some(self.bulletin(8 + 4 * slot + variant, owner, e.star, fields)),
             events,
         );
         Ok(true)
@@ -1290,14 +1362,14 @@ impl GameState {
         let Some(site) = self.galaxy_events.discoveries.remove(&star) else {
             return Ok(());
         };
-        let message = match site {
+        let (scene, message) = match site {
             Discovery::Cache(bc) => {
                 let e = self.empires.get_mut(&owner).unwrap();
                 e.treasury = e
                     .treasury
                     .checked_add(bc)
                     .ok_or(CommandError::LimitReached)?;
-                format!("Recovered {bc} BC")
+                (NewsScene::Cache(bc), format!("Recovered {bc} BC"))
             }
             Discovery::Splinter(p) => {
                 if self.planets[&p].colony_id.is_some() {
@@ -1330,9 +1402,12 @@ impl GameState {
                     planet_id: p,
                     star_id: star,
                 });
-                format!(
-                    "Splinter colony joined with {} population",
-                    col.population()
+                (
+                    NewsScene::Splinter,
+                    format!(
+                        "Splinter colony joined with {} population",
+                        col.population()
+                    ),
                 )
             }
             Discovery::Stranded(id) => {
@@ -1354,10 +1429,11 @@ impl GameState {
                 return Ok(());
             }
         };
-        self.dated_news(
+        self.broadcast(
             Some(owner),
             Some(star),
             format!("{} · {message}", self.stars[&star].name),
+            Some(scene),
             events,
         );
         Ok(())

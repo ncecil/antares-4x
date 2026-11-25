@@ -363,37 +363,72 @@ impl StarMap {
                 UV,
                 tint,
             );
-            if self.star == Some(s.id) {
-                p.circle_stroke(at, diameter * 0.55, Stroke::new(1_f32, ACCENT));
-            } else if friendly.is_some() && in_range {
-                p.circle_stroke(
-                    at,
-                    diameter * 0.38,
-                    Stroke::new(1_f32, Color32::from_rgb(64, 118, 124)),
-                );
-            }
             if let Some(name) = g.star_name(c, human.id, s.id) {
                 let height = (rect.height() * 0.023).max(10.);
+                let mut owners = BTreeMap::<EmpireId, usize>::new();
+                let mut outposts_only = true;
+                for (owner, outpost) in g.visible_star_banners(c, human.id, s) {
+                    *owners.entry(owner).or_default() += 1;
+                    outposts_only &= outpost;
+                }
+                let mut name = if outposts_only && !owners.is_empty() {
+                    name.to_lowercase()
+                } else {
+                    name.to_owned()
+                };
+                if !human.explored_stars.contains(&s.id)
+                    && !owners.contains_key(&human.id)
+                    && g.lore(c, human.id)
+                {
+                    name = format!("({name})");
+                }
+                let width = a.fonts[0]
+                    .width(&name, height)
+                    .unwrap_or(8. * height)
+                    .min(12. * height)
+                    + 2.;
                 let area = Rect::from_center_size(
-                    at + vec2(0., (diameter * 0.5).max(16.) + height * 0.5),
-                    vec2(150., height),
+                    at + vec2(0., diameter * 0.5 + height * 0.5),
+                    vec2(width, height),
                 );
-                a.fonts[0].paint(
-                    &p,
-                    area,
-                    name,
-                    height,
-                    if !in_range {
-                        Color32::GRAY
-                    } else if known {
-                        s.planets
-                            .iter()
-                            .find_map(|id| g.planet_survey(human.id, *id)?.owner)
-                            .map_or(Color32::WHITE, |owner| empire_color(&g.empires()[&owner]))
-                    } else {
-                        MUTED
-                    },
-                );
+                let focused = self.star == Some(s.id)
+                    || cursor.is_some_and(|pos| pos.distance(at) < diameter * 0.55);
+                let pulse = if focused && self.prefs.animations {
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(120));
+                    ((ui.input(|i| i.time) * 5.).sin() * 0.12 + 1.08) as f32
+                } else {
+                    1.
+                };
+                let total: usize = owners.values().sum();
+                if total == 0 || !in_range {
+                    a.fonts[0].paint(
+                        &p,
+                        area,
+                        &name,
+                        height,
+                        Color32::from_gray(if in_range { 155 } else { 90 }).gamma_multiply(pulse),
+                    );
+                } else {
+                    let mut start = area.left();
+                    let mut count = 0;
+                    for (owner, n) in owners {
+                        count += n;
+                        let end = area.left() + area.width() * count as f32 / total as f32;
+                        let slice =
+                            Rect::from_min_max(pos2(start, area.top()), pos2(end, area.bottom()));
+                        let color = empire_color(&g.empires()[&owner])
+                            .gamma_multiply(if outposts_only { 0.65 * pulse } else { pulse });
+                        a.fonts[0].paint(
+                            &p.with_clip_rect(slice.intersect(p.clip_rect())),
+                            area,
+                            &name,
+                            height,
+                            color,
+                        );
+                        start = end;
+                    }
+                }
             }
             if cursor.is_some_and(|pos| pos.distance(at) < (diameter * 0.55).max(15.)) {
                 hit_star = Some(s.id);
@@ -405,7 +440,7 @@ impl StarMap {
                     .unwrap_or("Unexplored system"),
             );
         }
-        let mut hit_fleet = None;
+        let mut hit_fleets = Vec::new();
         let mut stacks: BTreeMap<StarId, Vec<FleetId>> = BTreeMap::new();
         let mut hit_stack = None;
         let glyph_scale = (rect.height() / 820.).max(0.8) * self.zoom.sqrt().min(1.7);
@@ -452,14 +487,18 @@ impl StarMap {
             match f.location {
                 FleetLocation::Orbiting(id) => {
                     let slot = slots.entry(id).or_default();
-                    if *slot >= 2 {
+                    if *slot >= 5 {
                         stacks.entry(id).or_default().push(f.id);
                         continue;
                     }
-                    at += vec2(24. + *slot as f32 * 26., -16.) * glyph_scale;
+                    at += if *slot == 0 {
+                        vec2(20., -12.)
+                    } else {
+                        vec2(-20., -12. + 22. * (*slot - 1) as f32)
+                    } * glyph_scale;
                     *slot += 1;
                 }
-                FleetLocation::InTransit { .. } => {
+                FleetLocation::InTransit { destination, .. } => {
                     // Clear the star at departure; keep the marker tied to the fleet in deep space.
                     if let Some(star) = g
                         .stars()
@@ -470,11 +509,11 @@ impl StarMap {
                         let side = if delta.length() > 1. {
                             delta.normalized()
                         } else {
-                            vec2(-0.85, -0.53)
+                            (project(g.stars()[&destination].position) - at).normalized()
                         };
                         at = project(star.position) + side * 24. * glyph_scale;
                     }
-                    if let Some(destination) = g.known_route(c, human.id, f) {
+                    if self.fleet == Some(f.id) || g.known_route(c, human.id, f).is_some() {
                         let dest = project(g.stars()[&destination].position);
                         p.extend(Shape::dashed_line(
                             &[at, dest],
@@ -488,20 +527,12 @@ impl StarMap {
                     }
                 }
             }
-            let marker = Rect::from_center_size(at, vec2(23., 20.) * glyph_scale);
-
-            let icon = a.fleet_icon(g.empires()[&f.owner].color_rgb);
-            p.image(icon, marker.shrink(2.), UV, Color32::WHITE);
-            if self.fleet == Some(f.id) {
-                p.rect_stroke(
-                    marker.expand(2.),
-                    4.,
-                    Stroke::new(1_f32, ACCENT),
-                    StrokeKind::Outside,
-                );
-            }
+            let zoom = self.zoom.log(1.5).round().clamp(0., 3.) as usize;
+            let icon = a.fleet_marker(g.empires()[&f.owner].color_rgb, zoom);
+            let marker = Rect::from_center_size(at, icon.size_vec2() * (rect.height() / 420.));
+            p.image(icon.id(), marker, UV, Color32::WHITE);
             if cursor.is_some_and(|pos| marker.contains(pos)) {
-                hit_fleet = Some(f.id);
+                hit_fleets.push(f.id);
             }
         }
         for (&star, ids) in &stacks {
@@ -620,7 +651,9 @@ impl StarMap {
             ));
         }
         if r.clicked() {
-            if let (Some(f), Some(star)) = (friendly, hit_star) {
+            if let Some(id) = cycle_id(&hit_fleets, self.fleet, true) {
+                self.open_fleet(id, None);
+            } else if let (Some(f), Some(star)) = (friendly, hit_star) {
                 *cmd = Some(PlayerCommand::MoveShips {
                     fleet: f.id,
                     ships: self.selected_ships.clone(),
@@ -628,8 +661,6 @@ impl StarMap {
                 });
             } else if let Some(star) = hit_stack {
                 self.fleet_list = Some(star);
-            } else if let Some(id) = hit_fleet {
-                self.open_fleet(id, None);
             } else if let Some(id) = hit_star {
                 self.selected_ships.clear();
                 self.world_order = None;
@@ -645,7 +676,7 @@ impl StarMap {
             } else {
                 self.selected_ships.clear();
             }
-            if hit_star.is_some() || hit_fleet.is_some() || hit_stack.is_some() {
+            if hit_star.is_some() || !hit_fleets.is_empty() || hit_stack.is_some() {
                 cue = Some(41);
             }
         }
@@ -654,7 +685,7 @@ impl StarMap {
             cue = Some(40);
         }
 
-        if hit_star.is_some() || hit_fleet.is_some() {
+        if hit_star.is_some() || !hit_fleets.is_empty() {
             r.on_hover_cursor(CursorIcon::PointingHand);
         }
         cue

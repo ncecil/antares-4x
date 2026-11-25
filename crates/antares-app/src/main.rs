@@ -333,7 +333,7 @@ impl eframe::App for Client {
                 ctx,
                 self.campaign
                     .as_ref()
-                    .and_then(|c| c.track(&self.preferences)),
+                    .and_then(|c| c.track(&self.art, &self.preferences)),
             );
             self.audio.controls(ctx, &self.art);
             return;
@@ -585,7 +585,7 @@ impl eframe::App for Client {
             ctx,
             self.campaign
                 .as_ref()
-                .and_then(|c| c.track(&self.preferences)),
+                .and_then(|c| c.track(&self.art, &self.preferences)),
         );
         self.audio.controls(ctx, &self.art);
         if self.notice.as_ref().is_some_and(|n| n.save_success)

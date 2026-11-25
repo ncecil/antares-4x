@@ -133,9 +133,7 @@ impl Account {
                     art,
                     "Freighters",
                     &art.freight_labels[0],
-                    false,
-                )
-                .0;
+                );
             }
             let modal = Modal::new("freighter quantity".into())
                 .frame(Frame::NONE)
@@ -389,6 +387,7 @@ pub fn command_summary(
         rows.push(format!("{additional} from empire bonuses"));
     }
     rows.push(format!("{} {}", summary.command_capacity, labels[9]));
+    rows.push(String::new());
     let mut demands = std::collections::BTreeMap::new();
     for ship in g.ships().values().filter(|s| s.owner == owner) {
         let hull = &c.hulls()[&ship.hull_id];

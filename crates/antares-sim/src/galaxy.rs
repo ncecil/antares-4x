@@ -432,10 +432,10 @@ impl GameState {
                 used.insert(name.to_lowercase());
                 continue;
             }
-            if let Some(name) = race.original_index.and_then(|i| content.home_names.get(i))
+            if let Some(name) = content.default_home_name(race)
                 && used.insert(name.to_lowercase())
             {
-                state.stars.get_mut(home).unwrap().name.clone_from(name);
+                state.stars.get_mut(home).unwrap().name = name.to_owned();
             }
         }
         used.extend(content.home_names.iter().map(|s| s.to_lowercase()));
@@ -542,8 +542,12 @@ impl GameState {
                     evolved_traits: None,
                     hyper_levels: BTreeMap::new(),
                     id: owner,
-                    name: if i == 0 && !founding.ruler.trim().is_empty() {
-                        founding.ruler.trim().to_owned()
+                    ruler_name: (i == 0 && !founding.ruler.trim().is_empty())
+                        .then(|| founding.ruler.trim().to_owned()),
+                    name: if i == 0
+                        && let Some(draft) = &founding.custom
+                    {
+                        draft.name.clone()
                     } else if i < races.len() {
                         race.name.clone()
                     } else {

@@ -169,7 +169,7 @@ fn installed_archives_decode_when_available() {
         assert_eq!(*atlas.galaxy_star(class), picture(148 + 6 * class));
     }
     assert_eq!(*atlas.orbital_planet(8, 3), picture(135));
-    assert_eq!(atlas.fleet_markers()[4], picture(224));
+    assert_eq!(atlas.fleet_markers()[19], picture(224));
     assert_eq!(*atlas.galaxy_console(), picture(0));
 }
 

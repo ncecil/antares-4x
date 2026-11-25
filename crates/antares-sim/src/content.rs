@@ -400,6 +400,11 @@ impl ContentRegistry {
             }
         }
     }
+    pub fn default_home_name(&self, race: &Race) -> Option<&str> {
+        self.home_names
+            .get(race.original_index?)
+            .map(String::as_str)
+    }
     pub fn set_system_names(&mut self, homes: Vec<String>, systems: Vec<String>) {
         self.home_names = homes;
         self.original_names = systems;

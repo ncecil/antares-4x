@@ -446,55 +446,112 @@ impl Roster {
                     }
                     hit.on_hover_text(accessible);
                 }
-                let scanned = self
-                    .scanned
-                    .filter(|id| members.contains(id))
-                    .or_else(|| self.selected.first().copied())
-                    .or_else(|| members.first().copied());
+                let scanned = self.scanned.filter(|id| members.contains(id));
                 if let Some(id) = scanned {
                     let ship = &g.ships()[&id];
-                    let name = if own {
-                        &ship.name
-                    } else {
-                        &c.hulls()[&ship.hull_id].name
+                    let hull = &c.hulls()[&ship.hull_id];
+                    let ink = Color32::from_rgb(180, 199, 214);
+                    let line = |x, y, width, h, text: &str| {
+                        let rect = p.area(x, y, width, h);
+                        a.fonts[2].paint_aligned(
+                            ui.painter(),
+                            rect,
+                            text,
+                            rect.height() * 0.9,
+                            ink,
+                            Align::Min,
+                        );
                     };
-                    label(
-                        ui,
-                        a,
-                        p.area(18., 284., 302., 26.),
-                        name,
-                        p.rect.height() * 0.042,
-                        AMBER,
-                    );
-                    if own {
-                        for (i, line) in [
-                            format!(
-                                "{} · ship #{} · crew XP {}",
-                                c.hulls()[&ship.hull_id].name,
-                                id.0,
-                                ship.crew_experience
+                    if !own {
+                        line(18., 287., 285., 18., &hull.name);
+                    } else if let Some(fit) = &ship.fitted {
+                        let rules = &c.equipment.strength;
+                        let rank = (rules
+                            .crew_thresholds
+                            .partition_point(|n| ship.crew_experience >= *n)
+                            + usize::from(g.empires()[&ship.owner].race(c).warlord))
+                        .min(4);
+                        let bonus = rules.crew_attack[rank];
+                        let (attack, defense) = g.ship_officer_bonus(c, ship.id);
+                        let labels = &a.system_labels;
+                        let tech = |id: &str| crate::designer::tech_name(c, id).replace('_', " ");
+                        line(18., 287., 285., 18., &ship.name);
+                        line(
+                            18.,
+                            307.,
+                            285.,
+                            14.,
+                            &format!("{} ({} EP)", labels[138 + rank], ship.crew_experience),
+                        );
+                        line(18., 324., 285., 14., &tech(&fit.quote.shield));
+                        line(
+                            18.,
+                            341.,
+                            145.,
+                            14.,
+                            &format!(
+                                "{} {:+}",
+                                labels[153],
+                                fit.quote.attack + bonus + ship.captain_attack + attack
                             ),
-                            format!(
-                                "Armor damage {} · structure damage {}",
-                                ship.armor_damage, ship.structure_damage
-                            ),
-                            format!(
-                                "{} selected · {} in group",
-                                self.selected.len(),
-                                members.len()
-                            ),
-                        ]
-                        .into_iter()
-                        .enumerate()
+                        );
+                        line(
+                            173.,
+                            341.,
+                            135.,
+                            14.,
+                            &format!("{} {:+}", labels[154], fit.quote.defense + bonus + defense),
+                        );
+                        if let Some(f) = group
+                            && let FleetLocation::InTransit { destination, .. } = f.location
                         {
-                            label(
-                                ui,
-                                a,
-                                p.area(18., 315. + i as f32 * 24., 302., 21.),
-                                line,
-                                p.rect.height() * 0.029,
-                                Color32::LIGHT_BLUE,
+                            let text = g.star_name(c, owner, destination).map_or_else(
+                                || labels[156].clone(),
+                                |s| labels[155].replace("%s", s),
                             );
+                            line(18., 358., 293., 14., &text);
+                        }
+                        line(18., 378., 145., 14., &labels[157]);
+                        line(173., 378., 140., 14., &labels[158]);
+                        let mut weapons = Vec::new();
+                        for bank in &fit.fit.banks {
+                            let arc = match bank.arc {
+                                FiringArc::Forward | FiringArc::ForwardExtended => &labels[149],
+                                FiringArc::Right => &labels[150],
+                                FiringArc::Aft | FiringArc::AftExtended => &labels[151],
+                                FiringArc::Left => &labels[152],
+                                FiringArc::All => "360°",
+                            };
+                            weapons.push(format!("{} {} ({arc})", bank.count, tech(&bank.weapon)));
+                        }
+                        let specials = fit.fit.specials.iter().map(|id| tech(id)).collect();
+                        for (x, items) in [(23., weapons), (178., specials)] {
+                            if items.is_empty() {
+                                line(x, 394., 139., 12., &labels[159]);
+                            }
+                            let step = (70. / items.len().max(1) as f32).min(13.);
+                            for (i, text) in items.iter().enumerate() {
+                                line(x, 394. + step * i as f32, 139., step, text);
+                            }
+                        }
+                    } else {
+                        let entry = if hull.can_colonize {
+                            Some(41)
+                        } else if hull.landing_troops > 0 {
+                            Some(189)
+                        } else if hull.hull_class == "Outpost" {
+                            Some(109)
+                        } else {
+                            None
+                        };
+                        let body = entry
+                            .and_then(|i| a.help_topics.get(i))
+                            .unwrap_or(&hull.name);
+                        let lines = a.fonts[2]
+                            .wrap(body, 15., 293.)
+                            .unwrap_or_else(|| vec![body.clone()]);
+                        for (i, text) in lines.iter().take(10).enumerate() {
+                            line(18., 292. + 16. * i as f32, 293., 16., text);
                         }
                     }
                 }

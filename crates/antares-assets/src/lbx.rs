@@ -412,6 +412,18 @@ pub(crate) fn officer_names(mut entry: &[u8]) -> Result<Vec<(String, String)>> {
 pub(crate) fn single_label(entry: &[u8]) -> Result<String> {
     Ok(String::from_utf8_lossy(message_record(entry)?).into_owned())
 }
+pub(crate) fn news_script(mut entry: &[u8]) -> Result<String> {
+    if word(&mut entry)? != 1 {
+        return Err(DecodeError("invalid news script"));
+    }
+    let width = word(&mut entry)?;
+    let bytes = take(&mut entry, width)?;
+    let end = bytes
+        .iter()
+        .position(|&b| b == 0)
+        .ok_or(DecodeError("unterminated news script"))?;
+    Ok(bytes[..end].iter().copied().map(char::from).collect())
+}
 pub(crate) fn message_record(mut entry: &[u8]) -> Result<&[u8]> {
     if word(&mut entry)? != 1 {
         return Err(DecodeError("invalid message bank"));

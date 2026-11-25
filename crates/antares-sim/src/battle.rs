@@ -21,6 +21,8 @@ pub enum ShipFate {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShipOutcome {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hull_id: Option<String>,
     #[serde(default)]
     pub captured_from: Option<EmpireId>,
     pub id: ShipId,
@@ -457,6 +459,10 @@ impl GameState {
                 let Some(Encounter::Orbit(mut o)) = self.encounters.pending.take() else {
                     return Err(CommandError::Order("No colony decision pending"));
                 };
+                // A saved turn may already be parked at an empty pre-fix orbital decision.
+                if order == OrbitOrder::Refrain && self.empty_orbital_decision(c, &o) {
+                    return self.next_encounter(c);
+                }
                 if self.orbit_order(c, &mut o, order)? {
                     let event = TurnEvent::Occupation {
                         alert: o.loss_alert(self),

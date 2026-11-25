@@ -1,8 +1,8 @@
 mod occupation;
 use crate::{
-    art::Art,
+    art::{Art, Panel, PanelArt, fitted, picture, plate},
     campaign::MenuAction,
-    management::{action_key, choice_menu, switch, utility_dialog},
+    management::{action_key, choice_menu, session_question},
 };
 use antares_sim::*;
 use eframe::egui::*;
@@ -20,13 +20,24 @@ pub fn show(
     let Some(encounter) = g.encounter() else {
         return;
     };
+    for (key, menu) in [(Key::S, MenuAction::Save), (Key::L, MenuAction::Load)] {
+        if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, key)) {
+            *action = Some(menu);
+            return;
+        }
+    }
     match encounter {
         Encounter::Orbit(o) => {
+            if g.empty_orbital_decision(c, o) {
+                *cmd = Some(PlayerCommand::Orbit(OrbitOrder::Refrain));
+                ctx.request_repaint();
+                return;
+            }
             (*cmd, *action) = view.orbit(ctx, g, c, a, o);
             return;
         }
         Encounter::Result(r) => {
-            occupation::survivors(ctx, g, c, a, r, cmd, action);
+            occupation::survivors(ctx, g, c, a, r, cmd);
             return;
         }
         _ => {}
@@ -37,195 +48,238 @@ pub fn show(
     let Some(&t) = targets.first() else {
         return;
     };
-    utility_dialog(
-        ctx,
-        a,
-        "battle decision",
-        &format!("Encounter at {}", g.battle_system(t)),
-        vec2(660., 430.),
-        |ui| {
-            ScrollArea::vertical()
-                .max_height(ui.available_height() - 42.)
-                .show(ui, |ui| {
-                    target_orders(ui, g, c, a, targets, cmd);
-                });
-            ui.separator();
-            ui.horizontal(|ui| {
-                if action_key(ui, a, "Save", true).clicked() {
-                    *action = Some(MenuAction::Save)
-                }
-                if action_key(ui, a, "Load", true).clicked() {
-                    *action = Some(MenuAction::Load)
-                }
-            });
-        },
-    );
-}
-fn target_orders(
-    ui: &mut Ui,
-    g: &GameState,
-    c: &ContentRegistry,
-    a: &Art,
-    targets: &[BattleTarget],
-    cmd: &mut Option<PlayerCommand>,
-) {
-    if g.empires()[&g.player_empire()].ship_rules == ShipRules::Tactical {
-        let mut on = g.ship_initiative();
-        if switch(ui, a, "Ship initiative", &mut on).changed() {
-            *cmd = Some(PlayerCommand::ShipInitiative(on));
-        }
-    }
-    let t = targets[0];
-    let Some(fleet) = g.combat_fleet(t.fleet) else {
-        return;
-    };
-    ui.label(format!(
-        "{} fleet · {} vessels",
-        g.combatant_name(t.attacker),
-        fleet.ships.len()
-    ));
-    if fleet.ships.len() > 18 {
-        ui.collapsing("Inspect attacking ships", |ui| roster(ui, g, c, a, fleet));
-    } else {
-        roster(ui, g, c, a, fleet);
-    }
-    for &target in targets {
-        ui.separator();
-        let colony = target
-            .planet
-            .and_then(|p| g.planets()[&p].colony_id)
-            .and_then(|id| g.colonies().get(&id));
-        let place = colony
-            .map(|c| c.name.clone())
-            .or_else(|| {
-                target
-                    .planet
-                    .map(|p| format!("Outpost at {}", g.planet_name(p, false)))
-            })
-            .unwrap_or_else(|| "Open space".into());
-        ui.strong(format!(
-            "{} · {}",
-            g.combatant_name(target.defender),
-            if g.is_antares(target) {
-                "Antaran homeworld"
-            } else {
-                &place
+    let state = Id::new(("confirm combat", t.fleet, t.star));
+    let pending = ctx
+        .data(|d| d.get_temp::<BattleTarget>(state))
+        .filter(|t| targets.contains(t));
+    let own_notice = state.with("own fleet");
+    let inspecting_own = ctx.data(|d| d.get_temp::<bool>(own_notice).unwrap_or(false));
+    let human = &g.empires()[&g.player_empire()];
+    let title = a.officer_labels[69]
+        .replacen("%s", &human.race(c).name, 1)
+        .replacen("%s", g.battle_system(t), 1);
+    Modal::new("battle decision".into())
+        .frame(Frame::NONE)
+        .show(ctx, |ui| {
+            let scale = (ctx.screen_rect().height() / 480.).min(ctx.screen_rect().width() / 347.);
+            let (rect, _) = ui.allocate_exact_size(vec2(347., 273.) * scale, Sense::hover());
+            let p = Panel::new(rect, vec2(347., 273.));
+            if pending.is_some() || inspecting_own {
+                ui.disable();
             }
-        ));
-        if let Some(f) = g.monsters().forces.get(&target.defender) {
-            roster(ui, g, c, a, &f.fleet);
-            if g.is_antares(target) {
-                ui.label("Defeat the Antaran fleet and its fortress to win the campaign.");
-            } else {
-                ui.label("This force guards the system. Settlement requires control of its orbit.");
-            }
-        }
-        if target.defender == g.player_empire()
-            && target.planet.is_some()
-            && g.monsters()
-                .forces
-                .get(&target.attacker)
-                .is_some_and(|f| f.kind == "space_dragon" && f.roaming)
-        {
-            ui.add_enabled_ui(g.empires()[&target.defender].treasury >= 500, |ui| {
-                choice_menu(ui, a, "dragon diversion", "Divert dragon / 500 BC", |ui| {
-                    for star in g.stars().values().filter(|s| s.id != target.star) {
-                        let name = if g.charted(target.defender, star.id) {
-                            star.name.clone()
-                        } else {
-                            format!("Unexplored system #{}", star.id.0)
-                        };
-                        if action_key(ui, a, &name, true).clicked() {
-                            *cmd = Some(PlayerCommand::BribeDragon {
-                                target,
-                                destination: star.id,
-                            });
+            picture(ui, &a.panels[&PanelArt::System], rect);
+            a.fonts[3].paint(
+                ui.painter(),
+                p.area(12., 14., 323., 23.),
+                &title,
+                18. * scale,
+                Color32::LIGHT_BLUE,
+            );
+            let title = p.area(12., 14., 323., 23.);
+            ui.interact(title, ui.id().with("battle settings"), Sense::click())
+                .context_menu(|ui| {
+                    if g.empires()[&g.player_empire()].ship_rules == ShipRules::Tactical {
+                        let mut initiative = g.ship_initiative();
+                        if crate::management::switch(ui, a, "Ship initiative", &mut initiative)
+                            .changed()
+                        {
+                            *cmd = Some(PlayerCommand::ShipInitiative(initiative));
+                        }
+                    }
+                    if let Some(fleet) = g.combat_fleet(t.fleet) {
+                        for id in &fleet.ships {
+                            if let Some(ship) = g.combat_ship(*id) {
+                                ui.label(&ship.name);
+                            }
                         }
                     }
                 });
-            });
-        }
-        for f in g.defending_fleets(target) {
-            ui.label("Defending fleet");
-            roster(ui, g, c, a, f);
-        }
-        if let Some(col) = colony {
-            let defenses: Vec<_> = col
-                .buildings
-                .iter()
-                .filter(|id| {
-                    c.equipment.orbitals.iter().any(|o| &o.building == *id)
-                        || matches!(
-                            id.as_str(),
-                            "stellar_converter"
-                                | "missile_base"
-                                | "ground_batteries"
-                                | "fighter_garrison"
-                                | "artemis_system_net"
-                                | "barrier_shield"
-                                | "flux_shield"
-                                | "radiation_shield"
-                        )
-                })
-                .map(|key| c.buildings()[key].name.as_str())
-                .collect();
-            ui.label(if defenses.is_empty() {
-                "No local defense installations".into()
+            let bodies = if g.is_antares(t) {
+                vec![]
             } else {
-                defenses.join(" · ")
+                crate::inspector::orbital_view(
+                    ui,
+                    a,
+                    g,
+                    t.star,
+                    p.area(29., 59., 288., 154.),
+                    scale,
+                )
+            };
+            let mut chosen = None;
+            let mut hover = None;
+            for (area, survey) in &bodies {
+                if let Some(target) = targets.iter().find(|t| t.planet == Some(survey.planet.id)) {
+                    let hit = plate(
+                        ui,
+                        *area,
+                        ("attack world", survey.planet.id),
+                        &g.planet_name(survey.planet.id, false),
+                    );
+                    if hit.hovered() || hit.has_focus() {
+                        fitted(
+                            ui,
+                            &a.panels[&PanelArt::OrbitSelector],
+                            area.expand(4. * scale),
+                        );
+                        hover = Some((*area, crate::inspector::world_lines(g, c, survey)));
+                    }
+                    if hit.clicked() {
+                        chosen = Some(*target);
+                    }
+                }
+            }
+            if let Some((at, lines)) = hover {
+                crate::inspector::survey_card(
+                    ui,
+                    a,
+                    p.area(13., 47., 321., 181.),
+                    at,
+                    &lines,
+                    scale,
+                );
+            }
+            let dock = p.area(12., 237., 242., 25.);
+            ui.scope_builder(UiBuilder::new().max_rect(dock), |ui| {
+                ScrollArea::horizontal().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        if t.attacker == human.id
+                            && g.combat_fleet(t.fleet).is_some_and(|f| !f.ships.is_empty())
+                        {
+                            let (rect, hit) =
+                                ui.allocate_exact_size(vec2(26., 22.) * scale, Sense::click());
+                            fitted(ui, a.fleet_marker(human.color_rgb, 3), rect);
+                            if hit.on_hover_text(&human.name).clicked() {
+                                ui.ctx().data_mut(|d| d.insert_temp(own_notice, true));
+                            }
+                        }
+                        for target in targets {
+                            let label = target
+                                .planet
+                                .map(|p| g.planet_name(p, false))
+                                .unwrap_or_else(|| g.combatant_name(target.defender).to_owned());
+                            if let Some(planet) = target.planet {
+                                // A colony occupies its orbit. Its dock must never impersonate a defending fleet.
+                                if !bodies.iter().any(|(_, s)| s.planet.id == planet)
+                                    && action_key(ui, a, &label, true).clicked()
+                                {
+                                    chosen = Some(*target);
+                                }
+                                continue;
+                            }
+                            let (rect, hit) =
+                                ui.allocate_exact_size(vec2(26., 22.) * scale, Sense::click());
+                            if let Some(empire) = g.empires().get(&target.defender) {
+                                fitted(ui, a.fleet_marker(empire.color_rgb, 3), rect);
+                            } else if let Some(tex) = g
+                                .monsters()
+                                .forces
+                                .get(&target.defender)
+                                .and_then(|m| a.monster_hulls.get(&m.picture))
+                                .and_then(|h| h.first())
+                            {
+                                fitted(ui, tex, rect);
+                            } else {
+                                a.fonts[1].paint(
+                                    ui.painter(),
+                                    rect,
+                                    &label,
+                                    12. * scale,
+                                    Color32::WHITE,
+                                );
+                            }
+                            if hit.on_hover_text(&label).clicked() {
+                                chosen = Some(*target);
+                            }
+                        }
+                    });
+                });
             });
-        }
-        ui.horizontal(|ui| {
-            let hostile = g.at_war(target.attacker, target.defender)
-                || g.monsters().forces.contains_key(&target.attacker)
-                || g.monsters().forces.contains_key(&target.defender);
-            if action_key(
-                ui,
-                a,
-                if hostile {
-                    "Engage"
-                } else {
-                    "Declare war and engage"
+            let close = p.area(263., 236., 67., 23.);
+            if t.attacker == g.player_empire() {
+                if crate::console::face(ui, close, close, &a.system_close, "Pass target").clicked()
+                    || pending.is_none()
+                        && !inspecting_own
+                        && crate::endgame::fresh_key(ui, Key::Escape)
+                {
+                    *cmd = Some(PlayerCommand::DecideBattle {
+                        target: t,
+                        engage: false,
+                    });
+                }
+            } else if crate::management::metal_action(ui, a, close, "Defend", true).clicked() {
+                chosen = Some(t);
+            }
+            let target = t;
+            ui.scope_builder(
+                UiBuilder::new().max_rect(p.area(20., 197., 270., 32.)),
+                |ui| {
+                    if target.defender == g.player_empire()
+                        && target.planet.is_some()
+                        && g.monsters()
+                            .forces
+                            .get(&target.attacker)
+                            .is_some_and(|f| f.kind == "space_dragon" && f.roaming)
+                    {
+                        ui.add_enabled_ui(g.empires()[&target.defender].treasury >= 500, |ui| {
+                            choice_menu(
+                                ui,
+                                a,
+                                "dragon diversion",
+                                "Divert dragon / 500 BC",
+                                |ui| {
+                                    for star in g.stars().values().filter(|s| s.id != target.star) {
+                                        let name = if g.charted(target.defender, star.id) {
+                                            star.name.clone()
+                                        } else {
+                                            format!("Unexplored system #{}", star.id.0)
+                                        };
+                                        if action_key(ui, a, &name, true).clicked() {
+                                            *cmd = Some(PlayerCommand::BribeDragon {
+                                                target,
+                                                destination: star.id,
+                                            });
+                                        }
+                                    }
+                                },
+                            );
+                        });
+                    }
                 },
-                true,
+            );
+            if let Some(target) = chosen {
+                ui.ctx().data_mut(|d| d.insert_temp(state, target));
+            }
+        });
+    if inspecting_own && crate::news::strategic_notice(ctx, a, &title, &a.officer_labels[595]) {
+        ctx.data_mut(|d| d.remove::<bool>(own_notice));
+    }
+    if let Some(target) = pending {
+        let place = target
+            .planet
+            .map(|p| g.planet_name(p, false))
+            .unwrap_or_else(|| g.battle_system(target).to_owned());
+        let name = g.combatant_name(target.defender);
+        let message = if target.defender == g.player_empire() {
+            format!(
+                "Defend {place} against {}?",
+                g.combatant_name(target.attacker)
             )
-            .clicked()
-            {
+        } else if !g.at_war(target.attacker, target.defender)
+            && g.empires().contains_key(&target.defender)
+        {
+            format!("Declare war on {name} and attack {place}?")
+        } else {
+            format!("Engage {name} at {place}?")
+        };
+        if let Some(yes) = session_question(ctx, a, "Combat", &message) {
+            ctx.data_mut(|d| d.remove::<BattleTarget>(state));
+            if yes {
                 *cmd = Some(PlayerCommand::DecideBattle {
                     target,
                     engage: true,
-                })
+                });
             }
-            if target.attacker == g.player_empire()
-                && action_key(ui, a, "Pass this target", true).clicked()
-            {
-                *cmd = Some(PlayerCommand::DecideBattle {
-                    target,
-                    engage: false,
-                })
-            }
-        });
+        }
     }
-}
-fn roster(ui: &mut Ui, g: &GameState, c: &ContentRegistry, a: &Art, f: &Fleet) {
-    let per_row = (ui.available_width() / 190.).floor().clamp(1., 3.) as usize;
-    Grid::new(("encounter fleet", f.id.0))
-        .spacing(vec2(5., 3.))
-        .show(ui, |ui| {
-            for row in f.ships.chunks(per_row) {
-                for id in row {
-                    let Some(ship) = g.combat_ship(*id) else {
-                        continue;
-                    };
-                    let texture = g
-                        .encounter_picture(ship)
-                        .and_then(|p| a.monster_hulls.get(&p))
-                        .and_then(|frames| frames.first())
-                        .unwrap_or_else(|| a.ship(&c.hulls()[&ship.hull_id]));
-                    ui.image((texture.id(), vec2(30., 24.)));
-                    ui.label(format!("{} #{}", ship.name, id.0));
-                }
-                ui.end_row();
-            }
-        });
 }

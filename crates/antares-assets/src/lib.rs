@@ -168,6 +168,8 @@ pub enum PanelArt {
     CategoryMandatory,
     Banner,
     PortraitFrame,
+    RaceHeading,
+    TemplateHeading,
     FleetHeader,
     FleetCells,
     FleetSelection,
@@ -308,6 +310,15 @@ pub struct AssetAtlas {
     pub greetings: BTreeMap<usize, (bool, Vec<String>)>,
     pub treaty_labels: Vec<String>,
     pub command_labels: Vec<String>,
+    pub ruler_prompt: String,
+    pub ruler_names: Vec<String>,
+    pub system_labels: Vec<String>,
+    pub combat_labels: Vec<String>,
+    pub trait_names: Vec<String>,
+    pub trait_conjunction: String,
+    pub relations_labels: Vec<String>,
+    pub site_labels: Vec<String>,
+    pub economy_labels: Vec<String>,
     pub freight_labels: Vec<String>,
     pub hull_images: Vec<RgbaImage>,
     pub fleet_hulls: BTreeMap<(usize, usize), Vec<RgbaImage>>,
@@ -319,7 +330,7 @@ pub struct AssetAtlas {
     pub council_delegates: Vec<RgbaImage>,
     pub newsroom: Vec<RgbaImage>,
     pub news_pictures: Vec<RgbaImage>,
-    pub headlines: Vec<String>,
+    pub news_scripts: Vec<String>,
     pub news_title: String,
     pub antaran_threats: Vec<String>,
     pub textbox: Vec<RgbaImage>,
@@ -520,6 +531,12 @@ impl AssetAtlas {
             selection.decode(32, |e| decode_sprite(e, &banner_colors))?,
         );
         let banner_faces = selection.sprites(&banner_colors, 34..138)?;
+        for (panel, entry) in [(RaceHeading, 33), (TemplateHeading, 29)] {
+            panels.insert(
+                panel,
+                selection.decode(entry, |e| decode_sprite(e, &setup_colors))?,
+            );
+        }
         let race_buttons = keys(&selection, 1..=14, &setup_colors)?;
         let custom_colors = race_options.decode(4, |e| lbx::sprite_palette(e, &setup_colors))?;
         panels.insert(
@@ -652,8 +669,8 @@ impl AssetAtlas {
         let newsroom = news.decode(1, |e| lbx::animation_frames(e, &news_palette))?;
         let news_pictures = news.sprites(&news_palette, 2..news.archive.entry_count())?;
         let scripts = install.archive("EVENTMSG.LBX")?;
-        let headlines = (0..8)
-            .map(|i| scripts.decode(i, lbx::single_label))
+        let news_scripts = (0..148)
+            .map(|i| scripts.decode(i, lbx::news_script))
             .collect::<Result<_, _>>()?;
         let news_title = install
             .archive("JIMTEXT.LBX")?
@@ -918,6 +935,63 @@ impl AssetAtlas {
                     .ok_or(DecodeError("missing command summary labels"))?
                     .to_vec())
             })?,
+            ruler_prompt: install
+                .archive("KENTEXT1.LBX")?
+                .decode(156, lbx::single_label)?,
+            ruler_names: install
+                .archive("RACENAME.LBX")?
+                .decode(0, lbx::read_names)?,
+            system_labels: install.archive("HESTRNGS.LBX")?.decode(0, |entry| {
+                let labels = lbx::indexed_labels(entry)?;
+                if labels.len() <= 363 {
+                    return Err(DecodeError("missing system descriptions"));
+                }
+                Ok(labels)
+            })?,
+            economy_labels: install.archive("RSTRING0.LBX")?.decode(0, |entry| {
+                let labels = lbx::indexed_labels(entry)?;
+                if labels.len() <= 136 {
+                    return Err(DecodeError("missing report labels"));
+                }
+                Ok(labels)
+            })?,
+            combat_labels: (108..=138)
+                .step_by(6)
+                .map(|i| {
+                    install
+                        .archive("KENTEXT1.LBX")?
+                        .decode(i, lbx::single_label)
+                })
+                .collect::<Result<_, _>>()?,
+            trait_names: install.archive("RACESTUF.LBX")?.decode(8, |e| {
+                let labels = e
+                    .split(|&b| b == 0)
+                    .take(32)
+                    .map(|s| String::from_utf8_lossy(s).into_owned())
+                    .collect::<Vec<_>>();
+                if labels.len() != 32 || labels.iter().any(String::is_empty) {
+                    return Err(DecodeError("missing race traits"));
+                }
+                Ok(labels)
+            })?,
+            trait_conjunction: install
+                .archive("KENTEXT1.LBX")?
+                .decode(144, lbx::single_label)?,
+            relations_labels: (33..50)
+                .map(|i| {
+                    install
+                        .archive("BILLTEXT.LBX")?
+                        .decode(i * 6, lbx::single_label)
+                })
+                .collect::<Result<_, _>>()?,
+            site_labels: [2, 3, 7]
+                .into_iter()
+                .map(|i| {
+                    install
+                        .archive("MAINTEXT.LBX")?
+                        .decode(i, lbx::single_label)
+                })
+                .collect::<Result<_, _>>()?,
             freight_labels: install.archive("HESTRNGS.LBX")?.decode(0, |entry| {
                 let bank = lbx::indexed_labels(entry)?;
                 [223, 237, 238, 239, 240, 241]
@@ -949,7 +1023,7 @@ impl AssetAtlas {
             captive_icons,
             council_delegates,
             newsroom,
-            headlines,
+            news_scripts,
             news_title,
             antaran_threats,
             news_pictures,
@@ -1072,7 +1146,7 @@ impl AssetAtlas {
                 .archive("COLSYSDI.LBX")?
                 .sprites(&colony_palette, (11..61).chain([62, 63]))?,
             orbital_planets: buffer.sprites(&palette, 92..142)?,
-            fleet_markers: buffer.sprites(&palette, (208..240).step_by(4))?,
+            fleet_markers: buffer.sprites(&palette, 205..237)?,
             suns: buffer.sprites(&palette, 83..89)?,
             planets: install
                 .archive("PLANETS.LBX")?

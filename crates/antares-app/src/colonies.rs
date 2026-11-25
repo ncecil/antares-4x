@@ -341,7 +341,10 @@ impl Colonies {
                 };
                 for (n, r) in people.iter().enumerate() {
                     let rect = Rect::from_min_size(
-                        field.min + vec2(n as f32 * step, 0.),
+                        pos2(
+                            field.left() + n as f32 * step,
+                            field.center().y - portrait / 2.,
+                        ),
                         Vec2::splat(portrait),
                     );
                     if let Some(t) = Art::citizen(&a.citizens, &a.mod_portraits, c, &r.species, i) {
@@ -540,36 +543,37 @@ impl Colonies {
             }
         }
         let spare = g.empires()[&owner].freight.saturating_sub(f.reserved);
-        let key = |ui: &mut Ui, x, w, name: &str, on| {
-            crate::management::metal_action(ui, a, p.area(x, 422., w, 19.), name, on).clicked()
-        };
-        if key(ui, 104., 62., "Shortage", true) {
-            self.focus_food();
-        }
-        self.scrap = self.scrap.clamp(1, spare.max(1));
-        let quantity = p.area(168., 422., 35., 19.);
-        ui.scope_builder(UiBuilder::new().max_rect(quantity), |ui| {
-            ui.visuals_mut().button_frame = false;
-            ui.visuals_mut().override_text_color = Some(AMBER);
-            ui.centered_and_justified(|ui| {
-                ui.add_enabled(
-                    spare > 0,
-                    DragValue::new(&mut self.scrap)
-                        .range(1..=spare.max(1))
-                        .speed(0.2)
-                        .custom_formatter(|n, _| format!("×{n:.0}"))
-                        .update_while_editing(false),
-                )
-                .on_hover_text("Freight units to scrap · drag or type an amount");
-            });
+        // Remaster shortcuts live on the accounts field so the installed sort strip stays clear.
+        ui.interact(
+            p.area(101., 346., 273., 96.),
+            ui.id().with("colony accounts menu"),
+            Sense::click(),
+        )
+        .context_menu(|ui| {
+            if ui.button("Show food shortages").clicked() {
+                self.focus_food();
+                ui.close_menu();
+            }
+            self.scrap = self.scrap.clamp(1, spare.max(1));
+            ui.add_enabled(
+                spare > 0,
+                DragValue::new(&mut self.scrap)
+                    .range(1..=spare.max(1))
+                    .prefix("Freighters: "),
+            );
+            if ui
+                .add_enabled(spare > 0, Button::new("Scrap freight"))
+                .clicked()
+            {
+                self.dialog = Some(FreightDialog::Scrap(self.scrap));
+                ui.close_menu();
+            }
+            if ui.button("End turn").clicked() {
+                self.hand.clear();
+                *command = Some(PlayerCommand::EndTurn);
+                ui.close_menu();
+            }
         });
-        if key(ui, 206., 89., "Scrap freight", spare > 0) {
-            self.dialog = Some(FreightDialog::Scrap(self.scrap));
-        }
-        if key(ui, 298., 72., "End Turn", true) {
-            self.hand.clear();
-            *command = Some(PlayerCommand::EndTurn);
-        }
         if self.dialog.is_none()
             && let Some(&(src, id)) = self.hand.first()
             && let Some(pos) = pointer

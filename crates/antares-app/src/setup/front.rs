@@ -1,6 +1,6 @@
 use super::*;
 use crate::art::{Panel, PanelArt, picture, plate};
-use crate::management::{PointerEnter, field, metal_action};
+use crate::management::{PointerEnter, field};
 
 impl Setup {
     pub(crate) fn enter_galaxy(&mut self) {
@@ -23,25 +23,51 @@ impl Setup {
                 if self.page == Page::Title {
                     picture(ui, &a.panels[&PanelArt::Title], p.rect);
                     let elapsed = ui.input(|i| i.time);
-                    let first = (elapsed / 1.8) as usize % a.credits.len();
-                    for row in 0..8 {
-                        let (role, person) = &a.credits[(first + row) % a.credits.len()];
-                        for (x, width, text, align) in [
-                            (40., 132., role, Align::Max),
-                            (180., 172., person, Align::Min),
-                        ] {
-                            let area = p.area(x, 235. + 19. * row as f32, width, 18.);
+                    let clip = p.area(66., 179., 289., 244.);
+                    let painter = ui.painter().with_clip_rect(clip);
+                    let distance = (elapsed as f32 * 16.) % (244. + a.credits.len() as f32 * 14.);
+                    for (i, (role, name)) in a.credits.iter().enumerate() {
+                        let y = 422. - distance + 14. * i as f32;
+                        if !(165. ..423.).contains(&y) {
+                            continue;
+                        }
+                        let shade = ((y - 165.).min(423. - y) / 14.).clamp(0., 1.);
+                        let ink = Color32::from_gray((190. * shade) as u8);
+                        for (x, width, text) in [(66., 140., role), (210., 145., name)] {
+                            let line = p.area(x, y, width, 14.);
                             a.fonts[1].paint_aligned(
-                                ui.painter(),
-                                area,
+                                &painter,
+                                line,
                                 text,
-                                area.height() * 0.84,
-                                AMBER,
-                                align,
+                                line.height() * 0.82,
+                                ink,
+                                Align::Min,
                             );
                         }
+                        if !role.is_empty() && !name.is_empty() {
+                            let area = p.area(66., y, 140., 14.);
+                            let start = area.left()
+                                + a.fonts[1]
+                                    .width(role, area.height() * 0.82)
+                                    .unwrap_or(area.width())
+                                + 4. * p.rect.height() / 480.;
+                            if start < area.right() {
+                                let dots = Rect::from_min_max(pos2(start, area.top()), area.max);
+                                a.fonts[1].paint_aligned(
+                                    &painter.with_clip_rect(dots.intersect(clip)),
+                                    Rect::from_min_size(
+                                        dots.min,
+                                        vec2(clip.width(), dots.height()),
+                                    ),
+                                    "........................................................",
+                                    area.height() * 0.82,
+                                    ink,
+                                    Align::Min,
+                                );
+                            }
+                        }
                     }
-                    ctx.request_repaint_after(Duration::from_secs(1));
+                    ctx.request_repaint_after(Duration::from_millis(60));
                     let mut action = None;
                     let resume = active || audio::profile_dir().join("continue.json").is_file();
                     for (i, (y, name, key, enabled)) in [
@@ -85,13 +111,32 @@ impl Setup {
                             }
                         }
                     }
-                    for (x, label, choice) in [
-                        (62., "Intro", SetupAction::Intro),
-                        (148., "Packs", SetupAction::Packs),
-                        (234., "Audio", SetupAction::Audio),
-                    ] {
-                        if metal_action(ui, a, p.area(x, 408., 80., 24.), label, true).activated() {
-                            action = Some(choice);
+                    let background = ui.interact(
+                        p.area(0., 320., 640., 160.),
+                        ui.id().with("title utilities"),
+                        Sense::click(),
+                    );
+                    background.context_menu(|ui| {
+                        for (label, choice) in [
+                            ("Intro", SetupAction::Intro),
+                            ("Packs", SetupAction::Packs),
+                            ("Audio", SetupAction::Audio),
+                        ] {
+                            if ui.button(label).clicked() {
+                                action = Some(choice);
+                                ui.close_menu();
+                            }
+                        }
+                    });
+                    if ctx.memory(|m| m.top_modal_layer().is_none()) {
+                        for (key, choice) in [
+                            (Key::I, SetupAction::Intro),
+                            (Key::P, SetupAction::Packs),
+                            (Key::A, SetupAction::Audio),
+                        ] {
+                            if ui.input_mut(|i| i.consume_key(Modifiers::NONE, key)) {
+                                action = Some(choice);
+                            }
                         }
                     }
                     if let Some(failure) = failed {
@@ -201,13 +246,18 @@ impl Setup {
                     } else {
                         p.text(ui, icon, &label, 17., AMBER);
                     }
-                    let caption = p.area(x - 21., y + 85., 108., 24.);
+                    let caption = p.area(
+                        105. + 156. * (i % 3) as f32,
+                        if i < 3 { 206. } else { 351. },
+                        100.,
+                        18.,
+                    );
                     a.fonts[1].paint(
                         ui.painter(),
                         caption,
                         &label,
                         caption.height() * 0.7,
-                        ACCENT,
+                        Color32::from_rgb(71, 177, 67),
                     );
                     let hit = plate(ui, icon.union(caption), name, name).on_hover_text(format!(
                         "{name}: {label}. Click to advance, right-click to go back."
@@ -265,36 +315,59 @@ impl Setup {
                         }
                     }
                 }
-                let extra = p.area(99., 423., 438., 35.);
-                ui.painter()
-                    .rect_filled(extra, 2., Color32::from_rgb(21, 29, 34));
-                let seed = p.area(104., 428., 46., 24.);
-                a.fonts[1].paint(ui.painter(), seed, "Seed", seed.height() * 0.78, AMBER);
-                ui.put(
-                    p.area(155., 428., 153., 24.),
-                    TextEdit::singleline(&mut self.seed).hint_text("Random"),
-                );
-                let toggle = p.area(321., 428., 207., 24.);
-                let mut row = ui.new_child(UiBuilder::new().max_rect(toggle));
-                if !tactical {
-                    row.disable();
+                let setup_title = p.area(84., 23., 468., 48.);
+                let more = ui
+                    .interact(setup_title, ui.id().with("advanced setup"), Sense::click())
+                    .on_hover_text("Advanced setup (F2)");
+                if more.clicked() || ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F2)) {
+                    self.advanced ^= true;
                 }
-                let hit = plate(&mut row, toggle, "initiative", "Ship initiative");
-                picture(
-                    &row,
-                    &a.session_keys[0][usize::from(self.founding.initiative && tactical)],
-                    p.area(327., 433., 24., 14.),
-                );
-                let text = p.area(357., 429., 166., 22.);
-                a.fonts[1].paint(
-                    ui.painter(),
-                    text,
-                    "Ship initiative",
-                    text.height() * 0.76,
-                    if tactical { Color32::WHITE } else { art::MUTED },
-                );
-                if hit.clicked() {
-                    self.founding.initiative ^= true;
+                if self.advanced {
+                    let modal =
+                        Modal::new("advanced setup".into())
+                            .frame(Frame::NONE)
+                            .show(ctx, |ui| {
+                                let r = p.rect.height() / 480.;
+                                let (rect, _) =
+                                    ui.allocate_exact_size(vec2(288., 151.) * r, Sense::hover());
+                                let p = Panel::new(rect, vec2(288., 151.));
+                                picture(ui, &a.panels[&PanelArt::SystemName], rect);
+                                let title = p.area(14., 9., 260., 25.);
+                                a.fonts[2].paint(
+                                    ui.painter(),
+                                    title,
+                                    "Galaxy seed",
+                                    title.height() * 0.8,
+                                    AMBER,
+                                );
+                                ui.put(
+                                    p.area(28., 48., 232., 25.),
+                                    TextEdit::singleline(&mut self.seed)
+                                        .hint_text("Random")
+                                        .font(FontId::proportional(15. * r)),
+                                );
+                                let rect = p.area(42., 78., 204., 21.);
+                                if crate::management::metal_action(
+                                    ui,
+                                    a,
+                                    rect,
+                                    if self.founding.initiative {
+                                        "Ship initiative: On"
+                                    } else {
+                                        "Ship initiative: Off"
+                                    },
+                                    tactical,
+                                )
+                                .clicked()
+                                {
+                                    self.founding.initiative ^= true;
+                                }
+                                let ok = p.area(96., 103., 98., 28.);
+                                crate::console::face(ui, ok, ok, &a.name_key, "Accept").clicked()
+                            });
+                    if modal.inner || modal.should_close() {
+                        self.advanced = false;
+                    }
                 }
                 if field(
                     ui,

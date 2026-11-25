@@ -10,6 +10,7 @@ use eframe::egui::*;
 
 pub struct Row {
     text: String,
+    installed: Option<(usize, Vec<String>)>,
     colony: Option<ColonyId>,
     priority: Priority,
 }
@@ -21,12 +22,114 @@ enum Priority {
 }
 
 impl Row {
+    pub fn localize(&mut self, g: &GameState, c: &ContentRegistry, event: &TurnEvent) {
+        let colony = |id: &ColonyId| g.colonies().get(id).map(|col| col.name.clone());
+        self.installed = (|| {
+            Some(match event {
+                TurnEvent::ArtifactDiscovery {
+                    star_id, grants, ..
+                } if !grants.is_empty() => (
+                    136,
+                    vec![
+                        grants
+                            .iter()
+                            .filter_map(|id| c.techs().get(id))
+                            .map(|t| t.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        g.stars().get(star_id)?.name.clone(),
+                    ],
+                ),
+                TurnEvent::Battle(b) if b.target.defender == g.player_empire() => (
+                    68,
+                    vec![
+                        g.combatant_name(b.target.attacker).to_owned(),
+                        g.battle_system(b.target).to_owned(),
+                    ],
+                ),
+                TurnEvent::Battle(b) => (
+                    69,
+                    vec![
+                        g.combatant_name(b.target.attacker).into(),
+                        g.combatant_name(b.target.defender).into(),
+                    ],
+                ),
+                TurnEvent::CrisisUpdate {
+                    event_id, target, ..
+                } => {
+                    let place = match target {
+                        Destination::System(id) => g.stars().get(id)?.name.clone(),
+                        Destination::Colony(id) => colony(id)?,
+                        _ => String::new(),
+                    };
+                    match event_id.as_str() {
+                        "hyperspace_flux" => (113, vec![]),
+                        "hyperspace_beast" => (114, vec![]),
+                        "plague" | "comet" | "time_anomaly" | "population_boom"
+                            if !place.is_empty() =>
+                        {
+                            (
+                                match event_id.as_str() {
+                                    "plague" => 102,
+                                    "population_boom" => 103,
+                                    "comet" => 104,
+                                    _ => 128,
+                                },
+                                vec![place],
+                            )
+                        }
+                        _ => return None,
+                    }
+                }
+                TurnEvent::BuildingCompleted {
+                    colony_id,
+                    building_id,
+                    ..
+                } => (
+                    82,
+                    vec![
+                        colony(colony_id)?,
+                        c.buildings().get(building_id)?.name.clone(),
+                    ],
+                ),
+                TurnEvent::ShipBuilt {
+                    colony_id: Some(id),
+                    ship_id,
+                    ..
+                } => (83, vec![colony(id)?, g.ships().get(ship_id)?.name.clone()]),
+                TurnEvent::ShipRefitted {
+                    colony: id, name, ..
+                } => (84, vec![colony(id)?, name.clone()]),
+                TurnEvent::ColonyReport {
+                    colony: id, report, ..
+                } => {
+                    let name = colony(id)?;
+                    match report {
+                        ColonyReport::Freight(_) => (89, vec![name]),
+                        ColonyReport::Arrival(_) => (97, vec!["1".into(), name]),
+                        ColonyReport::Shortage { food, industry } if *food > 0 && *industry > 0 => {
+                            (96, vec![name, food.to_string(), industry.to_string()])
+                        }
+                        ColonyReport::Shortage { food, .. } if *food > 0 => {
+                            (94, vec![name, food.to_string()])
+                        }
+                        ColonyReport::Shortage { industry, .. } if *industry > 0 => {
+                            (95, vec![name, industry.to_string()])
+                        }
+                        _ => return None,
+                    }
+                }
+                _ => return None,
+            })
+        })();
+    }
     /// The caller has already resolved visibility for this player with Report::from_event.
     pub fn new(event: &TurnEvent, report: &Report, player: EmpireId) -> Option<Self> {
         use Priority::*;
         let priority = match event {
             TurnEvent::News { .. }
             | TurnEvent::TechResearched { .. }
+            | TurnEvent::FleetArrived { .. }
             | TurnEvent::StarExplored { .. }
             | TurnEvent::HyperAdvanced { .. } => return None,
             TurnEvent::CrisisUpdate { .. } => Quiet,
@@ -54,6 +157,14 @@ impl Row {
                 ..
             } if *owner == player => Serious,
             TurnEvent::Battle(b)
+                if b.ships
+                    .iter()
+                    .all(|s| s.fate == ShipFate::Holding && s.captured_from.is_none())
+                    && b.lost_buildings.is_empty() =>
+            {
+                return None;
+            }
+            TurnEvent::Battle(b)
                 if b.ships.iter().any(|s| {
                     (s.owner == player && s.fate == ShipFate::Destroyed)
                         || s.captured_from == Some(player)
@@ -76,6 +187,7 @@ impl Row {
             },
         };
         Some(Self {
+            installed: None,
             text: report.message.replace(" · ", " - "),
             colony,
             priority,
@@ -124,10 +236,27 @@ impl Summary {
                     .show(&mut body, |ui| {
                         ui.spacing_mut().item_spacing.y = 6. * scale;
                         for (i, row) in self.rows.iter().enumerate() {
+                            let localized = row.installed.as_ref().map(|(id, args)| {
+                                let mut values = args.iter();
+                                let mut chars = a.economy_labels[*id].chars().peekable();
+                                let mut result = String::new();
+                                while let Some(ch) = chars.next() {
+                                    if ch == '%' && matches!(chars.peek(), Some('s' | 'd')) {
+                                        chars.next();
+                                        if let Some(v) = values.next() {
+                                            result.push_str(v);
+                                        }
+                                    } else {
+                                        result.push(ch);
+                                    }
+                                }
+                                result
+                            });
+                            let text = localized.as_deref().unwrap_or(&row.text);
                             let color = Color32::WHITE;
                             let font = FontId::proportional(15. * scale);
                             let galley = ui.painter().layout(
-                                row.text.clone(),
+                                text.to_owned(),
                                 font,
                                 color,
                                 area.width() - 16. * scale,
@@ -150,7 +279,7 @@ impl Summary {
                                         WidgetType::Label
                                     },
                                     true,
-                                    &row.text,
+                                    text,
                                 )
                             });
                             if hit.hovered() && ui.input(|i| i.pointer.delta() != Vec2::ZERO)
@@ -516,25 +645,44 @@ fn scanning_text(ui: &Ui, area: Rect, scale: f32, stage: usize, title: &str, bod
     }
 }
 
-pub fn survey(ctx: &Context, a: &Art, g: &GameState, star: StarId) -> bool {
+pub fn survey(ctx: &Context, a: &Art, g: &GameState, c: &ContentRegistry, star: StarId) -> bool {
     Modal::new("exploration report".into())
         .frame(Frame::NONE)
         .show(ctx, |ui| {
-            let scale = ctx.screen_rect().height() / 480.;
             let native = vec2(347., 273.);
+            let scale =
+                (ctx.screen_rect().height() / 480.).min(ctx.screen_rect().width() / native.x);
             let (rect, _) = ui.allocate_exact_size(native * scale, Sense::hover());
             let p = Panel::new(rect, native);
             picture(ui, &a.panels[&PanelArt::System], rect);
             a.fonts[3].paint(
                 ui.painter(),
                 p.area(10., 7., 327., 28.),
-                &format!("Discovered {}", g.stars()[&star].name),
+                &a.officer_labels[456].replace("%s", &g.stars()[&star].name),
                 17. * scale,
                 Color32::LIGHT_BLUE,
             );
-            crate::inspector::orbital_view(ui, a, g, star, p.area(29., 59., 288., 154.), scale);
-            picture(ui, &a.system_close[0], p.area(263., 236., 67., 23.));
-            acknowledge(ui, rect, star, "Acknowledge system discovery")
+            let bodies =
+                crate::inspector::orbital_view(ui, a, g, star, p.area(29., 59., 288., 154.), scale);
+            if let Some(pointer) = ui.ctx().pointer_hover_pos()
+                && let Some((area, survey)) = bodies
+                    .iter()
+                    .rev()
+                    .find(|(r, _)| ((pointer - r.center()) / (r.size() * 0.5)).length_sq() <= 1.)
+            {
+                crate::inspector::survey_card(
+                    ui,
+                    a,
+                    p.area(13., 47., 321., 181.),
+                    *area,
+                    &crate::inspector::world_lines(g, c, survey),
+                    scale,
+                );
+            }
+            let close = p.area(263., 236., 67., 23.);
+            super::console::face(ui, close, close, &a.system_close, "Close discovery").clicked()
+                || crate::endgame::fresh_key(ui, Key::Enter)
+                || crate::endgame::fresh_key(ui, Key::Escape)
         })
         .inner
 }

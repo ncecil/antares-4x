@@ -214,6 +214,16 @@ impl Prospects {
                     }
                 }
                 let rows = self.rows(g, c, range);
+                if rows.is_empty() {
+                    let area = p.area(22., 39., 385., 42.);
+                    a.fonts[1].paint(
+                        ui.painter(),
+                        area,
+                        "No surveyed prospects match these restrictions",
+                        area.height() * 0.34,
+                        Color32::LIGHT_BLUE,
+                    );
+                }
                 let max = rows.len().saturating_sub(8);
                 if !self.initialized {
                     if let Some(id) = self.target

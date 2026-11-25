@@ -167,13 +167,7 @@ fn text_box(ui: &Ui, s: &Stage, a: &Art, caption: &Caption, page: usize, title: 
     key
 }
 
-pub fn strategic_notice(
-    ctx: &Context,
-    a: &Art,
-    title: &str,
-    body: &str,
-    colonies: bool,
-) -> (bool, bool) {
+pub fn strategic_notice(ctx: &Context, a: &Art, title: &str, body: &str) -> bool {
     let modal = Modal::new("strategic help".into())
         .frame(Frame::NONE)
         .show(ctx, |ui| {
@@ -200,24 +194,9 @@ pub fn strategic_notice(
                     }
                 });
             }
-            let inspect = colonies
-                && crate::management::metal_action(
-                    ui,
-                    a,
-                    Rect::from_center_size(
-                        key.center() - vec2(key.width() * 0.93, 0.),
-                        vec2(key.width() * 0.8, key.height()),
-                    ),
-                    "Colonies",
-                    true,
-                )
-                .clicked();
-            (advance && !more, inspect)
+            advance && !more
         });
-    (
-        modal.inner.0 || modal.should_close() || modal.inner.1,
-        modal.inner.1,
-    )
+    modal.inner || modal.should_close()
 }
 pub fn established(ui: &mut Ui, a: &Art, name: &str) -> bool {
     let stage = Stage::new(ui.max_rect());
@@ -257,6 +236,14 @@ pub struct News {
     film: Option<Result<Film, String>>,
 }
 impl News {
+    pub fn current<'a>(&self, g: &'a GameState) -> Option<&'a Report> {
+        let first = g.pending_news()?;
+        if first.incursion {
+            Some(first)
+        } else {
+            g.queued_news().get(self.story)
+        }
+    }
     fn raid_film(
         &mut self,
         ui: &Ui,
@@ -327,13 +314,9 @@ impl News {
         audio: &mut Audio,
         prefs: &Preferences,
     ) -> Option<PlayerCommand> {
-        let first = g.pending_news()?;
-        let report = if first.incursion {
-            first
-        } else {
-            g.queued_news().get(self.story)?
-        };
-        let silent = !report.incursion && !prefs.gnn;
+        let report = self.current(g)?;
+        let script = installed_story(a, g, report);
+        let silent = !report.incursion && (!prefs.gnn || !is_bulletin(report) || script.is_none());
         let headline = !silent && !report.incursion && !self.showing_story;
         let full = ctx.screen_rect();
         let stage = Stage::new(full);
@@ -350,7 +333,7 @@ impl News {
                 }
                 let text = if headline {
                     let variant = (report.turn as usize + self.story) % 4;
-                    a.headlines[usize::from(self.story != 0) * 4 + variant].clone()
+                    a.news_scripts[usize::from(self.story != 0) * 4 + variant].clone()
                 } else if report.incursion {
                     let index = match report.scene {
                         Some(NewsScene::RaidRoom { returning, variant }) => {
@@ -358,28 +341,22 @@ impl News {
                         }
                         _ => report.turn as usize % 4,
                     };
-                    format!("{}\n{}", a.antaran_threats[index], report.message)
-                } else if let Some(NewsScene::Rescue(id)) = report.scene
-                    && let Some((name, _)) = a.officer_names.get(id.0 as usize)
-                    && let Destination::System(star) = report.target
-                {
-                    let mut message =
-                        format!("Explorers at {} rescued {name}.", g.stars()[&star].name);
-                    if g.officers()
-                        .get(&id)
-                        .is_some_and(|o| o.owner == Some(g.player_empire()))
-                    {
-                        message
-                            .push_str(" You can now assign this officer from the Leaders screen.");
-                    }
-                    message
+                    a.antaran_threats[index].clone()
                 } else {
-                    report.message.clone()
+                    script.clone().unwrap_or_else(|| report.message.clone())
                 };
                 let caption = Caption::new(ui, &stage, a, &text, silent, report.incursion);
                 self.page = self.page.min(caption.pages() - 1);
                 if silent {
-                    text_box(ui, &stage, a, &caption, self.page, &a.news_title);
+                    let title = match report.target {
+                        Destination::System(id) if !is_bulletin(report) => g
+                            .stars()
+                            .get(&id)
+                            .map(|s| s.name.as_str())
+                            .unwrap_or(&a.news_title),
+                        _ => &a.news_title,
+                    };
+                    text_box(ui, &stage, a, &caption, self.page, title);
                 } else {
                     ui.painter().rect_filled(full, 0., Color32::BLACK);
                     let frames = if report.incursion {
@@ -476,8 +453,93 @@ impl News {
     }
 }
 
+pub fn is_bulletin(report: &Report) -> bool {
+    matches!(
+        report.scene,
+        Some(
+            NewsScene::Bulletin { .. }
+                | NewsScene::Expansion
+                | NewsScene::AntaranVictory
+                | NewsScene::Orion
+                | NewsScene::Event(_)
+        )
+    )
+}
+fn expand_script(script: &str, fields: &std::collections::BTreeMap<u8, String>) -> Option<String> {
+    if script.is_empty() {
+        return None;
+    }
+    let mut body = String::new();
+    for ch in script.chars() {
+        match ch as u32 {
+            0x83 | 0x84 => {
+                if fields.get(&(ch as u8 - 2))? != "1" {
+                    body.push('s');
+                }
+            }
+            0x8f | 0x91 => body.push_str("the "),
+            0x80..=0x92 => body.push_str(fields.get(&(ch as u8))?),
+            _ => body.push(ch),
+        }
+    }
+    if let Some(first) = body.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
+    Some(body)
+}
+pub fn installed_story(a: &Art, g: &GameState, r: &Report) -> Option<String> {
+    let site = match &r.scene {
+        Some(NewsScene::Bulletin { entry, fields }) => {
+            return expand_script(a.news_scripts.get(*entry)?, fields);
+        }
+        Some(NewsScene::Cache(50)) => 0,
+        Some(NewsScene::Cache(100)) => 1,
+        Some(NewsScene::Splinter) => 2,
+        Some(NewsScene::Rescue(id)) => {
+            let name = &a.officer_names.get(id.0 as usize)?.0;
+            let room = g
+                .officers()
+                .get(id)
+                .is_some_and(|o| o.owner == Some(g.player_empire()));
+            return Some(a.officer_labels[if room { 584 } else { 585 }].replace("%s", name));
+        }
+        // Early saves store only the award and its system. Require the complete original payload.
+        None => {
+            let Destination::System(star) = r.target else {
+                return None;
+            };
+            let detail = r
+                .message
+                .strip_prefix(&g.stars().get(&star)?.name)?
+                .strip_prefix(" · ")?;
+            match detail {
+                "Recovered 50 BC" => 0,
+                "Recovered 100 BC" => 1,
+                s if s.starts_with("Splinter colony joined with ") => 2,
+                _ => return None,
+            }
+        }
+        Some(NewsScene::Expansion) => {
+            let (name, n) = r.message.split_once(" now controls ")?;
+            let n = n.strip_suffix(" settled systems")?.parse::<u32>().ok()?;
+            return expand_script(
+                &a.news_scripts[128],
+                &[(0x90, name.into()), (0x81, n.to_string())].into(),
+            );
+        }
+        Some(NewsScene::AntaranVictory) => {
+            return expand_script(
+                &a.news_scripts[140],
+                &[(0x90, g.empires().get(&g.antarans().victor?)?.name.clone())].into(),
+            );
+        }
+        _ => return None,
+    };
+    a.site_labels.get(site).cloned()
+}
 fn story_picture(c: &ContentRegistry, report: &Report) -> Option<usize> {
     match &report.scene {
+        Some(NewsScene::Bulletin { entry, .. }) => entry.checked_sub(8).map(|n| n / 4),
         Some(NewsScene::Event(id)) => c
             .events
             .iter()
@@ -494,5 +556,26 @@ fn story_picture(c: &ContentRegistry, report: &Report) -> Option<usize> {
                 .map(|r| r.slot)
         }),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod script_tests {
+    use super::*;
+    #[test]
+    fn installed_script_uses_frozen_fields_and_requires_every_operand() {
+        let mut fields = [(0x81, "1".into()), (0x90, "Meklar".into())].into();
+        let script = "\u{8f}\u{90} recovered \u{81} unit\u{83}.";
+        assert_eq!(
+            expand_script(script, &fields).as_deref(),
+            Some("The Meklar recovered 1 unit.")
+        );
+        fields.insert(0x81, "2".into());
+        assert_eq!(
+            expand_script(script, &fields).as_deref(),
+            Some("The Meklar recovered 2 units.")
+        );
+        fields.remove(&0x90);
+        assert!(expand_script(script, &fields).is_none());
     }
 }

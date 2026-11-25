@@ -269,7 +269,8 @@ mod tests {
         }
         assert_eq!(custom, loaded);
         assert_eq!(signature(&custom), signature(&loaded));
-        assert_eq!(loaded.empires[&a].name, "Ada");
+        assert_eq!(loaded.empires[&a].ruler(), "Ada");
+        assert_eq!(loaded.empires[&a].name, "Wayfarers");
         let young = start(None, GalaxyAge::Young, ShipRules::Tactical, "small", 4);
         assert_ne!(
             stock.stars.values().map(|s| s.class).collect::<Vec<_>>(),

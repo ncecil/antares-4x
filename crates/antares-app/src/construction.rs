@@ -470,11 +470,11 @@ impl Construction {
                 );
             }
         }
-        let heading = p.area(205., 306., 257., 20.);
+        let heading = p.area(232., 308., 201., 16.);
         a.fonts[2].paint(
             ui.painter(),
             heading,
-            &format!("Build List for {}", colony.name),
+            &a.officer_labels[210].replace("%s", &colony.name),
             heading.height() * 0.87,
             AMBER,
         );

@@ -179,7 +179,7 @@ pub fn show(
     );
     a.fonts[2].paint(
         ui.painter(),
-        area(7., 4., width - 14., 25.),
+        area(12., 11., width - 24., 16.),
         &format!("{} Fleet", g.combatant_name(f.owner)),
         15. * unit,
         Color32::LIGHT_GREEN,
@@ -294,18 +294,6 @@ pub fn show(
             Color32::from_rgb(20, 22, 30),
         );
     }
-    let label = if selectable {
-        format!("{} / {} selected", map.selected_ships.len(), detected.len())
-    } else {
-        format!("{} visible ships", detected.len())
-    };
-    a.fonts[2].paint(
-        ui.painter(),
-        area(66., footer + 2., width - 77., 24.),
-        &label,
-        12. * unit,
-        Color32::LIGHT_GREEN,
-    );
     let info = area(66., footer + 2., width - 77., 24.);
     if let Some(status) = map.route_hint.as_deref().or(hovered) {
         ui.painter()

@@ -23,17 +23,36 @@ impl GameState {
         let empire = self.empires.get(&observer)?;
         (self.charted(observer, id)
             || self.lore(c, observer)
-            || star.planets.iter().any(|pid| {
-                self.planets[pid]
-                    .colony_id
-                    .and_then(|cid| self.colonies.get(&cid))
-                    .map(|col| col.owner)
-                    .or_else(|| self.outposts.get(pid).copied())
-                    .is_some_and(|owner| {
-                        owner == observer || empire.visible_empires.contains(&owner)
-                    })
+            || star.planets.iter().any(|p| {
+                self.planet_banner(*p).is_some_and(|(owner, _)| {
+                    owner == observer || empire.visible_empires.contains(&owner)
+                })
             }))
         .then_some(star.name.as_str())
+    }
+    fn planet_banner(&self, planet: PlanetId) -> Option<(EmpireId, bool)> {
+        self.planets
+            .get(&planet)?
+            .colony_id
+            .and_then(|col| self.colonies.get(&col))
+            .map(|col| (col.owner, col.outpost))
+            .or_else(|| self.outposts.get(&planet).map(|owner| (*owner, true)))
+    }
+    /// A contacted ruler discloses their banner without revealing the planet survey.
+    pub fn visible_star_banners<'a>(
+        &'a self,
+        c: &ContentRegistry,
+        viewer: EmpireId,
+        star: &'a Star,
+    ) -> impl Iterator<Item = (EmpireId, bool)> + 'a {
+        let empire = self.empires.get(&viewer);
+        let lore = empire.is_some() && self.lore(c, viewer);
+        star.planets.iter().filter_map(move |id| {
+            let empire = empire?;
+            self.planet_banner(*id).filter(|(owner, _)| {
+                lore || *owner == viewer || empire.visible_empires.contains(owner)
+            })
+        })
     }
     pub fn observes_system(&self, owner: EmpireId, star: StarId) -> bool {
         self.colonies

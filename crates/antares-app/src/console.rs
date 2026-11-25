@@ -245,12 +245,17 @@ pub fn rail(
                 e.research_progress,
                 s.research_per_turn,
             );
-            let estimate = if chance > 0 {
-                format!("{chance}%")
-            } else {
-                super::campaign::turns(s.active_research_turns)
-            };
-            line(388., estimate, false);
+            if chance > 0 {
+                line(374., format!("{chance}%"), false);
+            }
+            if let Some(turns) = s.active_research_turns {
+                line(
+                    388.,
+                    a.system_labels[if turns == 1 { 225 } else { 226 }]
+                        .replace("%d", &turns.to_string()),
+                    false,
+                );
+            }
         }
         line(
             401.,
@@ -266,7 +271,15 @@ pub fn rail(
             .enumerate()
         {
             let hit = p.area(6., 47. + 74. * i as f32, 72., 72.);
-            let resp = plate(ui, hit, i, key.help()).on_hover_text(key.help());
+            let help = if key == Research {
+                e.active_research
+                    .as_ref()
+                    .and_then(|id| c.techs().get(id))
+                    .map_or_else(|| key.help().into(), |t| format!("Research: {}", t.name))
+            } else {
+                key.help().into()
+            };
+            let resp = plate(ui, hit, i, &help).on_hover_text(help);
             if resp.clicked() || resp.secondary_clicked() {
                 return Some((key, resp));
             }

@@ -53,6 +53,8 @@ cargo run -p antares-app -- --save saves/quicksave.json
 
 **Game → Save** and **Load Game** show nine named manual slots and a reserved **Continue** checkpoint in the active profile. For older playtests that refer to `saves/quicksave.json`, select **Quicksave** and then **Save** or **Load**. That path is relative to the working directory. The CLI accepts either kind of save.
 
+At the title, press **I** for the intro, **P** for packs or **A** for audio. Right-click the lower title background to open the same menu. In New Game, press **F2** for Seed and Ship initiative. Pick a race, enter the ruler’s name, select a banner, then enter the home system’s name to start. Right-click **Custom** to recall a saved race.
+
 ## Milestone 21 discovery, news and transition feedback
 
 Allow ten minutes. Start in the checkout on this workstation. Each save below opens read-only for the replay. The disposable working directory receives the profile and quicksave. Resize the client to **820×560** for Xami and Sadalsuud, then **1600×900** for the Council, films and Psilon replay.
@@ -157,7 +159,7 @@ cd "$run"
    "$app" --pack "$repo/mods/heliograph" --save "$repo/.local/playtests/m17/long-aerial.json"
    ```
 
-3. **Check title tools and installation repair.** Launch `"$app" --data-dir "$run/missing"`. Enter the installed MOO2 data directory and press Enter. At the title choose **Audio**, drag each slider, toggle mute, press Escape and reopen Audio to check the saved values. Under **New Game**, enter **731** for Seed, enable Ship initiative, choose Accept and back out of race selection. Both values remain. To check order editing, create a second empty overlay with the commands below. Launch with both packs, open **Packs**, move the second pack **Up**, apply and reopen the panel. Move it back and Cancel to check that the applied order survives.
+3. **Check title tools and installation repair.** Launch `"$app" --data-dir "$run/missing"`. Enter the installed MOO2 data directory and press Enter. At the title press **A** for Audio, drag each slider, toggle mute, press Escape and reopen Audio to check the saved values. Under **New Game**, press **F2**, enter **731** for Seed, enable Ship initiative, choose Accept and back out of race selection. Both values remain. To check order editing, create a second empty overlay with the commands below. Launch with both packs, press **P** for Packs, move the second pack **Up**, apply and reopen the panel. Move it back and Cancel to check that the applied order survives.
 
    ```bash
    mkdir -p "$run/second"
@@ -290,8 +292,8 @@ app="$repo/target/debug/antares-app"
 "$app"
 ```
 
-1. At **820×560**, try **Intro**, skip with a key, then open **New Game**. Change the difficulty, starting technology and galaxy size. Toggle a switch, cancel, and enter again. Choose **Accept**, hover a species and read its portrait and traits. Choose **Custom**, then **Humans**. Turn on an expensive ability until picks go negative. Check **Accept**, hover the ability, then **Clear** and make a legal choice.
-2. Enter a ruler and home name. Choose the yellow banner, **Review setup**, then go **Back** twice. Check the names, emblem and draft on the return trip. Start the campaign. At **1600×900**, repeat from the title with **Packs → Add heliograph → Apply order**. On the second race page choose **Aerial** and inspect its portrait, traits and review. **Cancel setup** returns to the title, or to the suspended map when entered from Game.
+1. At **820×560**, press **I** for Intro, skip with a key, then open **New Game**. Change the difficulty, starting technology and galaxy size. Toggle a switch, cancel, and enter again. Choose **Accept**, hover a species and read its portrait and traits. Choose **Custom**, then **Humans**. Turn on an expensive ability until picks go negative. Check **Accept**, hover the ability, then **Clear** and make a legal choice.
+2. Enter the ruler’s name, choose the yellow banner and enter the home system’s name. Before accepting the home name, press **Escape** twice. Check the ruler’s name, reselect the banner and accept the home name to start. At **1600×900**, press **P** at the title, add Heliograph and apply the pack order. In New Game, use the second race page to inspect Aerial’s portrait and traits. Escape backs through setup. Cancelling Galaxy Setup returns to the title or the suspended campaign.
 3. On the map open **Game → Save**. Select an empty row, name it and press **Save**. Repeat in a second row. Try replacing the first slot, answer **No**, then cancel out of the selector and return to the map. Load the second slot and reopen Load to see the remembered row. In **Game → New Game**, try **No**, then **Yes** followed by **Cancel**. Check the same map and date on return.
 4. In **Game → Settings**, toggle **Serious reports**, visit **Audio output…**, then press **F10** to return. **Accept** returns to Game with the draft. **Return** applies it. Reopen Settings after a load. Try the music and sound sliders on Game. **Quit → No** keeps Game open. **Quit → Yes** writes Continue and exits. Relaunch in the same directory and use **Continue**. A mod campaign needs its original pack order.
 5. To check the automatic checkpoint, open the vanilla frontier at **3500.3** using the first command below. Enable **Auto save** and **Serious reports**, then advance twice. On the **3500.5** map, **Load Game → 10 Continue** should show **3500.4**. An ordinary turn can stay on the map with Serious reports enabled. A food shortage opens the complete turn summary. To try recovery, use the last command and enter the installed MOO2 data directory when prompted. The client should reopen the requested frontier at **3500.3**.

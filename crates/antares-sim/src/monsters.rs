@@ -483,6 +483,7 @@ impl GameState {
         let actor = Empire {
             id,
             name: f.name.clone(),
+            ruler_name: None,
             race_id: self.empires[&self.player_empire].race_id.clone(),
             custom_race: None,
             evolved_traits: Some([0; 31]),
@@ -866,7 +867,7 @@ impl GameState {
                     grants.join(", ")
                 }
             ),
-            Some(NewsScene::Orion),
+            Some(self.bulletin(136,Some(a),Some(star),Default::default())),
             events,
         );
         Ok(())

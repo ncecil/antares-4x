@@ -250,6 +250,7 @@ fn captain_retreat_capture_and_survival_pods() {
         .known_techs
         .insert("survival_pods".into());
     let outcome = |id, fate| ShipOutcome {
+        hull_id: None,
         id,
         name: String::new(),
         owner: a,

@@ -260,17 +260,6 @@ impl Selector {
                     }
                 }
             }
-            if metal_action(
-                parent,
-                a,
-                p.area(origin + 10., 452., 82., 19.),
-                "Known tech",
-                true,
-            )
-            .activated()
-            {
-                self.category = Some((None, 0, true));
-            }
             let pages = cells.len().div_ceil(8);
             if pages > 1
                 && metal_action(

@@ -33,6 +33,10 @@ For this design pass I read the original outputs below, independently calculated
 
 **Reproduce the comparison.** From Antares run `python3 -B tools/check_design_examples.py ../open-moo-2`. The [reader](../tools/check_design_examples.py) checks the edition in the captures or their receipts and reads only the named gameplay outputs from existing recordings. It requires the ignored reference captures listed above. It neither builds the sibling project nor launches or replays DOS. On a machine without those captures, the named reference notes and the numerical forecast still identify exactly what to measure. For the interception, ballot and ending cases, the comparisons use the published reports named in the table. The [separate table lookup](game-catalogs.md#looking-up-a-rule) needs the original owner's analysis image and registered installation.
 
+### Blue stars and radiated worlds
+
+On the Average-age table, two of the ten blue-star satellite-count rolls request five bodies. A planet at a blue star draws Radiated on 55% of normal-climate rolls in the first four orbits and 50% in the outermost orbit, before any companion-star adjustment. Four radiated planets and an asteroid belt, as at Oculus, are possible in the original. A seed identifies an Antares campaign. Antares uses its own placement and random-number sequence, selects among six supported stellar classes, and samples available orbits directly. The DOS generator includes black holes and retries occupied orbits and ineligible satellite types. These differences prevent a seed-for-seed reproduction claim. [Pack 0 world tables](../data/vanilla/worlds.toml) · [Antares campaign generation](../crates/antares-sim/src/galaxy.rs) · [Original planet generation](../../open-moo-2/src/mapgen.c)
+
 ## Coverage check
 
 I used the printed manual contents, the commands shown in the gallery and the installed rule readers as three inventories independent of the Antares roadmap. I checked each family against the finished chapters, then followed the most consequential alternate action or failure through to the next decision. These are the omissions or distinctions the check exposed.

@@ -39,6 +39,15 @@ pub struct Art {
     pub treaty_labels: Vec<String>,
     pub command_labels: Vec<String>,
     pub hull_plurals: BTreeMap<String, String>,
+    pub ruler_prompt: String,
+    pub ruler_names: Vec<String>,
+    pub system_labels: Vec<String>,
+    pub combat_labels: Vec<String>,
+    pub trait_names: Vec<String>,
+    pub trait_conjunction: String,
+    pub relations_labels: Vec<String>,
+    pub site_labels: Vec<String>,
+    pub economy_labels: Vec<String>,
     pub freight_labels: Vec<String>,
     fleet_hulls: BTreeMap<(usize, usize), Vec<TextureHandle>>,
     pub council_room: Vec<TextureHandle>,
@@ -49,7 +58,7 @@ pub struct Art {
     pub council_delegates: Vec<TextureHandle>,
     pub newsroom: Vec<TextureHandle>,
     pub news_pictures: Vec<TextureHandle>,
-    pub headlines: Vec<String>,
+    pub news_scripts: Vec<String>,
     pub news_title: String,
     pub antaran_threats: Vec<String>,
     pub textbox: Vec<TextureHandle>,
@@ -354,6 +363,15 @@ impl Art {
             treaty_labels: a.treaty_labels.clone(),
             command_labels: a.command_labels.clone(),
             hull_plurals,
+            ruler_prompt: a.ruler_prompt.clone(),
+            ruler_names: a.ruler_names.clone(),
+            system_labels: a.system_labels.clone(),
+            combat_labels: a.combat_labels.clone(),
+            trait_names: a.trait_names.clone(),
+            trait_conjunction: a.trait_conjunction.clone(),
+            relations_labels: a.relations_labels.clone(),
+            site_labels: a.site_labels.clone(),
+            economy_labels: a.economy_labels.clone(),
             freight_labels: a.freight_labels.clone(),
             council_room: textures("Council chamber", &a.council_room),
             council_messages: a.council_messages.clone(),
@@ -368,7 +386,7 @@ impl Art {
                 .collect(),
             newsroom: textures("GNN studio", &a.newsroom),
             news_pictures: textures("GNN story", &a.news_pictures),
-            headlines: a.headlines.clone(),
+            news_scripts: a.news_scripts.clone(),
             news_title: a.news_title.clone(),
             antaran_threats: a.antaran_threats.clone(),
             textbox: textures("News message box", &a.textbox),
@@ -567,7 +585,7 @@ impl Art {
                 .fleet_markers()
                 .iter()
                 .enumerate()
-                .map(|(i, s)| upload(format!("fleet color {i}"), s))
+                .map(|(i, s)| pixel_art(format!("fleet marker {i}"), s))
                 .collect(),
             fonts: a
                 .fonts
@@ -820,7 +838,10 @@ impl Art {
         }
     }
     pub fn fleet_icon(&self, rgb: [u8; 3]) -> TextureId {
-        self.markers[Self::livery(rgb)].id()
+        self.fleet_marker(rgb, 3).id()
+    }
+    pub fn fleet_marker(&self, rgb: [u8; 3], zoom: usize) -> &TextureHandle {
+        &self.markers[Self::livery(rgb) * 4 + zoom.min(3)]
     }
     pub fn livery(rgb: [u8; 3]) -> usize {
         // Pick the closest installed livery to the campaign RGB, including modded colors.

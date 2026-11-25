@@ -117,12 +117,8 @@ impl Deployment {
                 StrokeKind::Inside,
             );
         }
-        let tag = if self.held.is_some() {
-            format!("{count}")
-        } else if total > 0 {
+        let tag = if self.held.is_some() || total > 0 {
             count.to_string()
-        } else if target.is_none() {
-            "Home defense · 0".into()
         } else {
             String::new()
         };
