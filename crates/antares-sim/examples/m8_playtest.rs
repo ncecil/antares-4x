@@ -12,6 +12,18 @@ fn order(g: &mut GameState, c: &ContentRegistry, cmd: PlayerCommand) -> ResultOf
 // Send settlers to surveyed worlds, scout nearby stars, and build bases before new ships.
 fn expansion(g: &GameState, c: &ContentRegistry) -> Option<PlayerCommand> {
     let p = g.player_empire();
+    for col in g
+        .colonies()
+        .values()
+        .filter(|col| col.owner == p && col.completed_bases > 0)
+    {
+        if let Some(planet) = g.colony_base_sites(col).next() {
+            return Some(PlayerCommand::DeployColonyBase {
+                colony: col.id,
+                planet,
+            });
+        }
+    }
     for (ship, target) in g.missions() {
         if g.ships()[ship].owner == p
             && g.fleet_of(*ship)
@@ -80,11 +92,11 @@ fn expansion(g: &GameState, c: &ContentRegistry) -> Option<PlayerCommand> {
             continue;
         }
         if let Some(item) = g.offers(c, col).into_iter().find(|it| {
-            matches!(it,BuildItem::Site(key,_) if key=="colony_base")
+            matches!(it,BuildItem::Building(key) if key=="colony_base")
                 && !g
                     .colonies()
                     .values()
-                    .any(|other| other.build_queue.contains(it))
+                    .any(|other| other.star_id == col.star_id && other.build_queue.contains(it))
         }) {
             return Some(PlayerCommand::SetBuildQueue {
                 colony_id: col.id,

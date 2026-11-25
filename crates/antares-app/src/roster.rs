@@ -291,9 +291,7 @@ impl Roster {
                     let rgb = g.empires()[&f.owner].color_rgb;
                     ui.painter()
                         .image(a.fleet_icon(rgb), rect, UV, Color32::WHITE);
-                    if !ordering
-                        && plate(ui, rect, ("fleet", f.id), &format!("Fleet {}", f.id.0)).clicked()
-                    {
+                    if !ordering && plate(ui, rect, ("fleet", f.id), "Select fleet").clicked() {
                         self.select(f.id);
                     }
                 }

@@ -51,6 +51,8 @@ pub struct Campaign {
     science: Option<reports::Discovery>,
     surveys: VecDeque<StarId>,
     emissaries: VecDeque<EmpireId>,
+    first_contacts: VecDeque<EmpireId>,
+    deferred_bases: std::collections::BTreeSet<ColonyId>,
     empty_yards: VecDeque<ColonyId>,
     quiet_since: Option<std::time::Instant>,
     officers: Option<super::officers::Personnel>,
@@ -225,6 +227,8 @@ impl Campaign {
             science: None,
             surveys: VecDeque::new(),
             emissaries: VecDeque::new(),
+            first_contacts: VecDeque::new(),
+            deferred_bases: Default::default(),
             empty_yards: VecDeque::new(),
             quiet_since: None,
             info: Default::default(),
@@ -258,6 +262,9 @@ impl Campaign {
         advanced: bool,
     ) {
         let player = self.game.player_empire();
+        if advanced {
+            self.deferred_bases.clear();
+        }
         let mut summary = Summary::default();
 
         for e in events {
@@ -283,6 +290,9 @@ impl Campaign {
             }
             if let Some(report) = Report::from_event(&self.game, c, self.game.player_empire(), e) {
                 match e {
+                    TurnEvent::FirstContact { observer, other } if *observer == player => {
+                        self.first_contacts.push_back(*other)
+                    }
                     TurnEvent::TechResearched { tech_id, .. } if advanced => {
                         self.discoveries.push_back(tech_id.clone())
                     }
@@ -384,8 +394,13 @@ impl Campaign {
                 .then_some(super::audio::Track::Movie)
         } else if self.game.council().meeting.is_some() {
             Some(super::audio::Track::Council)
-        } else if self.research || self.breakthrough || !self.discoveries.is_empty() {
+        } else if (self.research && self.selector.mandatory)
+            || self.breakthrough
+            || !self.discoveries.is_empty()
+        {
             Some(super::audio::Track::Science)
+        } else if let Some(track) = self.diplomacy.as_ref().and_then(|view| view.music) {
+            Some(super::audio::Track::Audience(track))
         } else if matches!(&self.screen, Screen::Build(d) if d.designer.is_some()) {
             Some(super::audio::Track::Design)
         } else {
@@ -592,7 +607,7 @@ impl Campaign {
             return None;
         }
         if let Some(view) = &mut self.diplomacy {
-            let result = view.show(ctx, &self.game, c, a);
+            let result = view.show(ctx, &self.game, c, a, prefs.animations);
             if let Some(cmd) = view.deployment()
                 && let Err(e) = self.game.apply_command(c, self.game.player_empire(), cmd)
             {
@@ -606,6 +621,29 @@ impl Campaign {
                 }
                 Some(super::diplomacy::Action::Save) => Some(MenuAction::Save),
                 Some(super::diplomacy::Action::Order(cmd)) => {
+                    let gift = match &cmd {
+                        PlayerCommand::OfferDeal {
+                            deal: Deal::GiftCash(_),
+                            ..
+                        } => Some(163),
+                        PlayerCommand::OfferDeal {
+                            deal: Deal::GiftTech(_),
+                            ..
+                        } => Some(161),
+                        PlayerCommand::OfferDeal {
+                            deal: Deal::PayTribute(_),
+                            ..
+                        } => Some(162),
+                        PlayerCommand::OfferDeal {
+                            deal: Deal::GiveSystem(_),
+                            ..
+                        } => Some(164),
+                        _ => None,
+                    };
+                    let treaty = match &cmd {
+                        PlayerCommand::Negotiate { other, terms } => Some((*other, *terms)),
+                        _ => None,
+                    };
                     match self.game.apply_command(c, self.game.player_empire(), cmd) {
                         Ok(events) => {
                             for event in &events {
@@ -618,6 +656,19 @@ impl Campaign {
                                     view.reply = report.message.clone();
                                     self.feed.push_back(report);
                                 }
+                            }
+                            if let Some(entry) = gift {
+                                view.original_reply(entry);
+                            }
+                            if let Some((other, terms)) = treaty
+                                && self
+                                    .game
+                                    .incoming_offers(self.game.player_empire())
+                                    .all(|o| o.from != other)
+                                && let Some(relation) =
+                                    self.game.relationship(self.game.player_empire(), other)
+                            {
+                                view.reply_to_treaty(terms, relation);
                             }
                             None
                         }
@@ -665,6 +716,13 @@ impl Campaign {
                 }
                 if let Some(ship) = next {
                     self.founding = super::founding::Founding::new(&self.game, ship);
+                } else if let Some(col) = self.game.colonies().values().find(|col| {
+                    col.owner == self.game.player_empire()
+                        && col.completed_bases > 0
+                        && !self.deferred_bases.contains(&col.id)
+                        && self.game.colony_base_sites(col).next().is_some()
+                }) {
+                    self.founding = Some(super::founding::Founding::base(col));
                 }
             }
             if let Some(founding) = &mut self.founding {
@@ -684,8 +742,20 @@ impl Campaign {
                         let star = founding.star;
                         self.map.close_fleet();
                         self.map.focus(&self.game.stars()[&star]);
-                        if self.game.fleets().contains_key(&founding.fleet) {
-                            self.map.open_fleet(founding.fleet, Some(star));
+                        match founding.source {
+                            super::founding::SettlementSource::Ship(_, fleet)
+                                if self.game.fleets().contains_key(&fleet) =>
+                            {
+                                self.map.open_fleet(fleet, Some(star))
+                            }
+                            super::founding::SettlementSource::Base(source) => {
+                                if let Some(new) = founding.settled {
+                                    self.screen = Screen::Colony(new);
+                                } else {
+                                    self.deferred_bases.insert(source);
+                                }
+                            }
+                            _ => {}
                         }
                         self.founding = None;
                         self.feed = self.game.empires()[&self.game.player_empire()]
@@ -793,6 +863,14 @@ impl Campaign {
             && !self.research
             && self.game.encounter().is_none()
             && matches!(self.screen, Screen::Galaxy);
+        if reports_ready
+            && self.surveys.is_empty()
+            && let Some(other) = self.first_contacts.pop_front()
+        {
+            self.diplomacy = Some(super::diplomacy::Races::first_contact(other));
+            self.emissaries.retain(|e| *e != other);
+            return None;
+        }
         if reports_ready
             && self.surveys.is_empty()
             && let Some(other) = self.emissaries.pop_front()
@@ -1113,26 +1191,23 @@ impl Campaign {
                             Info => self.info.enter(),
                             Research => self.research = true,
                             Treasury => self.accounts = Some(super::accounts::Account::Budget),
-                            Command | Food | Freighters => {
+                            Freighters => {
+                                self.accounts = Some(super::accounts::Account::Freighters(0))
+                            }
+                            Command | Food => {
                                 if let Ok(s) =
                                     self.game.empire_summary(c, self.game.player_empire())
                                 {
-                                    self.help = Some(match ctrl {
-                                        Command => format!(
-                                            "Command points\n{} used of {} capacity. Excess command costs {} BC per turn.",
-                                            s.command_used, s.command_capacity, s.command_cost
-                                        ),
-                                        Food => format!(
+                                    self.help = Some(if ctrl == Command {
+                                        format!(
+                                            "Command points\n{}",
+                                            super::accounts::command_summary(&self.game, c, a, &s)
+                                        )
+                                    } else {
+                                        format!(
                                             "Food balance\n{:+} food per turn. Freighters deliver {} food. {} demand remains unmet.",
                                             s.food_net, s.freight_used, s.unmet_food
-                                        ),
-                                        _ => format!(
-                                            "Freighters\n{} available, {} carrying food, {} reserved for transports. Freight upkeep is {} BC per turn.",
-                                            s.freight_free,
-                                            s.freight_used,
-                                            s.freight_reserved,
-                                            s.freight_upkeep
-                                        ),
+                                        )
                                     });
                                 }
                             }
@@ -1264,32 +1339,42 @@ impl Campaign {
         }
         if let Some(message) = &self.help {
             let (title, body) = message.split_once('\n').unwrap_or(("Galaxy help", message));
-            let modal = super::management::utility_dialog(
-                ctx,
-                a,
-                "strategic help",
-                title,
-                vec2(475., 230.),
-                |ui| {
-                    ScrollArea::vertical()
-                        .max_height(ui.available_height() - 40.)
-                        .show(ui, |ui| super::management::reading(ui, a, body));
-                    ui.horizontal(|ui| {
-                        if title == "Food balance"
-                            && super::management::action_key(ui, a, "Inspect colonies", true)
-                                .clicked()
-                        {
-                            self.colonies.focus_food();
-                            self.screen = Screen::Colonies;
-                            return true;
-                        }
+            if matches!(title, "Food balance" | "Command points") {
+                let (close, colonies) = super::news::strategic_notice(
+                    ctx,
+                    a,
+                    if title == "Command points" {
+                        &a.command_labels[17]
+                    } else {
+                        title
+                    },
+                    body,
+                    title == "Food balance",
+                );
+                if close {
+                    self.help = None;
+                }
+                if colonies {
+                    self.colonies.focus_food();
+                    self.screen = Screen::Colonies;
+                }
+            } else {
+                let modal = super::management::utility_dialog(
+                    ctx,
+                    a,
+                    "strategic help",
+                    title,
+                    vec2(475., 230.),
+                    |ui| {
+                        ScrollArea::vertical()
+                            .max_height(ui.available_height() - 40.)
+                            .show(ui, |ui| super::management::reading(ui, a, body));
                         super::management::action_key(ui, a, "Return", true).clicked()
-                    })
-                    .inner
-                },
-            );
-            if modal.inner || modal.should_close() {
-                self.help = None;
+                    },
+                );
+                if modal.inner || modal.should_close() {
+                    self.help = None;
+                }
             }
         }
         if self.game_menu.open {

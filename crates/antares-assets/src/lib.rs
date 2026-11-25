@@ -189,6 +189,7 @@ pub enum PanelArt {
     Confirmation,
     Governor,
     Tax,
+    FreighterQuantity,
     Construction,
     Designer,
     Relations,
@@ -304,8 +305,10 @@ pub struct AssetAtlas {
     pub relations_keys: Vec<[RgbaImage; 2]>,
     pub relations_pictures: BTreeMap<usize, RgbaImage>,
     pub ambassadors: Vec<RgbaImage>,
-    pub greetings: Vec<String>,
+    pub greetings: BTreeMap<usize, (bool, Vec<String>)>,
     pub treaty_labels: Vec<String>,
+    pub command_labels: Vec<String>,
+    pub freight_labels: Vec<String>,
     pub hull_images: Vec<RgbaImage>,
     pub fleet_hulls: BTreeMap<(usize, usize), Vec<RgbaImage>>,
     pub council_room: Vec<RgbaImage>,
@@ -365,6 +368,7 @@ pub struct AssetAtlas {
     pub yard_keys: Vec<[RgbaImage; 2]>,
     pub name_key: [RgbaImage; 2],
     pub surface_keys: Vec<[RgbaImage; 2]>,
+    pub freighter_keys: Vec<[RgbaImage; 2]>,
     pub tax_keys: Vec<[RgbaImage; 2]>,
     pub answer_keys: Vec<[RgbaImage; 2]>,
     pub workers: Vec<RgbaImage>,
@@ -438,7 +442,7 @@ impl AssetAtlas {
         for owner in 0..8 {
             let colors = ships.decode(owner * 50 + 49, |e| lbx::sprite_palette(e, &palette))?;
             for builder in 0..8 {
-                let shapes = (0..48).map(|i| builder * 50 + i);
+                let shapes = (0..49).map(|i| builder * 50 + i);
                 fleet_hulls.insert((builder, owner), ships.sprites(&colors, shapes)?);
             }
         }
@@ -628,6 +632,7 @@ impl AssetAtlas {
         }
         for (panel, name, index, pal) in [
             (Colony, "COLPUPS.LBX", 5, &colony_palette),
+            (FreighterQuantity, "MAINPUPS.LBX", 52, &palette),
             (Tax, "MAINPUPS.LBX", 69, &palette),
             (Governor, "COLPUPS.LBX", 22, &colony_palette),
             (Confirmation, "CONFIRM.LBX", 0, &colony_palette),
@@ -901,9 +906,29 @@ impl AssetAtlas {
             relations_keys,
             relations_pictures,
             ambassadors,
-            greetings: (126..=129)
-                .map(|i| statements.decode(i, lbx::audience_greeting))
-                .collect::<Result<_, _>>()?,
+            greetings: (1..=6)
+                .chain(126..=138)
+                .chain([156, 158, 160, 161, 162, 163, 164])
+                .map(|i| Ok((i, statements.decode(i, lbx::audience_greeting)?)))
+                .collect::<Result<_, AssetError>>()?,
+            command_labels: install.archive("RSTRING0.LBX")?.decode(0, |entry| {
+                let bank = lbx::indexed_labels(entry)?;
+                Ok(bank
+                    .get(42..60)
+                    .ok_or(DecodeError("missing command summary labels"))?
+                    .to_vec())
+            })?,
+            freight_labels: install.archive("HESTRNGS.LBX")?.decode(0, |entry| {
+                let bank = lbx::indexed_labels(entry)?;
+                [223, 237, 238, 239, 240, 241]
+                    .iter()
+                    .map(|&i| {
+                        bank.get(i)
+                            .cloned()
+                            .ok_or(DecodeError("missing freighter labels"))
+                    })
+                    .collect()
+            })?,
             treaty_labels,
             battle_options,
             battle_light,
@@ -1013,6 +1038,7 @@ impl AssetAtlas {
                     })
                 })
                 .collect::<Result<_, AssetError>>()?,
+            freighter_keys: keys(&install.archive("MAINPUPS.LBX")?, 74..=77, &palette)?,
             tax_keys: keys(&install.archive("MAINPUPS.LBX")?, 62..=68, &palette)?,
             answer_keys: keys(&install.archive("CONFIRM.LBX")?, 1..=2, &confirm_colors)?,
             workers: install.archive("RACEICON.LBX")?.sprites(
@@ -1090,6 +1116,13 @@ impl AssetAtlas {
         })
     }
     /// Expand just the current speaker. A victory speech can occupy ten full-screen frames.
+    pub fn ambassador_frames(dir: &Path, race: usize) -> Result<Vec<RgbaImage>, AssetError> {
+        let install = Installation::open(dir)?;
+        let base = install.archive("FONTS.LBX")?.decode(1, read_palette)?;
+        let court = install.archive("DIPLOMAT.LBX")?;
+        let colors = court.decode(race, |e| lbx::sprite_palette(e, &base))?;
+        court.decode(14 + 2 * race, |e| lbx::animation_frames(e, &colors))
+    }
     pub fn council_speaker(dir: &Path, entry: usize) -> Result<Vec<RgbaImage>, AssetError> {
         let install = Installation::open(dir)?;
         let base = install.archive("FONTS.LBX")?.decode(1, read_palette)?;

@@ -156,7 +156,11 @@ fn developed(c: &ContentRegistry, out: &Path) {
     a.research("planet_construction");
     a.finish(home, BuildItem::Site("artificial_planet".into(), gas));
     assert_eq!(a.g.planets()[&gas].body, Body::Planet);
-    a.finish(home, BuildItem::Site("colony_base".into(), gas));
+    a.finish(home, BuildItem::Building("colony_base".into()));
+    a.order(PlayerCommand::DeployColonyBase {
+        colony: home,
+        planet: gas,
+    });
     let made = a.g.planets()[&gas].colony_id.unwrap();
     assert_eq!(a.g.colonies()[&made].population(), 1);
     for (key, job) in [
@@ -467,16 +471,16 @@ fn verify_frontier(c: &ContentRegistry, mut game: GameState, destination: Colony
     );
     assert_eq!(game.reserved_freight(owner), 0);
     let mut campaign = Campaign { c, g: game };
-    let base = campaign
+    campaign.finish(source, BuildItem::Building("colony_base".into()));
+    let site = campaign
         .g
-        .offers(c, &campaign.g.colonies()[&source])
-        .into_iter()
-        .find(|it| matches!(it,BuildItem::Site(k,_) if k=="colony_base"))
+        .colony_base_sites(&campaign.g.colonies()[&source])
+        .next()
         .unwrap();
-    let BuildItem::Site(_, site) = base else {
-        unreachable!()
-    };
-    campaign.finish(source, base);
+    campaign.order(PlayerCommand::DeployColonyBase {
+        colony: source,
+        planet: site,
+    });
     let third = campaign.g.planets()[&site].colony_id.unwrap();
     let r = campaign.g.colonies()[&third].residents[0].id;
     campaign.order(PlayerCommand::AssignResident {

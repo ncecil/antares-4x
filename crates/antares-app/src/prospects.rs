@@ -90,7 +90,7 @@ impl Prospects {
                     PlayerCommand::CancelSettlementOrder { ship, target },
                     vec![
                         format!("Undo {}'s order?", g.ships()[&ship].name),
-                        format!("{} {}", g.stars()[&p.star_id].name, p.orbit + 1),
+                        g.planet_name(p.id, false),
                         format!("Return to {}", g.stars()[&at].name),
                     ],
                 ));
@@ -264,7 +264,7 @@ impl Prospects {
                 for (row, (s, cap)) in rows.iter().skip(self.first).take(8).enumerate() {
                     let body = &s.planet;
                     let y = 35. + 55. * row as f32;
-                    let name = format!("{} {}", g.stars()[&body.star_id].name, body.orbit + 1);
+                    let name = g.planet_name(body.id, false);
                     let cell = p.area(17., y, 400., 50.);
                     let hit = plate(ui, cell, body.id, &name);
                     let rgb = if self.target == Some(body.id) {
@@ -483,15 +483,13 @@ impl Prospects {
                     }
                 }
                 if let Some(s) = selected {
-                    let star = &g.stars()[&s.planet.star_id];
                     label(
                         ui,
                         a,
                         p.area(444., 139., 180., 24.),
                         format!(
-                            "{} {} · observed T{}",
-                            star.name,
-                            s.planet.orbit + 1,
+                            "{} · observed T{}",
+                            g.planet_name(s.planet.id, false),
                             s.turn
                         ),
                         p.rect.height() * 0.027,

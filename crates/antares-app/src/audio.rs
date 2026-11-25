@@ -12,6 +12,7 @@ use std::{
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Track {
     Galaxy(usize),
+    Audience(usize),
     Battle,
     Design,
     Science,
@@ -23,6 +24,7 @@ pub enum Track {
 impl Track {
     fn resource(self) -> (AudioBank, usize) {
         match self {
+            Self::Audience(n) => (AudioBank::StreamHd, n),
             Self::Galaxy(n) => (AudioBank::Stream, n),
             Self::Battle => (
                 AudioBank::Stream,

@@ -82,6 +82,10 @@ pub struct Races {
     page: usize,
     library: super::info_library::Library,
     pub reply: String,
+    first: bool,
+    statement: Option<usize>,
+    speaker: Option<(usize, Vec<TextureHandle>)>,
+    pub music: Option<usize>,
 }
 fn text(
     ui: &Ui,
@@ -127,6 +131,35 @@ impl Races {
             ..Default::default()
         }
     }
+    pub fn first_contact(id: EmpireId) -> Self {
+        Self {
+            first: true,
+            ..Self::incoming(id, false)
+        }
+    }
+    pub fn original_reply(&mut self, entry: usize) {
+        self.reply.clear();
+        self.statement = Some(entry);
+    }
+    pub fn reply_to_treaty(&mut self, terms: Terms, relation: &Relationship) {
+        self.statement = Some(match terms {
+            Terms::Trade if relation.trade.is_some() => 133,
+            Terms::Research if relation.research.is_some() => 134,
+            Terms::NonAggression if relation.pact == Pact::NonAggression => 131,
+            Terms::Alliance if relation.pact == Pact::Alliance => 132,
+            Terms::Peace if relation.war_since.is_none() => 135,
+            Terms::EndTrade => 156,
+            Terms::EndResearch => 158,
+            Terms::War => 160,
+            Terms::Trade
+            | Terms::Research
+            | Terms::NonAggression
+            | Terms::Alliance
+            | Terms::Peace => 138,
+            _ => return,
+        });
+        self.reply.clear();
+    }
     pub fn incoming(id: EmpireId, incident: bool) -> Self {
         Self {
             view: if incident { View::Incident } else { View::Room },
@@ -166,7 +199,14 @@ impl Races {
         g: &GameState,
         c: &ContentRegistry,
         a: &Art,
+        animations: bool,
     ) -> Option<Action> {
+        if self.view != View::Room {
+            self.music = None;
+            self.first = false;
+            self.statement = None;
+            self.speaker = None;
+        }
         let owner = g.player_empire();
         let contacts: Vec<_> = g
             .empires()
@@ -192,7 +232,7 @@ impl Races {
             let other = self.selected.and_then(|id| g.empires().get(&id));
             match (self.view, other) {
                 (View::Board, _) | (_, None) => action = self.board(ui, p, g, c, a, &contacts),
-                (View::Room, Some(e)) => action = self.room(ui, p, g, c, a, e),
+                (View::Room, Some(e)) => action = self.room(ui, p, g, c, a, e, animations),
                 (View::Report, Some(e)) => self.report(ui, p, g, c, a, e),
                 (View::Incident | View::Receipt, Some(_)) => {
                     self.board(ui, p, g, c, a, &contacts);
@@ -702,6 +742,7 @@ impl Races {
         }
         action
     }
+    #[allow(clippy::too_many_arguments)]
     fn room(
         &mut self,
         ui: &mut Ui,
@@ -710,6 +751,7 @@ impl Races {
         c: &ContentRegistry,
         a: &Art,
         e: &Empire,
+        animations: bool,
     ) -> Option<Action> {
         let owner = g.player_empire();
         let b = e.id;
@@ -718,6 +760,45 @@ impl Races {
             picture(ui, room, p.rect)
         } else {
             a.backdrop(ui.painter(), p.rect, Vec2::ZERO);
+        }
+        if animations
+            && !a.mod_portraits.contains_key(&e.race_id)
+            && let Some(race) = e.race(c).original_index
+        {
+            if self.speaker.as_ref().is_none_or(|(id, _)| *id != race) {
+                let images = antares_assets::AssetAtlas::ambassador_frames(&a.data_dir, race);
+                let frames = match images {
+                    Ok(images) => images
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, img)| {
+                            ui.ctx().load_texture(
+                                format!("ambassador-{race}-{i}"),
+                                ColorImage::from_rgba_unmultiplied(
+                                    [img.width as usize, img.height as usize],
+                                    &img.pixels,
+                                ),
+                                TextureOptions::NEAREST,
+                            )
+                        })
+                        .collect(),
+                    Err(err) => {
+                        eprintln!("{err}");
+                        vec![]
+                    }
+                };
+                self.speaker = Some((race, frames));
+            }
+            if let Some((_, frames)) = &self.speaker
+                && !frames.is_empty()
+            {
+                let now = ui.input(|i| i.time);
+                let frame = &frames[(now * 10.) as usize % frames.len()];
+                let size = frame.size_vec2();
+                picture(ui, frame, p.area(0., 0., size.x, size.y));
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(100));
+            }
         }
         text(
             ui,
@@ -728,9 +809,46 @@ impl Races {
             16.,
             AMBER,
         );
-        let greeting = a.greetings[2 + usize::from(r.disposition < -12)]
-            .replace(['\u{80}', '\u{81}'], &g.empires()[&owner].name)
-            .replace(['\u{82}', '\u{83}'], &e.name);
+        let race = e.race(c);
+        let player = &g.empires()[&owner];
+        let entry = self.statement.unwrap_or({
+            if self.first {
+                1 + e
+                    .diplomatic_profile()
+                    .map_or(3, |(personality, _)| personality.min(5))
+            } else if r.disposition < -12 {
+                129
+            } else {
+                128
+            }
+        });
+        let (racial, variants) = &a.greetings[&entry];
+        let greeting = variants[(g.turn() as usize + b.0 as usize) % variants.len()]
+            .chars()
+            .map(|ch| match ch {
+                '\u{80}' => player.name.clone(),
+                '\u{81}' => player.race(c).name.clone(),
+                '\u{82}' => race.name.clone(),
+                '\u{83}' => e.name.clone(),
+                '\u{84}' | '\u{85}' => {
+                    let name = if ch == '\u{84}' {
+                        player.race(c).name.clone()
+                    } else {
+                        race.name.clone()
+                    };
+                    if name.starts_with(['A', 'E', 'I', 'O', 'U', 'a', 'e', 'i', 'o', 'u']) {
+                        "an".into()
+                    } else {
+                        "a".into()
+                    }
+                }
+                '\r' => " ".into(),
+                _ => ch.to_string(),
+            })
+            .collect::<String>();
+        self.music = race
+            .original_index
+            .map(|i| if *racial { 1 + i } else { 13 });
         let mut speech = if self.reply.is_empty() {
             greeting
         } else {
@@ -860,19 +978,32 @@ impl Races {
                     }
                 }
             });
-        let r = p.area(24., 392., 592., 71.);
-        ui.painter()
-            .rect_filled(r, 3., Color32::from_black_alpha(150));
-        let mut caption = ui.new_child(UiBuilder::new().max_rect(r.shrink(3.)));
-        ScrollArea::vertical().show(&mut caption, |ui| {
-            ui.vertical_centered(|ui| {
+        let caption = p.area(12., 402., 616., 66.);
+        let height = p.rect.height() * 0.026;
+        if let Some(lines) = a.fonts[2].wrap(&speech, height, caption.width()) {
+            for (i, line) in lines.iter().enumerate() {
+                let y = caption.center().y + (i as f32 - (lines.len() as f32 - 1.) * 0.5) * height;
+                a.fonts[2].paint(
+                    ui.painter(),
+                    Rect::from_center_size(
+                        pos2(caption.center().x, y),
+                        vec2(caption.width(), height),
+                    ),
+                    line,
+                    height,
+                    Color32::LIGHT_GREEN,
+                );
+            }
+        } else {
+            let mut child = ui.new_child(UiBuilder::new().max_rect(caption));
+            ScrollArea::vertical().show(&mut child, |ui| {
                 ui.label(
                     RichText::new(speech)
-                        .color(Color32::from_rgb(174, 247, 148))
-                        .size(p.area(0., 0., 0., 15.).height()),
+                        .color(Color32::LIGHT_GREEN)
+                        .size(height),
                 );
             });
-        });
+        }
         action
     }
     fn report(

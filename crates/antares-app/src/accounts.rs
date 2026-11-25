@@ -6,6 +6,8 @@ pub enum Account {
     Buy(ColonyId),
     Sale(ColonyId, String),
     Budget,
+    Freighters(u32),
+    FreightWarning { units: u32, free: u32 },
     Detail(String),
 }
 impl Account {
@@ -102,6 +104,139 @@ impl Account {
             }
             return dismissed || answer.is_some();
         }
+        if let Account::FreightWarning { units, free } = *self {
+            let label = |n| &art.freight_labels[if n == 1 { 4 } else { 5 }];
+            let body = art.freight_labels[2]
+                .replacen("%d", &free.to_string(), 1)
+                .replacen("%s", label(free), 1)
+                .replacen("%d", &units.to_string(), 1)
+                .replacen("%s", label(units), 1);
+            match super::management::session_question(ctx, art, "Freighters", &body) {
+                Some(true) => {
+                    *command = Some(PlayerCommand::ScrapFreight { units });
+                    return true;
+                }
+                Some(false) => {
+                    *self = Self::Freighters(units);
+                }
+                None => {}
+            }
+            return false;
+        }
+        if let Account::Freighters(quantity) = self {
+            let maximum = g.empires()[&owner]
+                .freight
+                .saturating_sub(g.reserved_freight(owner));
+            if maximum == 0 {
+                return super::news::strategic_notice(
+                    ctx,
+                    art,
+                    "Freighters",
+                    &art.freight_labels[0],
+                    false,
+                )
+                .0;
+            }
+            let modal = Modal::new("freighter quantity".into())
+                .frame(Frame::NONE)
+                .show(ctx, |ui| {
+                    let unit =
+                        (ctx.screen_rect().height() / 480.).min(ctx.screen_rect().width() / 300.);
+                    let size = vec2(290., 206.);
+                    let (rect, _) = ui.allocate_exact_size(size * unit, Sense::hover());
+                    let p = Panel::new(rect, size);
+                    picture(ui, &art.panels[&PanelArt::FreighterQuantity], rect);
+                    let prompt = p.area(19., 18., 252., 92.);
+                    let font = &art.fonts[2];
+                    let h = 15. * unit;
+                    let lines = font
+                        .wrap(&art.freight_labels[1], h, prompt.width())
+                        .unwrap_or_default();
+                    for (i, line) in lines.iter().enumerate() {
+                        font.paint_aligned(
+                            ui.painter(),
+                            Rect::from_min_size(
+                                prompt.min + vec2(0., i as f32 * h),
+                                vec2(prompt.width(), h),
+                            ),
+                            line,
+                            h,
+                            AMBER,
+                            Align::Min,
+                        );
+                    }
+                    let bar = p.area(37., 148., 211., 24.);
+                    let slider =
+                        ui.interact(bar, ui.id().with("quantity"), Sense::click_and_drag());
+                    if let Some(pos) = slider.interact_pointer_pos() {
+                        *quantity = (((pos.x - bar.left()) / bar.width()).clamp(0., 1.)
+                            * maximum as f32)
+                            .round() as u32;
+                    }
+                    for (i, (x, y)) in [(15., 154.), (256., 154.), (15., 174.), (208., 174.)]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        let frames = &art.freighter_keys[i];
+                        let size = frames[0].size_vec2();
+                        let area = p.area(x, y, size.x, size.y);
+                        if super::console::face(
+                            ui,
+                            area,
+                            area,
+                            frames,
+                            ["Fewer", "More", "Cancel", "Accept"][i],
+                        )
+                        .clicked()
+                        {
+                            match i {
+                                0 => *quantity = quantity.saturating_sub(1),
+                                1 => *quantity = quantity.saturating_add(1).min(maximum),
+                                2 => return true,
+                                _ => {
+                                    if *quantity > 0 {
+                                        *command =
+                                            Some(PlayerCommand::ScrapFreight { units: *quantity });
+                                    }
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                    for (x, n) in [(32., 0), (145., *quantity), (257., maximum)] {
+                        font.paint(
+                            ui.painter(),
+                            p.area(x - 24., 128., 48., 18.),
+                            &n.to_string(),
+                            15. * unit,
+                            AMBER,
+                        );
+                    }
+                    ui.painter().rect_filled(
+                        p.area(
+                            37. + 207. * (*quantity as f32 / maximum as f32),
+                            153.,
+                            5.,
+                            12.,
+                        ),
+                        0.,
+                        AMBER,
+                    );
+                    false
+                });
+            if let Some(PlayerCommand::ScrapFreight { units }) = command.as_ref()
+                && let Ok(summary) = g.empire_summary(c, owner)
+                && *units >= summary.freight_free
+            {
+                *self = Self::FreightWarning {
+                    units: *units,
+                    free: summary.freight_free,
+                };
+                *command = None;
+                return false;
+            }
+            return modal.inner || modal.should_close();
+        }
         if let Account::Detail(message) = self {
             let (title, body) = message.split_once('\n').unwrap_or((message, ""));
             let modal = Modal::new("colony detail".into())
@@ -142,29 +277,18 @@ impl Account {
         }
         let modal = Modal::new("empire accounts".into())
             .frame(Frame::NONE)
-            .show(ctx, |ui| budget(ui, g, c, art, command));
+            .show(ctx, |ui| budget(ui, g, art, command));
         modal.inner
             || (modal.is_top_modal
                 && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)))
     }
 }
 
-fn budget(
-    ui: &mut Ui,
-    g: &GameState,
-    c: &ContentRegistry,
-    art: &Art,
-    command: &mut Option<PlayerCommand>,
-) -> bool {
+fn budget(ui: &mut Ui, g: &GameState, art: &Art, command: &mut Option<PlayerCommand>) -> bool {
     let owner = g.player_empire();
-    let scale = (ui.ctx().screen_rect().height() / 560.).clamp(1., 1.65);
-    let (rect, _) = ui.allocate_exact_size(vec2(459., 332.) * scale, Sense::hover());
-    let p = Panel::new(rect, vec2(459., 332.));
-    let ledger_rect = p.area(0., 142., 459., 190.);
-    ui.painter()
-        .rect_filled(ledger_rect, 0., Color32::from_rgb(20, 24, 33));
-    art.bezel(ui.painter(), ledger_rect);
-    let tax = p.area(86., 0., 286., 145.);
+    let scale = (ui.ctx().screen_rect().height() / 480.).min(ui.ctx().screen_rect().width() / 300.);
+    let (tax, _) = ui.allocate_exact_size(vec2(286., 145.) * scale, Sense::hover());
+    let p = Panel::new(tax, vec2(286., 145.));
     ui.painter().image(
         art.panels[&PanelArt::Tax].id(),
         tax,
@@ -214,77 +338,96 @@ fn budget(
             *command = Some(PlayerCommand::SetTax { percent: n });
         }
     }
-    let accept = p.area(191., 109., 73., 19.);
+    let accept = p.area(105., 109., 73., 19.);
     let ok = super::console::face(ui, accept, accept, &art.tax_keys[6], "Accept");
-    ui.scope_builder(
-        UiBuilder::new().max_rect(p.area(20., 158., 419., 154.)),
-        |ui| {
-            ScrollArea::vertical().show(ui, |ui| ledger(ui, g, c, scale));
-        },
-    );
     ok.clicked_by(PointerButton::Primary) || (enter && ok.contains_pointer())
 }
 
-fn ledger(ui: &mut Ui, g: &GameState, c: &ContentRegistry, scale: f32) {
+/// Shared installed confirmation. The caller owns the colony and the quoted command.
+pub fn command_summary(
+    g: &GameState,
+    c: &ContentRegistry,
+    a: &Art,
+    summary: &EmpireSummary,
+) -> String {
     let owner = g.player_empire();
-    if let (Ok(s), Ok(f)) = (g.empire_summary(c, owner), g.forecast(c, owner)) {
-        let line = |ui: &mut Ui, text: String| {
-            ui.label(RichText::new(text).size(14. * scale));
-        };
-        ui.label(
-            RichText::new(format!(
-                "Treasury {} BC     {:+} BC / turn",
-                s.treasury, s.net_income
-            ))
-            .size(18. * scale)
-            .color(AMBER),
-        );
-        for (id, y) in f.colonies {
-            line(
-                ui,
-                format!(
-                    "{}    {:+} BC − {} upkeep    {} PP tax    {} PP available",
-                    g.colonies()[&id].name,
-                    y.gross_income,
-                    y.maintenance,
-                    y.tax,
-                    y.production
-                ),
-            );
+    let labels = &a.command_labels;
+    let mut rows = vec![format!("5 {}", labels[0])];
+    let mut station_points = 0;
+    for (key, building) in c
+        .buildings()
+        .iter()
+        .filter(|(_, b)| b.effects.command_points > 0)
+    {
+        let count = g
+            .colonies()
+            .values()
+            .filter(|col| col.owner == owner && !col.outpost && col.buildings.contains(key))
+            .count();
+        if count == 0 {
+            continue;
         }
-        ui.separator();
-        line(
-            ui,
-            format!(
-                "Agreements {:+} BC · {:+} RP · tribute {:+} BC",
-                s.treaty_bc, s.treaty_rp, s.tribute_net
-            ),
-        );
-        line(
-            ui,
-            format!(
-                "Officer salaries {} BC · spy maintenance {} BC",
-                s.officer_upkeep, s.spy_upkeep
-            ),
-        );
-        line(
-            ui,
-            format!(
-                "Command {} / {} · {} BC excess · {} BC freight",
-                s.command_used, s.command_capacity, s.command_cost, s.freight_upkeep
-            ),
-        );
-        line(
-            ui,
-            format!(
-                "Food sales {} BC · {} delivered · {} unmet · {} free freight",
-                s.food_sale, s.freight_used, s.unmet_food, s.freight_free
-            ),
+        let points = count as i32 * building.effects.command_points;
+        station_points += points;
+        let base = match key.as_str() {
+            "star_base" => Some(1),
+            "battlestation" => Some(3),
+            "star_fortress" => Some(5),
+            _ => None,
+        };
+        rows.push(if let Some(index) = base {
+            labels[index + usize::from(count == 1)]
+                .trim()
+                .replacen("%d", &points.to_string(), 1)
+                .replacen("%d", &count.to_string(), 1)
+        } else {
+            format!("{points} from {count} {}", building.name)
+        });
+    }
+    let additional = summary.command_capacity - 5 - station_points;
+    if additional != 0 {
+        rows.push(format!("{additional} from empire bonuses"));
+    }
+    rows.push(format!("{} {}", summary.command_capacity, labels[9]));
+    let mut demands = std::collections::BTreeMap::new();
+    for ship in g.ships().values().filter(|s| s.owner == owner) {
+        let hull = &c.hulls()[&ship.hull_id];
+        if hull.command_points > 0 {
+            let class = match hull.hull_class.as_str() {
+                "Colony" | "Outpost" | "Transport" => None,
+                class => Some(class),
+            };
+            let (count, points) = demands.entry(class).or_insert((0, 0));
+            *count += 1;
+            *points += hull.command_points;
+        }
+    }
+    for (class, (count, points)) in demands {
+        let bank = if class.is_some() { 10 } else { 12 };
+        let name = class.map_or("", |class| {
+            if count == 1 {
+                class
+            } else {
+                a.hull_plurals.get(class).map_or(class, String::as_str)
+            }
+        });
+        rows.push(
+            labels[bank + usize::from(count != 1)]
+                .trim()
+                .replacen("%d", &points.to_string(), 1)
+                .replacen("%d", &count.to_string(), 1)
+                .replacen("%s", name, 1),
         );
     }
+    rows.push(format!(
+        "{} {}",
+        summary.command_used,
+        labels[if summary.command_used == 1 { 14 } else { 15 }]
+    ));
+    rows.push(format!("{}: {} BC", labels[16], summary.command_cost));
+    rows.join("\n")
 }
 
-/// Shared installed confirmation. The caller owns the colony and the quoted command.
 pub fn quote(ctx: &Context, art: &Art, lines: &[String], allowed: bool) -> (Option<bool>, bool) {
     let long = lines.iter().any(|s| s.chars().count() > 48) || lines.len() > 5;
     let size = if long {

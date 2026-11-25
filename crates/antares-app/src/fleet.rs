@@ -1,6 +1,5 @@
 use super::{
     art::*,
-    campaign::turns,
     console::face,
     map::{StarMap, WorldOrder},
 };
@@ -126,14 +125,14 @@ pub fn show(
     let width = if large { 217. } else { 198. };
     let grid = rows.min(3) as f32 * 56.;
     let footer = 35. + grid;
-    let close_y = footer + 72.;
+    let close_y = footer + 33.;
     let native = vec2(
         width,
         close_y + 32. * (1. + actions.len() as f32 + f32::from(portal)),
     );
     let space = ui.max_rect().shrink(7.);
     let unit = (space.height() / 600.)
-        .clamp(1., 1.55)
+        .max(1.)
         .min(space.height() / native.y)
         .min(space.width() / native.x);
     let size = native * unit;
@@ -181,7 +180,7 @@ pub fn show(
     a.fonts[2].paint(
         ui.painter(),
         area(7., 4., width - 14., 25.),
-        &format!("{} Fleet {}", g.combatant_name(f.owner), f.id.0),
+        &format!("{} Fleet", g.combatant_name(f.owner)),
         15. * unit,
         Color32::LIGHT_GREEN,
     );
@@ -307,64 +306,12 @@ pub fn show(
         12. * unit,
         Color32::LIGHT_GREEN,
     );
-    let info = area(2., footer + 33., width - 4., 39.);
-    ui.painter()
-        .rect_filled(info, 1., Color32::from_rgb(17, 19, 31));
-    let location = orbit.map_or_else(
-        || {
-            g.known_route(c, viewer, f).map_or_else(
-                || "Destination unknown".into(),
-                |at| {
-                    format!(
-                        "{} · {}",
-                        g.star_name(c, viewer, at).unwrap_or("Unexplored"),
-                        turns(g.observed_eta(c, viewer, f, at))
-                    )
-                },
-            )
-        },
-        |at| {
-            format!(
-                "Orbiting {}",
-                g.star_name(c, viewer, at).unwrap_or("unexplored system")
-            )
-        },
-    );
-    let status = map.route_hint.as_deref().or(hovered).unwrap_or(&location);
-    a.fonts[2].paint(
-        ui.painter(),
-        area(4., footer + 33., width - 8., 19.),
-        status,
-        12. * unit,
-        ACCENT,
-    );
-    let hint = if !map.selected_ships.is_empty() {
-        let range = g
-            .selected_fuel_range(c, viewer, f.id, &map.selected_ships)
-            .ok()?;
-        if range.is_finite() {
-            format!("Fuel {range:.1} pc / Click destination")
-        } else {
-            "Unlimited fuel / Click destination".into()
-        }
-    } else if selectable {
-        "Select ships / Right-click to inspect".into()
-    } else if own {
-        if f.returning {
-            "Fleet is withdrawing".into()
-        } else {
-            "Outside communications range".into()
-        }
-    } else {
-        "Detected hulls".into()
-    };
-    a.fonts[2].paint(
-        ui.painter(),
-        area(4., footer + 52., width - 8., 17.),
-        &hint,
-        11. * unit,
-        MUTED,
-    );
+    let info = area(66., footer + 2., width - 77., 24.);
+    if let Some(status) = map.route_hint.as_deref().or(hovered) {
+        ui.painter()
+            .rect_filled(info, 0., Color32::from_rgb(17, 19, 31));
+        a.fonts[2].paint(ui.painter(), info, status, 12. * unit, ACCENT);
+    }
     let button = |ui: &mut Ui, y, idx, label| {
         let rect = area(2., y, width - 3., 32.);
         face(ui, rect, rect, &a.fleet_keys[&idx], label)

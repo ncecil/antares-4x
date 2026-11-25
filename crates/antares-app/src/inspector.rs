@@ -17,14 +17,12 @@ pub enum WorldAction {
 pub fn world_lines(g: &GameState, c: &ContentRegistry, survey: &Survey) -> Vec<String> {
     let p = &survey.planet;
     let viewer = g.player_empire();
-    let system = g
-        .star_name(c, viewer, p.star_id)
-        .unwrap_or("Unexplored system");
+
     let owner = survey
         .owner
         .map(|o| format!(" ({})", g.combatant_name(o)))
         .unwrap_or_default();
-    let mut lines = vec![format!("{system} {}{owner}", p.orbit + 1)];
+    let mut lines = vec![format!("{}{owner}", g.planet_name(p.id, false))];
     if survey.outpost {
         lines.push("Outpost · supply base".into());
     }
@@ -181,9 +179,9 @@ pub fn system(
     );
     a.fonts[3].paint(
         ui.painter(),
-        p.area(12., 8., 323., 25.),
+        p.area(12., 16., 323., 22.),
         &title,
-        17. * scale,
+        19. * scale,
         Color32::from_rgb(158, 185, 225),
     );
     let close = p.area(263., 236., 67., 23.);
@@ -299,9 +297,8 @@ pub fn system(
                     );
                     if hit.hovered() {
                         dock_label = Some(format!(
-                            "{} fleet {} / {} visible ships",
+                            "{} fleet / {} visible ships",
                             g.combatant_name(f.owner),
-                            f.id.0,
                             g.detected_ships(c, viewer, f).len()
                         ));
                     }
@@ -338,8 +335,16 @@ pub fn orbital_view(
 ) -> Vec<(Rect, Survey)> {
     let viewer = g.player_empire();
     let star = &g.stars()[&id];
-    for image in &a.rings {
-        picture(ui, image, ring);
+    for planet in star
+        .planets
+        .iter()
+        .filter_map(|id| g.planet_survey(viewer, *id))
+    {
+        if planet.planet.body != Body::AsteroidBelt
+            && let Some(image) = a.rings.get(planet.planet.orbit as usize)
+        {
+            picture(ui, image, ring);
+        }
     }
     let center = ring.center();
     fitted(

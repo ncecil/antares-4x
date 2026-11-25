@@ -115,6 +115,10 @@ pub enum PlayerCommand {
         colony: ColonyId,
         name: String,
     },
+    DeployColonyBase {
+        colony: ColonyId,
+        planet: PlanetId,
+    },
     AcknowledgeSettlement {
         colony: ColonyId,
     },
@@ -245,6 +249,10 @@ pub enum TurnEvent {
         observer: EmpireId,
         victim: Option<(EmpireId, ShipId)>,
         message: String,
+    },
+    FirstContact {
+        observer: EmpireId,
+        other: EmpireId,
     },
     Diplomatic {
         #[serde(default)]
@@ -784,9 +792,28 @@ impl GameState {
                 }
                 if !name.is_empty() {
                     self.stars.get_mut(&star).unwrap().name = name.into();
-                    self.colonies.get_mut(&colony).unwrap().name =
-                        format!("{} {}", name, self.planets[&planet].orbit + 1);
+                    self.colonies.get_mut(&colony).unwrap().name = self.planet_name(planet, true);
                 }
+            }
+            PlayerCommand::DeployColonyBase { colony, planet } => {
+                let col = self.owned_colony(empire, colony)?;
+                if col.completed_bases == 0 || !self.colony_base_sites(col).any(|p| p == planet) {
+                    return Err(CommandError::Order(
+                        "Choose an available planet for a completed colony base",
+                    ));
+                }
+                let star_id = col.star_id;
+                let colony_id = self.found_colony(content, empire, planet)?;
+                self.colonies.get_mut(&colony).unwrap().completed_bases -= 1;
+                self.colonies
+                    .get_mut(&colony_id)
+                    .unwrap()
+                    .establishment_notice = true;
+                events.push(TurnEvent::ColonyFounded {
+                    colony_id,
+                    planet_id: planet,
+                    star_id,
+                });
             }
             PlayerCommand::AcknowledgeSettlement { colony } => {
                 self.owned_colony(empire, colony)?;

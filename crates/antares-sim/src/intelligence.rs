@@ -14,6 +14,7 @@ pub enum Destination {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NewsScene {
+    Rescue(LeaderId),
     Event(String),
     Expansion,
     AntaranVictory,
@@ -55,6 +56,10 @@ impl Report {
             TurnEvent::BeastActivity {
                 observer, message, ..
             } if *observer == player => (message.clone(), Destination::Government(player)),
+            TurnEvent::FirstContact { observer, other } if *observer == player => (
+                format!("First contact with {}.", g.empires()[other].race(c).name),
+                Destination::Government(*other),
+            ),
             TurnEvent::Diplomatic {
                 observer,
                 other,
@@ -82,9 +87,8 @@ impl Report {
                 seen,
             } if *observer == player => (
                 format!(
-                    "Approach to {} · Fleet {} · {} detected · ETA {} turn{}",
+                    "Fleet approaching {} · {} ships detected · ETA {} turn{}",
                     g.stars()[star].name,
-                    fleet.0,
                     seen,
                     eta,
                     if *eta == 1 { "" } else { "s" }
@@ -138,10 +142,11 @@ impl Report {
                     ColonyReport::Disposal { asset, refund, .. } => {
                         format!("sold {asset} for {refund} BC to meet expenses")
                     }
-                    ColonyReport::Birth(r) => format!("resident #{} born", r.0),
-                    ColonyReport::Loss(r) => format!("resident #{} lost to deprivation", r.0),
-                    ColonyReport::Arrival(r) => format!("resident #{} arrived", r.0),
-                    ColonyReport::TransitLoss(r) => format!("settler #{} lost on arrival", r.0),
+                    // The original birth routine updates the workforce without posting a turn message.
+                    ColonyReport::Birth(_) => return None,
+                    ColonyReport::Loss(_) => "lost one million population to starvation".into(),
+                    ColonyReport::Arrival(_) => "one million colonists arrived".into(),
+                    ColonyReport::TransitLoss(_) => "a colony transport was lost on arrival".into(),
                     ColonyReport::Freight(n) => format!("completed {n} freight units"),
                     ColonyReport::HousingEnded => "Housing finished at capacity".into(),
                     ColonyReport::Shortage { food, industry } => {
@@ -160,9 +165,8 @@ impl Report {
                 ..
             } if *owner == player => (
                 format!(
-                    "Outpost established at {} {}. Fleet supply extended.",
-                    g.stars()[star].name,
-                    g.planets()[planet].orbit + 1
+                    "Outpost established at {}. Fleet supply extended.",
+                    g.planet_name(*planet, false)
                 ),
                 Destination::System(*star),
             ),
@@ -175,8 +179,7 @@ impl Report {
             {
                 (
                     format!(
-                        "Fleet {} arrived at {}.",
-                        fleet_id.0,
+                        "Your fleet has arrived at {}.",
                         g.stars().get(star_id)?.name
                     ),
                     Destination::Fleet(*fleet_id, *star_id),

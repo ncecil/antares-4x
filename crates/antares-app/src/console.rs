@@ -80,7 +80,7 @@ pub fn panels(
     let h = ctx.screen_rect().height();
     let mut control = None;
     SidePanel::right("command rail")
-        .exact_width((h * 111. / 480.).clamp(110., w * 0.19))
+        .exact_width((h * 103. / 480.).clamp(110., w * 0.19))
         .resizable(false)
         .frame(Frame::NONE)
         .show(ctx, |ui| {
@@ -100,14 +100,7 @@ pub fn panels(
 pub fn deck(ui: &mut Ui, a: &Art) -> Option<(Control, Response)> {
     use Control::*;
     let r = ui.max_rect();
-    // Extend the map's metal frame across the widescreen shoulders.
-    a.backdrop(ui.painter(), r, Vec2::ZERO);
-    a.bezel(ui.painter(), r);
-    let scale = (r.height() / 60.).min(r.width() / 537.);
-    let p = Panel::new(
-        Rect::from_center_size(r.center(), vec2(537., 60.) * scale),
-        vec2(537., 60.),
-    );
+    let p = Panel::new(r, vec2(537., 60.));
     ui.painter().image(
         a.console.id(),
         p.rect,
@@ -166,8 +159,37 @@ pub fn deck(ui: &mut Ui, a: &Art) -> Option<(Control, Response)> {
 }
 
 pub fn game_key(ui: &mut Ui, a: &Art, r: Rect) -> Response {
-    let size = a.console_keys[0][0].size_vec2() * (r.height() / 420.).clamp(1., 2.);
-    let face_rect = Rect::from_center_size(r.center_top() + vec2(0., size.y * 0.5 + 2.), size);
+    // Stretch only the plain top rail on either side of the installed Game key.
+    let unit = (r.height() / 420.).min(r.width() / 200.);
+    let size = a.console_keys[0][0].size_vec2() * unit;
+    let face_rect = Rect::from_center_size(r.center_top() + vec2(0., size.y * 0.5), size);
+    for (area, uv) in [
+        (
+            Rect::from_min_max(r.min, pos2(face_rect.left(), r.top() + 20. * unit)),
+            [0., 0., 244., 20.],
+        ),
+        (
+            Rect::from_min_max(
+                pos2(face_rect.right(), r.top()),
+                pos2(r.right(), r.top() + 20. * unit),
+            ),
+            [310., 0., 537., 20.],
+        ),
+        (
+            Rect::from_min_max(
+                r.min + vec2(0., 20. * unit),
+                pos2(r.left() + 18. * unit, r.bottom()),
+            ),
+            [0., 20., 18., 420.],
+        ),
+        (
+            Rect::from_min_max(pos2(r.right() - 9. * unit, r.top() + 20. * unit), r.max),
+            [528., 20., 537., 420.],
+        ),
+    ] {
+        ui.painter()
+            .image(a.console.id(), area, console_uv(uv), Color32::WHITE);
+    }
     face(
         ui,
         face_rect,
@@ -184,15 +206,15 @@ pub fn rail(
     a: &Art,
 ) -> Option<(Control, Response)> {
     use Control::*;
-    let p = Panel::new(ui.max_rect(), vec2(111., 480.));
+    let p = Panel::new(ui.max_rect(), vec2(103., 480.));
     ui.painter().image(
         a.console.id(),
         p.rect,
-        console_uv([529., 0., 640., 480.]),
+        console_uv([537., 0., 640., 480.]),
         Color32::WHITE,
     );
     let line = |y, value: String, warn: bool| {
-        let rect = p.area(17., y, 67., 13.);
+        let rect = p.area(9., y, 67., 13.);
         let color = if warn {
             Color32::from_rgb(255, 104, 90)
         } else {
@@ -243,14 +265,14 @@ pub fn rail(
             .into_iter()
             .enumerate()
         {
-            let hit = p.area(14., 47. + 74. * i as f32, 72., 72.);
+            let hit = p.area(6., 47. + 74. * i as f32, 72., 72.);
             let resp = plate(ui, hit, i, key.help()).on_hover_text(key.help());
             if resp.clicked() || resp.secondary_clicked() {
                 return Some((key, resp));
             }
         }
     }
-    let rect = p.area(15., 441., 65., 26.);
+    let rect = p.area(7., 441., 65., 26.);
     let resp = face(ui, rect, rect, &a.console_keys[1], Turn.help());
     (resp.clicked() || resp.secondary_clicked()).then_some((Turn, resp))
 }

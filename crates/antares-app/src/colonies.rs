@@ -286,7 +286,11 @@ impl Colonies {
                 top + 1.,
                 85.,
                 13.,
-                &col.name,
+                &if col.name == g.planet_name(col.planet_id, true) {
+                    g.planet_name(col.planet_id, false)
+                } else {
+                    col.name.clone()
+                },
                 if self.selected == Some(id) {
                     AMBER
                 } else {
@@ -299,7 +303,7 @@ impl Colonies {
             } else if col.blockaded {
                 "Blockade".into()
             } else {
-                format!("{} / {} M", col.population(), y.max_population)
+                String::new()
             };
             text(
                 12.,
@@ -357,18 +361,6 @@ impl Colonies {
                     Job::Worker => format!("{} PP", y.production),
                     Job::Scientist => format!("{} RP", y.research),
                 };
-                text(
-                    x + 2.,
-                    top + 19.,
-                    w - 4.,
-                    10.,
-                    &value,
-                    if job == Job::Farmer && y.food_net < 0 {
-                        Color32::LIGHT_RED
-                    } else {
-                        pale
-                    },
-                );
                 let label = format!(
                     "{} · {job:?} · {} residents · {value}",
                     col.name,
@@ -499,20 +491,9 @@ impl Colonies {
             {
                 text(11., 349. + 14. * i as f32, 84., 13., &s, pale);
             }
-            let info = [
-                format!(
-                    "Food {:+} local · {} in · {} out · {:+} after freight",
-                    y.local_net, y.imports, y.exports, y.food_net
-                ),
-                format!("Industry {} PP · Research {} RP", y.production, y.research),
-                format!(
-                    "Income {:+} BC · Morale {:+}%",
-                    y.gross_income - y.maintenance,
-                    y.morale
-                ),
-            ];
-            for (i, s) in info.iter().enumerate() {
-                text(104., 350. + 17. * i as f32, 267., 15., s, pale);
+            for kind in 0..4 {
+                let field = p.area(106., 349. + kind as f32 * 18., 260., 17.);
+                super::colony::resource_icons(ui, a, field, kind, y);
             }
             let map = p.area(380., 349., 128., 91.).shrink(5.);
             let extent = Vec2::from(g.galaxy_dimensions()).max(Vec2::splat(1.));

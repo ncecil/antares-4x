@@ -532,7 +532,7 @@ impl Personnel {
                 FleetLocation::Orbiting(s) => s,
                 FleetLocation::InTransit { destination, .. } => destination,
             });
-            label = format!("Fleet {}  |  {}", f.id.0, g.stars()[&star.unwrap()].name);
+            label = format!("Fleet at {}", g.stars()[&star.unwrap()].name);
             for (i, id) in members
                 .iter()
                 .skip(self.ship_page * 15)

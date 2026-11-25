@@ -221,7 +221,7 @@ impl Presentation {
                             Err(e) => self.diagnostic = Some(format!("{file}: {e}")),
                         }
                     }
-                    let (stage, rail) = stage(ui, a);
+                    let stage = Panel::scene(ui);
                     let mut next = false;
                     if let Some(f) = &mut self.film {
                         let size = vec2(f.decoder.size[0] as f32, f.decoder.size[1] as f32);
@@ -282,26 +282,7 @@ impl Presentation {
                                 })
                         });
                     }
-                    next |= ui
-                        .push_id(("film control", self.index), |ui| {
-                            metal_action(ui, a, rail.area(9., 4., 103., 24.), "Skip film", true)
-                                .clicked()
-                        })
-                        .inner
-                        || fresh_key(ui, Key::Escape);
-                    rail_text(
-                        ui,
-                        a,
-                        rail,
-                        121.,
-                        507.,
-                        &format!(
-                            "{}   /   Film {} of {}",
-                            title(g, ending),
-                            self.index + 1,
-                            movies.len()
-                        ),
-                    );
+                    next |= fresh_key(ui, Key::Escape);
                     if next && !self.fade.leaving() {
                         audio.stop_movie();
                     }

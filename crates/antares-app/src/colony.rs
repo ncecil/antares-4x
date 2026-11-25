@@ -61,27 +61,29 @@ pub fn surface(
         }
     };
     let race = g.empires()[&colony.owner].race(c);
-    p.text(
-        ui,
-        p.area(4., 0., 632., 17.),
-        if g.monsters().orion == Some(colony.star_id) {
-            format!(
-                "Colony of {}  ·  {}  ·  Guardian victory {} pts",
-                colony.name,
-                race.name,
-                g.orion_score(colony.owner)
-            )
-        } else {
-            format!(
-                "Colony of {}     ·     {}     ·     Pop {} / {}",
-                colony.name,
-                race.name,
-                colony.population(),
-                y.max_population
-            )
-        },
-        14.,
-        Color32::from_rgb(190, 183, 225),
+    let heading = p.area(115., 0., 410., 17.);
+    a.fonts[3].paint(
+        ui.painter(),
+        heading,
+        &format!("Colony of {}", colony.name),
+        heading.height(),
+        Color32::from_rgb(170, 166, 216),
+    );
+    let population = p.area(501., 0., 137., 15.);
+    let thousands =
+        i64::from(colony.population()) * 1000 + i64::from(colony.growth.values().sum::<i32>());
+    a.fonts[1].paint_aligned(
+        ui.painter(),
+        population,
+        &format!(
+            "Pop {}.{:03}M ({:+}k)",
+            thousands / 1000,
+            thousands % 1000,
+            y.growth.values().sum::<i32>()
+        ),
+        population.height() * 0.78,
+        MUTED,
+        Align::Max,
     );
     let conquered = colony.residents.iter().filter(|r| r.conquered).count();
     if conquered > 0
@@ -136,10 +138,8 @@ pub fn surface(
                             .colony_id
                             .and_then(|id| g.colonies().get(&id))
                             .filter(|col| col.owner == colony.owner && !col.outpost);
-                        let name = owned.map_or_else(
-                            || format!("{} {}", star.name, world.orbit + 1),
-                            |col| col.name.clone(),
-                        );
+                        let name =
+                            owned.map_or_else(|| g.planet_name(*id, false), |col| col.name.clone());
                         let settled = world.colony_id.and_then(|id| g.colonies().get(&id));
                         let climate = settled.map_or(world.climate, |col| g.effective_climate(col));
                         let details = match world.body {
@@ -238,7 +238,6 @@ pub fn surface(
         (
             "Cash",
             3,
-            y.gross_income - y.maintenance,
             format!(
                 "Gross income {} BC (including {} BC industry tax)\nUpkeep {} BC\nNet {:+} BC / turn",
                 y.gross_income,
@@ -250,7 +249,6 @@ pub fn surface(
         (
             "Food",
             0,
-            y.food_net,
             format!(
                 "Produced {} · demand {}\nLocal balance {:+} · imported {} · exported {}\nAfter deliveries {:+} food / turn",
                 y.food_produced, y.food_demand, y.local_net, y.imports, y.exports, y.food_net
@@ -259,7 +257,6 @@ pub fn surface(
         (
             "Industry",
             1,
-            y.production,
             format!(
                 "Gross output {} PP · Cleanup cost {} PP\nConsumed as resident food {} PP\nFood replication cost {} PP · Tax {} PP\nAvailable for construction {} PP / turn",
                 y.gross_production,
@@ -273,7 +270,6 @@ pub fn surface(
         (
             "Research",
             2,
-            y.research,
             format!(
                 "Scientists {} RP · facilities {} RP\nTotal {} RP / turn",
                 y.scientist_research,
@@ -282,29 +278,10 @@ pub fn surface(
             ),
         ),
     ];
-    for (i, (label, icon, total, detail)) in resources.into_iter().enumerate() {
-        let top = 32. + 30. * i as f32;
+    for (i, (label, icon, detail)) in resources.into_iter().enumerate() {
+        let top = if i == 0 { 32. } else { 34. + 30. * i as f32 };
         let rect = p.area(128., top, 174., 26.);
-        let magnitude = total.unsigned_abs();
-        let count = magnitude / 10 + magnitude % 10;
-        // A modded output too dense for individual icons still has its exact numeric label.
-        let visible = count.min(32);
-        let step = (61. / visible.saturating_sub(1).max(1) as f32).min(16.);
-        for index in 0..visible {
-            let entry = icon + if index < magnitude / 10 { 4 } else { 0 };
-            fitted(
-                ui,
-                &a.colony_icons[entry],
-                p.area(128. + index as f32 * step, top, 16., 23.),
-            );
-        }
-        a.fonts[1].paint(
-            ui.painter(),
-            p.area(207., top, 95., 25.),
-            &format!("{label} {total:+}"),
-            rect.height() * 0.62,
-            if total < 0 { Color32::LIGHT_RED } else { AMBER },
-        );
+        resource_icons(ui, a, rect, icon, &y);
         if plate(ui, rect, label, label)
             .on_hover_text(format!("{label} breakdown"))
             .clicked()
@@ -319,18 +296,22 @@ pub fn surface(
     let mood = p.area(310., 32., 200., 23.);
     let gov = match race.government {
         Government::Feudal => 0,
-        Government::Dictatorship => 1,
-        Government::Democracy => 2,
-        Government::Unification => 3,
+        Government::Dictatorship => 2,
+        Government::Democracy => 4,
+        Government::Unification => 6,
     };
     fitted(ui, &a.colony_icons[19 + gov], p.area(310., 32., 23., 23.));
-    a.fonts[1].paint(
-        ui.painter(),
-        p.area(338., 32., 168., 23.),
-        &format!("Morale {:+}%", y.morale),
-        mood.height() * 0.7,
-        AMBER,
-    );
+    if race.government != Government::Unification {
+        let count = (y.morale.unsigned_abs() / 2).min(20);
+        let step = (150. / count.saturating_sub(1).max(1) as f32).min(30.);
+        for n in 0..count {
+            fitted(
+                ui,
+                &a.colony_icons[if y.morale > 0 { 16 } else { 17 }],
+                p.area(340. + step * n as f32, 32., 25., 23.),
+            );
+        }
+    }
     if plate(ui, mood, "morale", "Colony morale").clicked() {
         return Some(ColonyAction::Help(format!(
             "{} · {:?}\nMorale {:+}% · growth {:+}k per turn",
@@ -360,18 +341,6 @@ pub fn surface(
                 .filter(|r| held.contains(&r.id))
                 .try_for_each(|r| g.check_assignment(c, colony, r, job))
         });
-        let color = match &order {
-            Some(Ok(())) => Color32::LIGHT_GREEN,
-            Some(Err(_)) => MUTED,
-            None => Color32::WHITE,
-        };
-        p.text(
-            ui,
-            label,
-            format!("{job:?} {}", colony.jobs(job)),
-            11.,
-            color,
-        );
         let target = ui.interact(
             if picked.is_some() {
                 label.union(portraits)
@@ -506,33 +475,34 @@ pub fn surface(
             fitted(ui, tex, p.area(538., 41., 78., 34.));
         }
         let name = item.label(c);
-        let cost = g.project_cost(c, colony, item).unwrap_or(0);
+
         let title = if colony.paid_work > 0 {
             format!("Paid · {name}")
         } else {
             name.to_owned()
         };
-        p.text(ui, p.area(524., 75., 105., 15.), title, 10., AMBER);
+        a.fonts[1].paint(
+            ui.painter(),
+            p.area(524., 75., 105., 15.),
+            &title,
+            p.area(0., 0., 1., 12.).height(),
+            AMBER,
+        );
         let eta = if matches!(item,BuildItem::Project(k) if matches!(c.projects()[k].kind,ProjectKind::Housing|ProjectKind::TradeGoods))
         {
             "Ongoing".into()
         } else {
             y.turns_to_build_front
-                .map_or_else(|| "Assign industry".into(), |n| format!("{n}t"))
+                .map_or_else(|| "-- turns".into(), |n| format!("{n} turns"))
         };
-        p.text(
-            ui,
-            p.area(523., 94., 107., 16.),
-            if cost == 0 {
-                eta
-            } else {
-                format!(
-                    "{}/{cost} · {eta}",
-                    colony.production_stored + colony.paid_work
-                )
-            },
-            10.,
-            Color32::WHITE,
+        let eta_area = p.area(525., 94., 104., 16.);
+        a.fonts[1].paint_aligned(
+            ui.painter(),
+            eta_area,
+            &eta,
+            eta_area.height() * 0.76,
+            MUTED,
+            Align::Max,
         );
     } else {
         p.text(ui, p.area(526., 43., 102., 45.), "Idle", 13., MUTED);
@@ -668,6 +638,61 @@ pub fn surface(
     None
 }
 
+/// The installed bars have one-unit and ten-unit pictures for each resource.
+pub fn resource_icons(ui: &Ui, a: &Art, rect: Rect, kind: usize, y: &ColonyYields) {
+    let (produced, extra_kind, extra, flow, shortage) = match kind {
+        0 => (
+            y.food_produced - y.exports,
+            1,
+            y.industry_demand,
+            y.imports - y.exports,
+            (-y.food_net).max(0),
+        ),
+        1 => (y.production, 9, y.cleanup, 0, 0),
+        2 => (y.research, 2, 0, 0, 0),
+        _ => (y.gross_income, 3, 0, 0, 0),
+    };
+    let groups = [
+        (kind, produced.max(0) as u32, false),
+        (extra_kind, extra.max(0) as u32, false),
+        (
+            kind + if flow > 0 { 8 } else { 0 },
+            flow.unsigned_abs(),
+            false,
+        ),
+        (kind + 8, shortage as u32, true),
+    ];
+    let count = groups.iter().map(|(_, n, _)| n / 10 + n % 10).sum::<u32>();
+    let side = rect.height() * 0.83;
+    let step = ((rect.width() - side)
+        / (count + u32::from(extra > 0) + u32::from(flow != 0)).max(1) as f32)
+        .clamp(1., side.max(1.));
+    let mut x = rect.left();
+    for (i, (entry, value, short)) in groups.into_iter().enumerate() {
+        if i == 2 && flow != 0 {
+            x += step;
+        }
+        for n in 0..value / 10 + value % 10 {
+            if x + side > rect.right() + 1. {
+                return;
+            }
+            let picture = &a.colony_icons[entry + if n < value / 10 { 4 } else { 0 }];
+            let dest = Rect::from_min_size(pos2(x, rect.top()), Vec2::splat(side));
+            fitted(ui, picture, dest);
+            if short {
+                ui.painter().line_segment(
+                    [dest.left_bottom(), dest.right_top()],
+                    Stroke::new(2_f32, Color32::LIGHT_RED),
+                );
+            }
+            x += step;
+        }
+        if i == 1 && extra > 0 {
+            x += step;
+        }
+    }
+}
+
 fn species_label(g: &GameState, c: &ContentRegistry, owner: EmpireId, r: &Resident) -> String {
     match &r.species {
         Species::Stock(id) => g
@@ -683,7 +708,7 @@ fn species_label(g: &GameState, c: &ContentRegistry, owner: EmpireId, r: &Reside
 // Interior of each assignment row in COLPUPS.LBX, entry 5.
 fn workforce_row(p: Panel, job: Job) -> (Rect, Rect) {
     let top = 62. + 30. * job as usize as f32;
-    (p.area(310., top, 65., 23.), p.area(375., top, 135., 23.))
+    (p.area(310., top, 200., 23.), p.area(310., top, 200., 23.))
 }
 
 fn resident_portraits(
@@ -864,11 +889,7 @@ mod tests {
                 // COLPUPS.LBX panel 5 has three open bands between metal dividers.
                 let row = resident.job as usize;
                 let top = [61., 91., 121.][row];
-                let scale = screen.size() / vec2(640., 480.);
-                let band = Rect::from_min_size(
-                    (vec2(375., top) * scale).to_pos2(),
-                    vec2(135., 25.) * scale,
-                );
+                let band = Panel::scene_rect(screen).area(310., top, 200., 25.);
                 assert!(
                     band.contains_rect(icon) && clip.contains_rect(icon),
                     "{width}×{height}: {:?} icon {icon:?} outside {band:?} or {clip:?}",

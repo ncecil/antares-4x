@@ -91,6 +91,25 @@ fn home_stars(stars: &BTreeMap<StarId, Star>, first: StarId, count: usize) -> Ve
 }
 
 impl GameState {
+    /// Occupied orbit ordinal, including belts and giants. Colony headings use Prime.
+    pub fn planet_name(&self, id: PlanetId, prime: bool) -> String {
+        let planet = &self.planets[&id];
+        let star = &self.stars[&planet.star_id];
+        let ordinal = star
+            .planets
+            .iter()
+            .filter(|p| self.planets[p].orbit < planet.orbit)
+            .count();
+        let suffix = match ordinal {
+            0 if prime => "Prime",
+            0 => "I",
+            1 => "II",
+            2 => "III",
+            3 => "IV",
+            _ => "V",
+        };
+        format!("{} {suffix}", star.name)
+    }
     pub fn new_game(content: &ContentRegistry, config: GalaxyConfig) -> Result<Self, GalaxyError> {
         Self::new_campaign(content, config, Civilization::Average, ShipRules::Tactical)
     }
@@ -184,6 +203,9 @@ impl GameState {
         let mut name_draws = Vec::new();
         let mut discoveries = Vec::new();
         let mut wormholes = 0;
+        let size_rank =
+            size.score_rank
+                .unwrap_or_else(|| content.score_rank(size.star_count)) as usize;
         let mut stars = BTreeMap::new();
         let mut planets = BTreeMap::new();
         for index in 0..size.star_count {
@@ -209,22 +231,60 @@ impl GameState {
                 }],
                 planets: vec![],
             };
-            for orbit in 0..=rng.index(5) as u8 {
+            let legacy = founding.age == GalaxyAge::Legacy;
+            let mut orbit_weights = content
+                .worlds
+                .orbit_weight
+                .map(|r| r[(founding.age as usize).min(2)]);
+            let count = if legacy {
+                1 + rng.index(5)
+            } else {
+                content.worlds.satellite_count[rng.index(10)][star.class as usize]
+            };
+            let mut companion = false;
+            for attempt in 0..count {
+                let slot = if legacy {
+                    attempt
+                } else {
+                    weighted(&mut rng, orbit_weights).expect("validated orbit weights")
+                };
+                let orbit = slot as u8;
+                let body_type = if legacy {
+                    None
+                } else {
+                    let allowed = (0..10)
+                        .filter(|&draw| slot != 0 || content.worlds.satellite_type[draw][slot] != 2)
+                        .collect::<Vec<_>>();
+                    let draw = allowed[rng.index(allowed.len())];
+                    let kind = content.worlds.satellite_type[draw][slot];
+                    if kind == 4 && rng.index(100) < 10 && draw == 1 && slot == 0 {
+                        companion = true;
+                        continue;
+                    }
+                    orbit_weights[slot] = 0;
+                    Some(kind)
+                };
                 let planet_id = PlanetId(planets.len() as u32);
                 let w = &content.worlds;
                 let spectral = star.class as usize;
-                let slot = orbit as usize;
+
                 let draw = rng.index(10) + 1;
                 let size = w.size_threshold.partition_point(|&n| n < draw);
                 let mineral = w.minerals[rng.index(10)][spectral];
-                let group = w.planet_group[spectral][slot];
+                let group = if companion {
+                    slot.checked_sub(2)
+                        .map_or(0, |i| w.planet_group[spectral][i])
+                } else {
+                    w.planet_group[spectral][slot]
+                };
                 let climates = if founding.age == GalaxyAge::Old {
                     &w.old_climate
                 } else {
                     &w.normal_climate
                 };
                 let climate = weighted(&mut rng, climates.map(|row| row[group])).unwrap();
-                let body = match w.satellite_type[rng.index(10)][slot] {
+                let body = match body_type.unwrap_or_else(|| w.satellite_type[rng.index(10)][slot])
+                {
                     1 | 4 => Body::AsteroidBelt,
                     2 => Body::GasGiant,
                     _ => Body::Planet,
@@ -250,7 +310,11 @@ impl GameState {
                 );
                 star.planets.push(planet_id);
             }
-            if index > 0 && rng.index(100) >= content.worlds.no_special_percent {
+            star.planets.sort_by_key(|id| planets[id].orbit);
+            if index > 0
+                && !star.planets.is_empty()
+                && rng.index(100) >= content.worlds.no_special_percent
+            {
                 let eligible = |kind: usize, p: &Planet| {
                     p.body == Body::Planet
                         && match kind {
@@ -264,6 +328,9 @@ impl GameState {
                 };
                 let mut weights = content.worlds.special_weights;
                 weights[0] = 0;
+                if !legacy && wormholes >= 4 * size_rank {
+                    weights[1] = 0;
+                }
                 for k in [4, 5, 6, 7, 10] {
                     if !star.planets.iter().any(|id| eligible(k, &planets[id])) {
                         weights[k] = 0;
@@ -311,10 +378,7 @@ impl GameState {
                 u8::from(options.random_events),
                 u8::from(options.antaran_attacks)
             ),
-            council: Council::for_size(
-                size.score_rank
-                    .unwrap_or_else(|| content.score_rank(size.star_count)),
-            ),
+            council: Council::for_size(size_rank as u32),
             antarans: Default::default(),
             monsters: Default::default(),
             galaxy_events: GalacticEvents::new(options, config.seed),
@@ -409,7 +473,32 @@ impl GameState {
         for (i, home) in homes.iter().copied().enumerate() {
             let race = race_for(i);
             let owner = EmpireId(i as u32);
-            let planet_id = state.stars[&home].planets[0];
+            let planet_id = if let Some(&id) = state.stars[&home].planets.first() {
+                id
+            } else {
+                let id = PlanetId(state.next_planet_id);
+                state.next_planet_id += 1;
+                state.stars.get_mut(&home).unwrap().planets.push(id);
+                state.planets.insert(
+                    id,
+                    Planet {
+                        id,
+                        star_id: home,
+                        orbit: 0,
+                        body: Body::Planet,
+                        climate: PlanetClimate::Terran,
+                        size: PlanetSize::Medium,
+                        richness: MineralRichness::Abundant,
+                        gravity: Gravity::Normal,
+                        special: Special::None,
+                        variant: 0,
+                        soil_enriched: false,
+                        terraform_count: 0,
+                        colony_id: None,
+                    },
+                );
+                id
+            };
             let planet = state.planets.get_mut(&planet_id).unwrap();
             planet.body = Body::Planet;
             planet.climate = if race.aquatic {
@@ -563,8 +652,14 @@ impl GameState {
         state.register_contacts(false, &mut greetings);
         state.archive_reports(content, &greetings);
         state.initialize_officers(content, civilization == Civilization::Advanced);
-        state.populate_discoveries(content, &discoveries, wormholes);
+        state.populate_discoveries(content, &discoveries);
+        if founding.age == GalaxyAge::Legacy {
+            state.place_legacy_wormholes(wormholes, size_rank);
+        }
         state.populate_monsters(content, guard_sites, encounter_rng)?;
+        if founding.age != GalaxyAge::Legacy {
+            state.place_wormholes(wormholes, size_rank);
+        }
         state.record_surveys(content);
         state.encounters.initiative = founding.initiative;
         Ok(state)
@@ -624,6 +719,7 @@ impl GameState {
             .checked_add(if natives { 4 } else { 1 })
             .ok_or(CommandError::LimitReached)?;
         let id = ColonyId(next_id(&mut self.next_colony_id)?);
+        let name = self.planet_name(planet_id, true);
         let planet = self.planets.get_mut(&planet_id).unwrap();
         planet.colony_id = Some(id);
         self.outposts.remove(&planet_id);
@@ -653,6 +749,7 @@ impl GameState {
         self.colonies.insert(
             id,
             Colony {
+                completed_bases: 0,
                 establishment_notice: false,
                 occupation: Default::default(),
                 relocation: None,
@@ -660,7 +757,7 @@ impl GameState {
                 planet_id,
                 star_id: star.id,
                 owner,
-                name: format!("{} {}", star.name, planet.orbit + 1),
+                name,
                 residents,
                 growth: BTreeMap::new(),
                 paid_work: 0,

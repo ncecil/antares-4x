@@ -130,9 +130,8 @@ impl Info {
                         .max_rect(pane),
                 );
                 content.set_clip_rect(pane);
-                content.style_mut().override_font_id = Some(FontId::proportional(
-                    (p.rect.height() * 0.024).clamp(13., 22.),
-                ));
+                content.style_mut().override_font_id =
+                    Some(FontId::proportional((p.rect.height() * 0.024).max(13.)));
                 match self.tab {
                     Tab::Technology => {
                         self.library
@@ -684,8 +683,7 @@ pub fn defense(
                 }
                 let eta = g.fleet_eta_turns(c, f.id, star).unwrap_or(0);
                 let name = format!(
-                    "Fleet {} from {} · {} ships · ETA {}t",
-                    f.id.0,
+                    "Fleet from {} · {} ships · ETA {}t",
                     g.stars()[&from].name,
                     f.ships.len(),
                     eta

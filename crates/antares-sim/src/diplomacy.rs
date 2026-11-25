@@ -168,11 +168,10 @@ impl GameState {
                     r.reported = PublicRelation::War;
                 }
                 if !legacy && !self.empires[&b].eliminated {
-                    events.push(self.diplomatic_notice(
-                        a,
-                        b,
-                        format!("First contact with {}.", self.empires[&b].name),
-                    ));
+                    events.push(TurnEvent::FirstContact {
+                        observer: a,
+                        other: b,
+                    });
                 }
             }
         }

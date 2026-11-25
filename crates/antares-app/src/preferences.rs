@@ -31,7 +31,7 @@ impl Default for Preferences {
             wait: true,
             enemy_moves: false,
             expanding: false,
-            select_ships: false,
+            select_ships: true,
             animations: true,
             select_colony: false,
             relocation: false,

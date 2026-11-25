@@ -167,6 +167,58 @@ fn text_box(ui: &Ui, s: &Stage, a: &Art, caption: &Caption, page: usize, title: 
     key
 }
 
+pub fn strategic_notice(
+    ctx: &Context,
+    a: &Art,
+    title: &str,
+    body: &str,
+    colonies: bool,
+) -> (bool, bool) {
+    let modal = Modal::new("strategic help".into())
+        .frame(Frame::NONE)
+        .show(ctx, |ui| {
+            let (rect, _) = ui.allocate_exact_size(ctx.screen_rect().size(), Sense::hover());
+            let stage = Stage::new(rect);
+            let mut caption = Caption::new(ui, &stage, a, body, true, false);
+            caption.per_page = 18;
+            let id = ui.id().with(("notice page", title, body));
+            let page = ui.data(|d| d.get_temp::<usize>(id)).unwrap_or(0);
+            let key = text_box(ui, &stage, a, &caption, page, title);
+            let more = page + 1 < caption.pages();
+            let advance = if more {
+                crate::management::metal_action(ui, a, key, "Next", true).clicked()
+            } else {
+                ui.interact(key, ui.id().with("close"), Sense::click())
+                    .clicked()
+            } || crate::endgame::fresh_key(ui, Key::Enter);
+            if advance {
+                ui.data_mut(|d| {
+                    if more {
+                        d.insert_temp(id, page + 1)
+                    } else {
+                        d.remove::<usize>(id)
+                    }
+                });
+            }
+            let inspect = colonies
+                && crate::management::metal_action(
+                    ui,
+                    a,
+                    Rect::from_center_size(
+                        key.center() - vec2(key.width() * 0.93, 0.),
+                        vec2(key.width() * 0.8, key.height()),
+                    ),
+                    "Colonies",
+                    true,
+                )
+                .clicked();
+            (advance && !more, inspect)
+        });
+    (
+        modal.inner.0 || modal.should_close() || modal.inner.1,
+        modal.inner.1,
+    )
+}
 pub fn established(ui: &mut Ui, a: &Art, name: &str) -> bool {
     let stage = Stage::new(ui.max_rect());
     let mut caption = Caption::new(
@@ -307,6 +359,20 @@ impl News {
                         _ => report.turn as usize % 4,
                     };
                     format!("{}\n{}", a.antaran_threats[index], report.message)
+                } else if let Some(NewsScene::Rescue(id)) = report.scene
+                    && let Some((name, _)) = a.officer_names.get(id.0 as usize)
+                    && let Destination::System(star) = report.target
+                {
+                    let mut message =
+                        format!("Explorers at {} rescued {name}.", g.stars()[&star].name);
+                    if g.officers()
+                        .get(&id)
+                        .is_some_and(|o| o.owner == Some(g.player_empire()))
+                    {
+                        message
+                            .push_str(" You can now assign this officer from the Leaders screen.");
+                    }
+                    message
                 } else {
                     report.message.clone()
                 };

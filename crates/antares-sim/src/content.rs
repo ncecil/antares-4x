@@ -212,6 +212,8 @@ pub(crate) struct WorldRules {
     pub size_threshold: [usize; 5],
     pub minerals: [[usize; 6]; 10],
     pub gravity: [[usize; 5]; 5],
+    pub satellite_count: [[usize; 6]; 10],
+    pub orbit_weight: [[usize; 3]; 5],
     pub satellite_type: [[usize; 5]; 10],
     pub planet_group: [[usize; 5]; 6],
     pub stellar_weights: [[usize; 3]; 6],
@@ -593,6 +595,9 @@ impl ContentRegistry {
             || [&w.old_climate, &w.normal_climate]
                 .iter()
                 .any(|table| (0..4).any(|group| table.iter().all(|row| row[group] == 0)))
+            || w.satellite_type.iter().all(|row| row[0] == 2)
+            || w.satellite_count.iter().flatten().any(|&n| n > 5)
+            || w.orbit_weight.iter().flatten().any(|&n| n == 0 || n > 255)
             || w.satellite_type
                 .iter()
                 .flatten()

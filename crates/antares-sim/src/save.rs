@@ -3,7 +3,32 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, path::Path};
 use thiserror::Error;
 
-pub const SAVE_VERSION: u32 = 17;
+pub const SAVE_VERSION: u32 = 18;
+
+/// Upgrade only messages emitted by the former report formatter.
+fn keep_legacy_report(report: &mut Report) -> bool {
+    match report.target {
+        Destination::Colony(_) if report.message.starts_with("Turn ") => {
+            if let Some((_, id)) = report.message.rsplit_once(" · resident #")
+                && id
+                    .strip_suffix(" born")
+                    .is_some_and(|n| n.parse::<u32>().is_ok())
+            {
+                return false;
+            }
+        }
+        Destination::Fleet(fleet, _) => {
+            if let Some(star) = report
+                .message
+                .strip_prefix(&format!("Fleet {} arrived at ", fleet.0))
+            {
+                report.message = format!("Your fleet has arrived at {star}");
+            }
+        }
+        _ => {}
+    }
+    true
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveFile {
@@ -143,6 +168,70 @@ impl GameState {
         }
         if header.save_version == 12 {
             save.state.galaxy_events.retire_legacy_monster_warnings();
+        }
+        // Only convert the exact former generated name. Preserve player-authored names.
+        if header.save_version < 18 {
+            let stars = &save.state.stars;
+            let officers = &save.state.officers.people;
+            let migrate_rescue = |r: &mut Report| {
+                let Destination::System(star) = r.target else {
+                    return;
+                };
+                let Some(star) = stars.get(&star) else { return };
+                if r.scene.is_some() {
+                    return;
+                }
+                for officer in officers.values() {
+                    if r.message
+                        == format!(
+                            "{} · Rescued {:?} #{} · available in Officers",
+                            star.name, officer.profession, officer.id.0
+                        )
+                    {
+                        r.scene = Some(NewsScene::Rescue(officer.id));
+                        r.message = format!(
+                            "Explorers at {} rescued a stranded {:?}.",
+                            star.name, officer.profession
+                        );
+                        break;
+                    }
+                }
+            };
+            for report in &mut save.state.galaxy_events.news {
+                migrate_rescue(report);
+            }
+            for e in save.state.empires.values_mut() {
+                e.intel.reports.retain_mut(keep_legacy_report);
+                for report in &mut e.intel.reports {
+                    migrate_rescue(report);
+                }
+            }
+            for event in &mut save.state.event_log {
+                if let TurnEvent::News { report, .. } = event {
+                    migrate_rescue(report);
+                }
+            }
+            let renamed: Vec<_> = save
+                .state
+                .colonies
+                .values()
+                .filter_map(|col| {
+                    let p = save.state.planets.get(&col.planet_id)?;
+                    let star = save.state.stars.get(&p.star_id)?;
+                    (star.planets.contains(&p.id)
+                        && star
+                            .planets
+                            .iter()
+                            .all(|pid| save.state.planets.contains_key(pid))
+                        && col.name == format!("{} {}", star.name, p.orbit as u16 + 1))
+                    .then(|| (col.id, save.state.planet_name(p.id, true)))
+                })
+                .collect();
+            for (id, name) in renamed {
+                if let Some(col) = save.state.colonies.get_mut(&id) {
+                    col.name = name;
+                }
+            }
         }
         save.state.validate_monsters()?;
         save.state.validate_antarans()?;
@@ -510,7 +599,6 @@ impl GameState {
         for star in self.stars.values() {
             let mut orbits = BTreeSet::new();
             if !inside(star.position)
-                || star.planets.is_empty()
                 || !star.planets.iter().all(|id| {
                     self.planets.get(id).is_some_and(|p| {
                         p.star_id == star.id

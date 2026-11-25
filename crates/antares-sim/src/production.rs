@@ -119,6 +119,7 @@ impl GameState {
                     ));
                 }
                 match b.kind {
+                    BuildingKind::ColonyBase => self.colony_base_sites(col).next().is_some(),
                     BuildingKind::Installation => match id.as_str() {
                         "capitol" => {
                             e.race(c).government != Government::Unification
@@ -161,10 +162,20 @@ impl GameState {
             ))
         }
     }
+    pub fn colony_base_sites(&self, col: &Colony) -> impl Iterator<Item = PlanetId> + '_ {
+        self.stars[&col.star_id]
+            .planets
+            .iter()
+            .copied()
+            .filter(|id| {
+                let p = &self.planets[id];
+                p.body == Body::Planet && p.colony_id.is_none() && !self.outposts.contains_key(id)
+            })
+    }
     pub fn offers(&self, c: &ContentRegistry, col: &Colony) -> Vec<BuildItem> {
         let mut pool = Vec::new();
         for b in c.buildings.values() {
-            if matches!(b.kind, BuildingKind::ColonyBase | BuildingKind::Artificial) {
+            if b.kind == BuildingKind::Artificial {
                 pool.extend(
                     self.stars[&col.star_id]
                         .planets
@@ -291,13 +302,24 @@ impl GameState {
                 p.terraform_count += 1;
             }
             BuildingKind::ColonyBase => {
-                let planet_id = site.ok_or(CommandError::Order("Select a settlement site"))?;
-                let colony_id = self.found_colony(c, owner, planet_id)?;
-                events.push(TurnEvent::ColonyFounded {
-                    colony_id,
-                    planet_id,
-                    star_id,
+                let target = site.or_else(|| {
+                    (!self.empires[&owner].is_human)
+                        .then(|| self.colony_base_sites(col).next())
+                        .flatten()
                 });
+                if let Some(planet_id) = target {
+                    let colony_id = self.found_colony(c, owner, planet_id)?;
+                    events.push(TurnEvent::ColonyFounded {
+                        colony_id,
+                        planet_id,
+                        star_id,
+                    });
+                } else {
+                    self.colonies.get_mut(&colony).unwrap().completed_bases = col
+                        .completed_bases
+                        .checked_add(1)
+                        .ok_or(CommandError::LimitReached)?;
+                }
             }
             BuildingKind::Artificial => {
                 let site = site.ok_or(CommandError::Order("Select an orbit"))?;
@@ -390,7 +412,7 @@ impl GameState {
             let candidates = c
                 .buildings
                 .values()
-                .filter(|b| !matches!(b.kind, BuildingKind::ColonyBase | BuildingKind::Artificial))
+                .filter(|b| !matches!(b.kind, BuildingKind::Artificial | BuildingKind::ColonyBase))
                 .map(|b| BuildItem::Building(b.id.clone()))
                 .chain(
                     c.projects

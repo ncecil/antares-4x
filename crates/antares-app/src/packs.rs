@@ -63,6 +63,13 @@ impl InstalledNames {
             stars: std::mem::take(&mut atlas.system_names),
         })
     }
+    pub fn hull_plurals(&self) -> std::collections::BTreeMap<String, String> {
+        self.tech[542..548]
+            .iter()
+            .cloned()
+            .zip(self.tech[551..557].iter().cloned())
+            .collect()
+    }
     pub fn apply(&self, c: &mut ContentRegistry) {
         c.set_race_names(&self.races);
         c.set_technology_names(&self.tech[..83], &self.tech[83..295], &self.tech[295..344]);

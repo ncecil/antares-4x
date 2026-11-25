@@ -131,6 +131,24 @@ impl GameState {
             .then(|| self.galaxy_events.wormholes.get(&star).copied())
             .flatten()
     }
+    pub fn visible_wormholes(
+        &self,
+        c: &ContentRegistry,
+        owner: EmpireId,
+    ) -> impl Iterator<Item = (StarId, StarId)> + '_ {
+        let empire = self.empires.get(&owner);
+        let lore = empire.is_some() && self.lore(c, owner);
+        self.galaxy_events
+            .wormholes
+            .iter()
+            .filter_map(move |(&a, &b)| {
+                (a < b
+                    && empire.is_some_and(|e| {
+                        lore || e.explored_stars.contains(&a) || e.explored_stars.contains(&b)
+                    }))
+                .then_some((a, b))
+            })
+    }
     pub(crate) fn colony_crisis(&self, tag: &str, col: &Colony) -> bool {
         self.galaxy_events.active.get(tag).is_some_and(|e| {
             e.colony
@@ -1127,12 +1145,7 @@ impl GameState {
     pub(crate) fn flux_blocks(&self, c: &ContentRegistry, a: EmpireId) -> bool {
         self.flux() && self.empires[&a].race(c).trait_levels[29] == 0
     }
-    pub(crate) fn populate_discoveries(
-        &mut self,
-        c: &ContentRegistry,
-        draws: &[(StarId, usize)],
-        requests: usize,
-    ) {
+    pub(crate) fn populate_discoveries(&mut self, c: &ContentRegistry, draws: &[(StarId, usize)]) {
         let settled: BTreeSet<_> = self.colonies.values().map(|c| c.star_id).collect();
         let sites = &mut self.galaxy_events.discoveries;
         for &(star, kind) in draws.iter().filter(|(s, _)| !settled.contains(s)) {
@@ -1182,12 +1195,16 @@ impl GameState {
             };
             sites.insert(star, site);
         }
+    }
+    // Earlier public scenario seeds use this placement and draw sequence.
+    pub(crate) fn place_legacy_wormholes(&mut self, requests: usize, size_rank: usize) {
+        let settled: BTreeSet<_> = self.colonies.values().map(|c| c.star_id).collect();
         let mut pool: Vec<_> = self
             .stars
             .values()
             .filter(|s| {
                 !settled.contains(&s.id)
-                    && !sites.contains_key(&s.id)
+                    && !self.galaxy_events.discoveries.contains_key(&s.id)
                     && s.planets
                         .iter()
                         .any(|p| self.planets[p].body == Body::Planet)
@@ -1197,9 +1214,7 @@ impl GameState {
             })
             .map(|s| s.id)
             .collect();
-        let mut presets: Vec<_> = c.sizes.values().map(|s| s.star_count).collect();
-        presets.sort_unstable();
-        let scale = presets.partition_point(|&n| (n as usize) < self.stars.len());
+        let scale = size_rank - 1;
         for _ in 0..requests.min(4 * (scale + 1)) {
             if pool.len() < 2 {
                 break;
@@ -1219,6 +1234,49 @@ impl GameState {
                 let b = pool.swap_remove(i);
                 self.galaxy_events.wormholes.insert(a, b);
                 self.galaxy_events.wormholes.insert(b, a);
+            }
+        }
+    }
+    pub(crate) fn place_wormholes(&mut self, requests: usize, size_rank: usize) {
+        let settled: BTreeSet<_> = self.colonies.values().map(|c| c.star_id).collect();
+        let mut pool: BTreeSet<_> = self
+            .stars
+            .values()
+            .filter(|s| {
+                !settled.contains(&s.id)
+                    && !self.galaxy_events.discoveries.contains_key(&s.id)
+                    && s.planets
+                        .iter()
+                        .all(|p| self.planets[p].special == Special::None)
+                    && self.guarded_by(s.id).is_none()
+            })
+            .map(|s| s.id)
+            .collect();
+        for _ in 0..requests {
+            let starts: Vec<_> = pool
+                .iter()
+                .copied()
+                .filter(|id| id.0 != 0 && !self.stars[id].planets.is_empty())
+                .collect();
+            let Some(a) = self.galaxy_events.pick(&starts) else {
+                break;
+            };
+            let ends: Vec<_> = pool
+                .iter()
+                .copied()
+                .filter(|s| {
+                    *s != a
+                        && distance(self.stars[&a].position, self.stars[s].position)
+                            > (size_rank + 2) as f32 * PARSECS_TO_WORLD
+                })
+                .take(19)
+                .filter(|s| !self.stars[s].planets.is_empty())
+                .collect();
+            if let Some(b) = self.galaxy_events.pick(&ends) {
+                self.galaxy_events.wormholes.insert(a, b);
+                self.galaxy_events.wormholes.insert(b, a);
+                pool.remove(&a);
+                pool.remove(&b);
             }
         }
     }
@@ -1282,10 +1340,18 @@ impl GameState {
                     self.galaxy_events.discoveries.insert(star, site);
                     return Ok(());
                 }
-                format!(
-                    "Rescued {:?} #{} · available in Officers",
-                    self.officers.people[&id].profession, id.0
-                )
+                let profession = self.officers.people[&id].profession;
+                self.broadcast(
+                    Some(owner),
+                    Some(star),
+                    format!(
+                        "Explorers at {} rescued a stranded {profession:?}.",
+                        self.stars[&star].name
+                    ),
+                    Some(NewsScene::Rescue(id)),
+                    events,
+                );
+                return Ok(());
             }
         };
         self.dated_news(
@@ -1349,6 +1415,48 @@ mod tests {
                 .unwrap()
         );
         assert!(g.galaxy_events.completed.is_empty());
+    }
+    #[test]
+    fn generated_orbits_and_wormhole_endpoints_follow_the_galaxy_rules() {
+        let c = ContentRegistry::vanilla().unwrap();
+        let mut empty = false;
+        let mut gaps = false;
+        let mut pairs = 0;
+        for seed in 0..8 {
+            let g = GameState::found_empire(
+                &c,
+                GalaxyConfig {
+                    seed,
+                    size_id: "large".into(),
+                    empire_count: 8,
+                    player_race_id: "psilon".into(),
+                },
+                Civilization::Average,
+                ShipRules::Tactical,
+                Difficulty::Average,
+                CampaignOptions::default(),
+                &Founding::default(),
+            )
+            .unwrap();
+            for s in g.stars.values() {
+                empty |= s.planets.is_empty();
+                let occupied: BTreeSet<_> = s.planets.iter().map(|p| g.planets[p].orbit).collect();
+                assert_eq!(occupied.len(), s.planets.len());
+                gaps |= occupied.iter().copied().ne(0..occupied.len() as u8);
+            }
+            for (&a, &b) in &g.galaxy_events.wormholes {
+                assert_eq!(g.galaxy_events.wormholes[&b], a);
+                assert!(!g.stars[&a].planets.is_empty());
+                assert!(g.guarded_by(a).is_none());
+                assert!(g.colonies.values().all(|col| col.star_id != a));
+                assert!(
+                    distance(g.stars[&a].position, g.stars[&b].position) > 5. * PARSECS_TO_WORLD
+                );
+            }
+            pairs += g.galaxy_events.wormholes.len() / 2;
+            assert!(g.galaxy_events.wormholes.len() / 2 <= 12);
+        }
+        assert!(empty && gaps && pairs > 0);
     }
     #[test]
     fn one_turn_wormhole_uses_the_same_preview_and_physical_arrival() {

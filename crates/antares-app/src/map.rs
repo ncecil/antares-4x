@@ -29,6 +29,7 @@ pub struct StarMap {
     initial_view: bool,
     center: Vec2,
     zoom: f32,
+    max_zoom: f32,
     pub preview: Option<f32>,
     target: Option<Vec2>,
 }
@@ -63,7 +64,8 @@ impl StarMap {
             initial_view: true,
             center,
             clouds,
-            zoom: (w / 800.).clamp(1.5, 4.5),
+            zoom: (w / 800.).clamp(1., 3.),
+            max_zoom: (w / 800.).clamp(1.5, 4.),
             preview: None,
             target: None,
         }
@@ -84,12 +86,12 @@ impl StarMap {
         self.star = self.dock_origin.take();
     }
     pub fn zoom_by(&mut self, factor: f32) {
-        self.zoom = (self.zoom * factor).clamp(0.35, 8.);
+        self.zoom = (self.zoom * factor).clamp(1., self.max_zoom);
     }
     pub fn start_zoom(&mut self, inward: bool) {
         self.preview = Some(
             (self.preview.unwrap_or(self.zoom) * if inward { 1.5 } else { 1. / 1.5 })
-                .clamp(0.35, 8.),
+                .clamp(1., self.max_zoom),
         );
     }
     fn cycle(&mut self, g: &GameState, c: &ContentRegistry, fleets: bool, forward: bool) {
@@ -263,6 +265,8 @@ impl StarMap {
             self.target = None;
         }
         if let Some(target) = self.target {
+            let half = (rect.size() / (2. * fit * self.zoom)).min(vec2(w, h) * 0.5);
+            let target = target.clamp(half, vec2(w, h) - half);
             let delta = target - self.center;
             if delta.length() * fit * self.zoom < 0.6 {
                 self.center = target;
@@ -272,10 +276,10 @@ impl StarMap {
                 ui.ctx().request_repaint();
             }
         }
-        self.center = self
-            .center
-            .clamp(vec2(-w * 0.15, -h * 0.15), vec2(w * 1.15, h * 1.15));
         let scale = fit * self.zoom;
+        let world = vec2(w, h);
+        let half = (rect.size() / (2. * scale)).min(world * 0.5);
+        self.center = self.center.clamp(half, world - half);
         let center = self.center;
         let project = |point: [f32; 2]| rect.center() + (Vec2::from(point) - center) * scale;
         a.backdrop(&p, rect, self.center * scale);
@@ -327,18 +331,14 @@ impl StarMap {
             }
         }
         let cursor = r.interact_pointer_pos().or(r.hover_pos());
-        for s in g.stars().values() {
-            if let Some(exit) = g.known_wormhole(human.id, s.id)
-                && (s.id < exit || g.known_wormhole(human.id, exit).is_none())
-            {
-                let ends = [project(s.position), project(g.stars()[&exit].position)];
-                p.extend(Shape::dashed_line(
-                    &ends,
-                    Stroke::new(1.5_f32, Color32::from_rgb(153, 105, 210)),
-                    6.,
-                    4.,
-                ));
-            }
+        for (a, b) in g.visible_wormholes(c, human.id) {
+            p.line_segment(
+                [
+                    project(g.stars()[&a].position),
+                    project(g.stars()[&b].position),
+                ],
+                Stroke::new(1.5_f32, Color32::from_rgb(119, 92, 153)),
+            );
         }
         let mut hit_star = None;
         for s in g.stars().values() {
@@ -348,7 +348,8 @@ impl StarMap {
             }
             let known = g.charted(human.id, s.id);
             let in_range = selected_range.is_none_or(|range| g.in_range(human.id, s.id, range));
-            let diameter = (31. * self.zoom.sqrt()).clamp(18., 78.);
+            let unit = rect.height() / 420.;
+            let diameter = 13. * unit * self.zoom.sqrt();
             let tint = if !in_range {
                 Color32::from_gray(80)
             } else if known {
@@ -362,20 +363,6 @@ impl StarMap {
                 UV,
                 tint,
             );
-            if known {
-                let owners: BTreeSet<_> = s
-                    .planets
-                    .iter()
-                    .filter_map(|id| g.planet_survey(human.id, *id)?.owner)
-                    .collect();
-                for (n, owner) in owners.iter().enumerate() {
-                    p.circle_stroke(
-                        at,
-                        diameter * 0.42 + n as f32 * 2.,
-                        Stroke::new(1.5_f32, empire_color(&g.empires()[owner])),
-                    );
-                }
-            }
             if self.star == Some(s.id) {
                 p.circle_stroke(at, diameter * 0.55, Stroke::new(1_f32, ACCENT));
             } else if friendly.is_some() && in_range {
@@ -386,7 +373,7 @@ impl StarMap {
                 );
             }
             if let Some(name) = g.star_name(c, human.id, s.id) {
-                let height = (rect.height() * 0.023).clamp(14., 23.);
+                let height = (rect.height() * 0.023).max(10.);
                 let area = Rect::from_center_size(
                     at + vec2(0., (diameter * 0.5).max(16.) + height * 0.5),
                     vec2(150., height),
@@ -421,6 +408,12 @@ impl StarMap {
         let mut hit_fleet = None;
         let mut stacks: BTreeMap<StarId, Vec<FleetId>> = BTreeMap::new();
         let mut hit_stack = None;
+        let glyph_scale = (rect.height() / 820.).max(0.8) * self.zoom.sqrt().min(1.7);
+        let draw_eta = |at: Pos2, to: Pos2, eta: u32, color| {
+            let height = (10. * glyph_scale).max(10.);
+            let area = Rect::from_center_size(at.lerp(to, 0.5), vec2(4. * height, height));
+            a.fonts[1].paint(&p, area, &eta.to_string(), height, color);
+        };
         let mut slots = BTreeMap::<StarId, u32>::new();
         for force in g
             .monsters()
@@ -444,13 +437,7 @@ impl StarMap {
             }
             if force.eta > 0 {
                 p.line_segment([at, to], Stroke::new(1_f32, AMBER));
-                p.text(
-                    rect.left_bottom(),
-                    Align2::LEFT_TOP,
-                    format!("{}t", force.eta),
-                    FontId::monospace(12.),
-                    AMBER,
-                );
+                draw_eta(at, to, force.eta, AMBER);
             }
             if cursor.is_some_and(|pos| rect.contains(pos)) {
                 r.clone().on_hover_text(&force.name);
@@ -469,10 +456,24 @@ impl StarMap {
                         stacks.entry(id).or_default().push(f.id);
                         continue;
                     }
-                    at += vec2(24. + *slot as f32 * 26., -16.) * self.zoom.sqrt().clamp(0.9, 1.7);
+                    at += vec2(24. + *slot as f32 * 26., -16.) * glyph_scale;
                     *slot += 1;
                 }
                 FleetLocation::InTransit { .. } => {
+                    // Clear the star at departure; keep the marker tied to the fleet in deep space.
+                    if let Some(star) = g
+                        .stars()
+                        .values()
+                        .find(|s| project(s.position).distance(at) < 20. * glyph_scale)
+                    {
+                        let delta = at - project(star.position);
+                        let side = if delta.length() > 1. {
+                            delta.normalized()
+                        } else {
+                            vec2(-0.85, -0.53)
+                        };
+                        at = project(star.position) + side * 24. * glyph_scale;
+                    }
                     if let Some(destination) = g.known_route(c, human.id, f) {
                         let dest = project(g.stars()[&destination].position);
                         p.extend(Shape::dashed_line(
@@ -482,32 +483,15 @@ impl StarMap {
                             5.,
                         ));
                         if let Some(eta) = g.observed_eta(c, human.id, f, destination) {
-                            let mid = at.lerp(dest, 0.5);
-                            p.rect_filled(
-                                Rect::from_center_size(mid, vec2(32., 18.)),
-                                4.,
-                                Color32::from_rgb(20, 37, 51),
-                            );
-                            p.text(
-                                mid,
-                                Align2::CENTER_CENTER,
-                                format!("{eta}t"),
-                                FontId::monospace(11.),
-                                Color32::WHITE,
-                            );
+                            draw_eta(at, dest, eta, color);
                         }
                     }
                 }
             }
-            let marker =
-                Rect::from_center_size(at, vec2(23., 20.) * self.zoom.sqrt().clamp(0.9, 1.7));
+            let marker = Rect::from_center_size(at, vec2(23., 20.) * glyph_scale);
 
             let icon = a.fleet_icon(g.empires()[&f.owner].color_rgb);
             p.image(icon, marker.shrink(2.), UV, Color32::WHITE);
-            p.line_segment(
-                [marker.left_bottom(), marker.right_bottom()],
-                Stroke::new(2_f32, color),
-            );
             if self.fleet == Some(f.id) {
                 p.rect_stroke(
                     marker.expand(2.),
@@ -518,24 +502,10 @@ impl StarMap {
             }
             if cursor.is_some_and(|pos| marker.contains(pos)) {
                 hit_fleet = Some(f.id);
-                let label = format!(
-                    "{} / {} visible ships",
-                    g.combatant_name(f.owner),
-                    g.detected_ships(c, human.id, f).len()
-                );
-                let size = vec2(173., 22.);
-                let card = Rect::from_min_size(
-                    (marker.left_top() - vec2(size.x * 0.35, size.y + 3.))
-                        .clamp(rect.min, (rect.max - size).max(rect.min)),
-                    size,
-                );
-                p.rect_filled(card, 2., Color32::from_rgb(10, 17, 28));
-                a.fonts[2].paint(&p, card, &label, 13., Color32::LIGHT_GREEN);
             }
         }
         for (&star, ids) in &stacks {
-            let point = project(g.stars()[&star].position)
-                + vec2(79., -16.) * self.zoom.sqrt().clamp(0.9, 1.7);
+            let point = project(g.stars()[&star].position) + vec2(79., -16.) * glyph_scale;
             let badge = Rect::from_center_size(point, vec2(35., 20.));
             p.rect_filled(badge, 4., Color32::from_rgb(26, 41, 57));
             p.text(
@@ -572,9 +542,8 @@ impl StarMap {
                             {
                                 let n = g.detected_ships(c, human.id, f).len();
                                 let label = format!(
-                                    "{} fleet {} / {} visible ships",
+                                    "{} fleet / {} visible ships",
                                     g.combatant_name(f.owner),
-                                    f.id.0,
                                     n
                                 );
                                 if n > 0
@@ -621,7 +590,7 @@ impl StarMap {
                     self.preview = None;
                 }
             }
-            a.bezel(&p, rect);
+
             return cue;
         }
         if let (Some(f), Some(star)) = (friendly, hit_star) {
@@ -684,20 +653,10 @@ impl StarMap {
             self.selected_ships.clear();
             cue = Some(40);
         }
-        a.bezel(&p, rect);
+
         if hit_star.is_some() || hit_fleet.is_some() {
             r.on_hover_cursor(CursorIcon::PointingHand);
         }
-        p.text(
-            rect.right_bottom() - vec2(22., 22.),
-            Align2::RIGHT_BOTTOM,
-            format!(
-                "{:.0}%   ·   Fit galaxy (Home) · Homeworld (H)",
-                self.zoom * 100.
-            ),
-            FontId::monospace(12.),
-            MUTED,
-        );
         cue
     }
 }

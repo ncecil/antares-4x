@@ -214,8 +214,7 @@ impl FleetOps {
                                 }
                             };
                             ui.label(format!(
-                                "Fleet {} · {} detected · {location}",
-                                f.id.0,
+                                "{} ships detected · {location}",
                                 g.detected_ships(c, owner, f).len()
                             ));
                         }
@@ -532,12 +531,8 @@ impl FleetOps {
                     let ships = f.ships.iter().copied().collect();
                     let quote = g.selected_course(c, e.id, f.id, &ships, dest);
                     let label = match &quote {
-                        Ok(0) => format!("Hold fleet {} at {}", f.id.0, g.stars()[&dest].name),
-                        Ok(eta) => format!(
-                            "Send fleet {} to {} · {eta}t",
-                            f.id.0,
-                            g.stars()[&dest].name
-                        ),
+                        Ok(0) => format!("Hold fleet at {}", g.stars()[&dest].name),
+                        Ok(eta) => format!("Send fleet to {} · {eta}t", g.stars()[&dest].name),
                         Err(err) => err.to_string(),
                     };
                     if action_key(ui, a, &label, quote.is_ok()).clicked() {

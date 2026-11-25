@@ -223,11 +223,12 @@ pub fn frame_dialog<T>(
     Modal::new(Id::new(id)).frame(Frame::NONE).show(ctx, |ui| {
         let screen = ctx.screen_rect().size();
         let scale = (screen.y / 650.)
-            .clamp(1., 1.6)
+            .max(1.)
             .min((screen.x - 16.) / base.x)
             .min((screen.y - 16.) / base.y);
         let (rect, _) = ui.allocate_exact_size(base * scale, Sense::hover());
         picture(ui, &a.panels[&PanelArt::Confirmation], rect);
+        ui.style_mut().override_font_id = Some(FontId::proportional(14. * scale));
         body(ui, Panel::new(rect, vec2(313., 227.)))
     })
 }
@@ -267,7 +268,12 @@ pub fn utility_dialog<T>(
 }
 
 pub fn action_key(ui: &mut Ui, a: &Art, label: &str, enabled: bool) -> Response {
-    let h = (ui.text_style_height(&TextStyle::Body) * 1.55).max(25.);
+    let font_height = ui
+        .style()
+        .override_font_id
+        .as_ref()
+        .map_or_else(|| ui.text_style_height(&TextStyle::Body), |font| font.size);
+    let h = (font_height * 1.55).max(25.);
     let w = a.fonts[2].width(label, h * 0.61).unwrap_or_else(|| {
         ui.painter()
             .layout_no_wrap(label.into(), FontId::proportional(h * 0.61), Color32::WHITE)
@@ -345,7 +351,7 @@ pub fn session_question(ctx: &Context, a: &Art, title: &str, detail: &str) -> Op
                 ui.add(
                     Label::new(
                         RichText::new(detail)
-                            .size((r.height() * 0.24).clamp(15., 24.))
+                            .size((r.height() * 0.24).max(15.))
                             .color(Color32::WHITE),
                     )
                     .wrap(),
@@ -369,7 +375,12 @@ pub fn session_question(ctx: &Context, a: &Art, title: &str, detail: &str) -> Op
 }
 
 pub fn reading(ui: &mut Ui, a: &Art, text: &str) {
-    let h = ui.text_style_height(&TextStyle::Body).max(16.);
+    let h = ui
+        .style()
+        .override_font_id
+        .as_ref()
+        .map_or_else(|| ui.text_style_height(&TextStyle::Body), |f| f.size)
+        .max(16.);
     if let Some(lines) = a.fonts[1].wrap(text, h, ui.available_width()) {
         let (r, response) = ui.allocate_exact_size(
             vec2(ui.available_width(), (h + 4.) * lines.len() as f32),

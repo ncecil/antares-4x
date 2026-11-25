@@ -288,6 +288,19 @@ impl ContentRegistry {
                 version: manifest.version,
             });
         }
+        // Older standalone base packs inherit newly recovered generation tables.
+        let stock_worlds: toml::Value =
+            toml::from_str(include_str!("../../../data/vanilla/worlds.toml"))
+                .map_err(|e| invalid(e.to_string()))?;
+        let new_tables = ["satellite_count", "orbit_weight"];
+        for key in new_tables {
+            docs.get_mut("worlds.toml")
+                .unwrap()
+                .as_table_mut()
+                .unwrap()
+                .entry(key)
+                .or_insert_with(|| stock_worlds[key].clone());
+        }
         let mut rules = Self::read_pack(base.unwrap_or_else(|| Path::new("vanilla")), |file| {
             toml::to_string(&docs[file]).map_err(|e| invalid(format!("{file}: {e}")))
         })
@@ -309,6 +322,14 @@ impl ContentRegistry {
         }
         // M11–M17 hashed the complete merged documents, including Tech Review's
         // installed artwork indices. Retain that exact digest only for v1 readers.
+        // These defaults only affect new maps. Preserve established save identities,
+        // while keeping every authored override significant.
+        let worlds = docs.get_mut("worlds.toml").unwrap().as_table_mut().unwrap();
+        for key in new_tables {
+            if worlds[key] == stock_worlds[key] {
+                worlds.remove(key);
+            }
+        }
         rules.legacy_review_fingerprint = fingerprint(&docs)?;
         // M8–M10 already hashed this projection. Keep all other fields (including
         // simulation indices), pack versions, and their overlay order significant.

@@ -64,7 +64,12 @@ impl Construction {
                 .show(&mut rows, |ui| {
                     for d in e.library.values().filter(|d| !d.retired) {
                         let fit = &d.current.fit;
-                        let name = format!("{} · {}", fit.name, c.hulls()[&fit.hull].name);
+                        let hull_name = &c.hulls()[&fit.hull].name;
+                        let name = if fit.name == *hull_name {
+                            fit.name.clone()
+                        } else {
+                            format!("{}  /  {hull_name}", fit.name)
+                        };
                         let (row, hit) = ui.allocate_exact_size(
                             vec2(ui.available_width(), p.rect.height() / 16.),
                             Sense::click(),
@@ -73,9 +78,17 @@ impl Construction {
                             ui.painter()
                                 .rect_filled(row, 0., Color32::from_white_alpha(25));
                         }
+                        let hull = &c.hulls()[&fit.hull];
+                        let livery = Art::livery(e.color_rgb);
+                        let width = row.height() * 1.4;
+                        fitted(
+                            ui,
+                            a.ship_variant(hull, livery, livery, fit.picture_variant),
+                            Rect::from_min_size(row.min, vec2(width, row.height())),
+                        );
                         a.fonts[1].paint_aligned(
                             ui.painter(),
-                            row,
+                            Rect::from_min_max(row.min + vec2(width + 3., 0.), row.max),
                             &name,
                             row.height() * 0.84,
                             AMBER,
@@ -87,7 +100,10 @@ impl Construction {
                         }
                     }
                 });
-            metal_action(ui, a, p.area(110., 177., 93., 24.), "Cancel", true).activated()
+            if metal_action(ui, a, p.area(40., 177., 123., 24.), "New design", true).activated() {
+                self.designer = Some(super::designer::Designer::new(c, e, None));
+            }
+            metal_action(ui, a, p.area(179., 177., 93., 24.), "Cancel", true).activated()
         });
         self.choosing_design = !(self.designer.is_some() || modal.inner || modal.should_close());
     }
@@ -291,24 +307,15 @@ impl Construction {
             _ => None,
         }
         .filter(|id| e.library.contains_key(id));
-        if e.ship_rules == ShipRules::Tactical {
-            if ui
-                .put(p.area(204., 265., 113., 23.), Button::new("New design"))
-                .clicked()
-            {
-                self.designer = Some(super::designer::Designer::new(c, e, None));
-            }
-            if let Some(id) = design
-                && ui
-                    .put(p.area(343., 265., 115., 23.), Button::new("Retire design"))
-                    .clicked()
-            {
-                *command = Some(PlayerCommand::RetireDesign {
-                    colony: colony.id,
-                    id,
-                    revision: e.library[&id].current.revision,
-                });
-            }
+        if e.ship_rules == ShipRules::Tactical
+            && let Some(id) = design
+            && metal_action(ui, a, p.area(343., 265., 115., 23.), "Retire design", true).clicked()
+        {
+            *command = Some(PlayerCommand::RetireDesign {
+                colony: colony.id,
+                id,
+                revision: e.library[&id].current.revision,
+            });
         }
         let yields = match g.colony_yields(c, colony.id) {
             Ok(yields) => yields,
@@ -322,16 +329,28 @@ impl Construction {
             let name = item.label(c);
             let cost = g.project_cost(c, colony, &item).unwrap_or(0);
             if let Some(tex) = a.project(c, &item, e) {
-                fitted(ui, tex, p.area(206., 13., 78., 81.));
+                let size = tex.size_vec2();
+                let bounds = p.area(203., 9., 82., 94.);
+                let native = p.area(0., 0., size.x, size.y).size();
+                let scale = (bounds.size() / native).min_elem().min(1.);
+                picture(
+                    ui,
+                    tex,
+                    Rect::from_center_size(p.area(244., 56., 0., 0.).min, native * scale),
+                );
             }
-            p.text(ui, p.area(299., 13., 163., 26.), name, 14., AMBER);
-            p.text(
-                ui,
-                p.area(299., 41., 163., 21.),
-                format!("Cost    {cost} PP"),
-                13.,
-                Color32::WHITE,
-            );
+            let line = |rect: Rect, text: &str| {
+                a.fonts[2].paint_aligned(
+                    ui.painter(),
+                    rect,
+                    text,
+                    rect.height() * 0.9,
+                    AMBER,
+                    Align::Min,
+                )
+            };
+            line(p.area(306., 17., 157., 20.), name);
+            line(p.area(306., 43., 156., 16.), &format!("Cost Here: {cost}"));
             let queued_row = self
                 .row
                 .filter(|&i| self.queue.get(i) == Some(&item))
@@ -365,14 +384,13 @@ impl Construction {
                     None => "Awaiting industry".into(),
                 }
             };
-            p.text(ui, p.area(299., 65., 163., 25.), eta, 13., Color32::WHITE);
-            p.text(
-                ui,
-                p.area(202., 112., 261., 24.),
-                format!("Work credited   {credited} / {cost} PP"),
-                13.,
-                Color32::WHITE,
-            );
+            line(p.area(306., 60., 156., 16.), &format!("Build Time: {eta}"));
+            if credited > 0 {
+                line(
+                    p.area(306., 77., 156., 16.),
+                    &format!("Work completed: {credited}"),
+                );
+            }
             let info = match &item {
                 BuildItem::Project(id) => match c.projects()[id].kind {
                     ProjectKind::Android(job) => format!("Fixed {job:?} · 1 PP upkeep"),
@@ -410,23 +428,30 @@ impl Construction {
                     })
                     .unwrap_or_default(),
             };
-            p.text(ui, p.area(202., 138., 261., 30.), info, 12., MUTED);
-            p.text(
-                ui,
-                p.area(202., 172., 261., 25.),
-                format!("Colony industry   {production} PP / turn"),
-                12.,
-                MUTED,
-            );
-            if let Ok((_, Some(key))) = item.definition(c) {
-                p.text(
-                    ui,
-                    p.area(202., 193., 261., 18.),
-                    format!("Requires {}", c.techs()[key].name),
-                    10.,
-                    MUTED,
-                );
-            }
+            let application = match &item {
+                BuildItem::Building(k) | BuildItem::Site(k, _) => c.buildings()[k]
+                    .requires_tech
+                    .as_ref()
+                    .and_then(|k| c.techs().get(k))
+                    .and_then(|t| t.application),
+                BuildItem::Project(k) => match c.projects()[k].kind {
+                    ProjectKind::Spy => Some(166),
+                    ProjectKind::Freight => Some(69),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let body = application
+                .and_then(|i| a.help_topics.get(i as usize))
+                .map_or(info.as_str(), String::as_str);
+            let rect = p.area(207., 116., 251., 144.);
+            let mut details = ui.new_child(UiBuilder::new().max_rect(rect));
+            details.set_clip_rect(rect);
+            details.style_mut().override_font_id =
+                Some(FontId::proportional(p.area(0., 0., 1., 14.).height()));
+            ScrollArea::vertical()
+                .id_salt(("build description", name))
+                .show(&mut details, |ui| super::management::reading(ui, a, body));
             if let Some(text) = &self.warning {
                 p.text(
                     ui,
@@ -443,37 +468,14 @@ impl Construction {
                     11.,
                     MUTED,
                 );
-            } else if let BuildItem::Building(key) | BuildItem::Site(key, _) = &item
-                && let Some(body) = c.buildings()[key]
-                    .requires_tech
-                    .as_ref()
-                    .and_then(|k| c.techs().get(k))
-                    .and_then(|t| t.application)
-                    .and_then(|i| a.help_topics.get(i as usize))
-            {
-                let rect = p.area(205., 215., 254., 45.);
-                ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
-                    ScrollArea::vertical()
-                        .id_salt(("project description", key))
-                        .show(ui, |ui| {
-                            ui.label(body);
-                        });
-                });
             }
-        } else {
-            p.text(
-                ui,
-                p.area(204., 120., 256., 70.),
-                "Choose a project",
-                16.,
-                MUTED,
-            );
         }
-        p.text(
-            ui,
-            p.area(203., 305., 260., 23.),
-            format!("Build list for {}", colony.name),
-            13.,
+        let heading = p.area(205., 306., 257., 20.);
+        a.fonts[2].paint(
+            ui.painter(),
+            heading,
+            &format!("Build List for {}", colony.name),
+            heading.height() * 0.87,
             AMBER,
         );
         let mut chosen = None;

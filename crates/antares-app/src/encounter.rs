@@ -80,9 +80,8 @@ fn target_orders(
         return;
     };
     ui.label(format!(
-        "{} · Fleet {} · {} vessels",
+        "{} fleet · {} vessels",
         g.combatant_name(t.attacker),
-        t.fleet.0,
         fleet.ships.len()
     ));
     if fleet.ships.len() > 18 {
@@ -101,7 +100,7 @@ fn target_orders(
             .or_else(|| {
                 target
                     .planet
-                    .map(|p| format!("Outpost · orbit {}", g.planets()[&p].orbit + 1))
+                    .map(|p| format!("Outpost at {}", g.planet_name(p, false)))
             })
             .unwrap_or_else(|| "Open space".into());
         ui.strong(format!(
@@ -147,7 +146,7 @@ fn target_orders(
             });
         }
         for f in g.defending_fleets(target) {
-            ui.label(format!("Defending fleet {}", f.id.0));
+            ui.label("Defending fleet");
             roster(ui, g, c, a, f);
         }
         if let Some(col) = colony {

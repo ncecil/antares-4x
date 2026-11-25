@@ -368,9 +368,9 @@ pub(crate) fn animation_frame(entry: &[u8], palette: &Palette, index: usize) -> 
     Ok(still)
 }
 
-/// Read the first English variant. Bytes 0x80..0x83 stand for the rulers
+/// Read the English statement variants. Bytes 0x80..0x83 stand for the rulers
 /// and race names and are expanded by the client for the current audience.
-pub(crate) fn audience_greeting(mut data: &[u8]) -> Result<String> {
+pub(crate) fn audience_greeting(mut data: &[u8]) -> Result<(bool, Vec<String>)> {
     if word(&mut data)? != 1 || word(&mut data)? != 5202 {
         return Err(DecodeError("diplomatic statement table"));
     }
@@ -378,12 +378,20 @@ pub(crate) fn audience_greeting(mut data: &[u8]) -> Result<String> {
     if !(1..=26).contains(&row[1]) {
         return Err(DecodeError("diplomatic statement variants"));
     }
-    let bytes = &row[2..202];
-    let end = bytes
+    let lines = row[2..]
+        .as_chunks::<200>()
+        .0
         .iter()
-        .position(|&v| v == 0)
-        .ok_or(DecodeError("unterminated greeting"))?;
-    Ok(bytes[..end].iter().map(|&v| char::from(v)).collect())
+        .take(usize::from(row[1]))
+        .map(|bytes| {
+            let end = bytes
+                .iter()
+                .position(|&v| v == 0)
+                .ok_or(DecodeError("unterminated greeting"))?;
+            Ok(bytes[..end].iter().map(|&v| char::from(v)).collect())
+        })
+        .collect::<Result<_>>()?;
+    Ok((row[0] != 0, lines))
 }
 
 pub(crate) fn officer_names(mut entry: &[u8]) -> Result<Vec<(String, String)>> {

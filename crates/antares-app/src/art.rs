@@ -1,5 +1,5 @@
 pub use antares_assets::PanelArt;
-use antares_assets::{AssetAtlas, RgbaImage, ShipIconKind};
+use antares_assets::{AssetAtlas, RgbaImage};
 use antares_sim::{BuildItem, ContentRegistry, Hull};
 use eframe::egui::*;
 use std::collections::BTreeMap;
@@ -35,8 +35,11 @@ pub struct Art {
     pub relations_keys: Vec<[TextureHandle; 2]>,
     pub relations_pictures: BTreeMap<usize, TextureHandle>,
     pub ambassadors: Vec<TextureHandle>,
-    pub greetings: Vec<String>,
+    pub greetings: BTreeMap<usize, (bool, Vec<String>)>,
     pub treaty_labels: Vec<String>,
+    pub command_labels: Vec<String>,
+    pub hull_plurals: BTreeMap<String, String>,
+    pub freight_labels: Vec<String>,
     fleet_hulls: BTreeMap<(usize, usize), Vec<TextureHandle>>,
     pub council_room: Vec<TextureHandle>,
     pub council_messages: Vec<String>,
@@ -94,12 +97,12 @@ pub struct Art {
     pub yard_keys: Vec<[TextureHandle; 2]>,
     pub name_key: [TextureHandle; 2],
     pub surface_keys: Vec<[TextureHandle; 2]>,
+    pub freighter_keys: Vec<[TextureHandle; 2]>,
     pub tax_keys: Vec<[TextureHandle; 2]>,
     pub answer_keys: Vec<[TextureHandle; 2]>,
     pub citizens: Vec<TextureHandle>,
     pub housing: Vec<TextureHandle>,
     pub structures: BTreeMap<usize, TextureHandle>,
-    pub ships: Vec<TextureHandle>,
     pub stars: Vec<TextureHandle>,
     pub suns: Vec<TextureHandle>,
     pub colony_planets: Vec<TextureHandle>,
@@ -185,7 +188,7 @@ impl Art {
         }
     }
 
-    pub fn new(ctx: &Context, a: &AssetAtlas) -> Self {
+    pub fn new(ctx: &Context, a: &AssetAtlas, hull_plurals: BTreeMap<String, String>) -> Self {
         super::lettering::install_fallback(ctx);
         let buffer = |i: &RgbaImage| {
             ColorImage::from_rgba_unmultiplied([i.width as usize, i.height as usize], &i.pixels)
@@ -302,6 +305,7 @@ impl Art {
                 pixel_art(format!("System name accept {i}"), &a.name_key[i])
             }),
             surface_keys: button_textures("Colony key", &a.surface_keys),
+            freighter_keys: button_textures("Freighter quantity", &a.freighter_keys),
             tax_keys: button_textures("Tax", &a.tax_keys),
             answer_keys: button_textures("Answer", &a.answer_keys),
             data_dir: a.data_dir().to_owned(),
@@ -348,6 +352,9 @@ impl Art {
                 .collect(),
             greetings: a.greetings.clone(),
             treaty_labels: a.treaty_labels.clone(),
+            command_labels: a.command_labels.clone(),
+            hull_plurals,
+            freight_labels: a.freight_labels.clone(),
             council_room: textures("Council chamber", &a.council_room),
             council_messages: a.council_messages.clone(),
             score_portraits: textures("Eliminated ruler", &a.score_portraits),
@@ -541,10 +548,6 @@ impl Art {
                 .iter()
                 .map(|(&i, b)| (i, cropped(format!("structure {i}"), b)))
                 .collect(),
-            ships: ShipIconKind::ALL
-                .into_iter()
-                .map(|kind| pixel_art(format!("{kind:?}"), a.ship_icon(kind)))
-                .collect(),
             stars: (0..6)
                 .map(|i| upload(format!("star {i}"), a.galaxy_star(i)))
                 .collect(),
@@ -719,9 +722,7 @@ impl Art {
                     self.citizens.get(41 + empire.race(content).original_index?)
                 }
                 antares_sim::ProjectKind::Android(_) => self.citizens.get(39),
-                antares_sim::ProjectKind::Freight => {
-                    self.ships.get(ShipIconKind::Freighter as usize)
-                }
+                antares_sim::ProjectKind::Freight => self.fleet_hulls.get(&(color, color))?.get(48),
                 antares_sim::ProjectKind::Housing => self.housing.get(1),
                 antares_sim::ProjectKind::TradeGoods => self.colony_icons.get(7),
             },
@@ -855,10 +856,7 @@ impl Panel {
         Self::scene_rect(ui.max_rect())
     }
     pub fn scene_rect(space: Rect) -> Self {
-        let size = vec2(
-            space.width().min(space.height() * 2.35),
-            space.height().min(space.width() * 0.78),
-        );
+        let size = vec2(640., 480.) * (space.width() / 640.).min(space.height() / 480.);
         Self::new(
             Rect::from_center_size(space.center(), size),
             vec2(640., 480.),

@@ -176,7 +176,7 @@ impl Client {
         });
         names.apply(&mut catalog.rules);
         let setup = Setup::new(&catalog.rules);
-        let mut art = Art::new(ctx, &atlas);
+        let mut art = Art::new(ctx, &atlas, names.hull_plurals());
         art.set_portraits(ctx, catalog.portraits);
         let prefs = preferences::Preferences::read();
         let mut client = Self {

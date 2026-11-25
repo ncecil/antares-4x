@@ -1,4 +1,4 @@
-//! One stationary civilian ship owns the selector, its confirmation and landing.
+//! Civilian ships and completed colony bases share selection, confirmation and landing.
 use crate::{art::*, audio::Audio, console, inspector, management};
 use antares_sim::*;
 use eframe::egui::*;
@@ -9,9 +9,14 @@ enum Phase {
     Landing(PlanetId),
     Name(PlanetId),
 }
+#[derive(Clone, Copy)]
+pub enum SettlementSource {
+    Ship(ShipId, FleetId),
+    Base(ColonyId),
+}
 pub struct Founding {
-    ship: ShipId,
-    pub fleet: FleetId,
+    pub source: SettlementSource,
+    pub settled: Option<ColonyId>,
     pub star: StarId,
     phase: Phase,
     reserved: bool,
@@ -29,37 +34,25 @@ struct Landing {
     start: Option<f64>,
     fade: SceneFade,
 }
-impl Founding {
-    pub fn new(g: &GameState, ship: ShipId) -> Option<Self> {
-        let f = g.fleet_of(ship)?;
-        let FleetLocation::Orbiting(star) = f.location else {
-            return None;
-        };
-        let target = g.missions().get(&ship).copied();
-        Some(Self {
-            ship,
-            fleet: f.id,
-            star,
-            outpost: g.ships()[&ship].hull_id == "outpost_ship",
-            phase: target.map_or(Phase::Select, Phase::Confirm),
-            reserved: target.is_some(),
-            name: g.stars()[&star].name.clone(),
-            focus_name: true,
-            first: false,
-            landing: None,
-        })
-    }
-    pub fn has_landing(&self) -> bool {
-        self.landing.is_some()
-    }
-
-    fn selector(
-        &self,
+enum SettlementSite<'a> {
+    ColonyShip(StarId),
+    OutpostShip(StarId),
+    Base(&'a Colony),
+}
+impl SettlementSite<'_> {
+    pub fn select(
+        self,
         ctx: &Context,
         g: &GameState,
         c: &ContentRegistry,
         a: &Art,
     ) -> Option<Option<PlanetId>> {
+        let (star, outpost, source) = match self {
+            Self::ColonyShip(star) => (star, false, "colony ship"),
+            Self::OutpostShip(star) => (star, true, "outpost ship"),
+            Self::Base(colony) => (colony.star_id, false, "colony base"),
+        };
+        let base = matches!(self, Self::Base(_));
         let id = Id::new("founding selector");
         let m = Modal::new(id)
             .area(Modal::default_area(id).order(Order::Middle))
@@ -70,15 +63,7 @@ impl Founding {
                 let (rect, _) = ui.allocate_exact_size(vec2(347., 273.) * scale, Sense::hover());
                 let p = Panel::new(rect, vec2(347., 273.));
                 picture(ui, &a.panels[&PanelArt::System], rect);
-                let title = format!(
-                    "Select a world for {} at {}",
-                    if self.outpost {
-                        "outpost ship"
-                    } else {
-                        "colony ship"
-                    },
-                    g.stars()[&self.star].name
-                );
+                let title = format!("Select a world for {} at {}", source, g.stars()[&star].name);
                 management::label(
                     ui,
                     a,
@@ -90,7 +75,7 @@ impl Founding {
                 let ring = p.area(29., 59., 288., 154.);
                 let mut hover = None;
                 let mut selected = None;
-                for (body, survey) in inspector::orbital_view(ui, a, g, self.star, ring, scale) {
+                for (body, survey) in inspector::orbital_view(ui, a, g, star, ring, scale) {
                     let hit = ui.interact(body, ui.id().with(survey.planet.id), Sense::click());
                     if hit.hovered()
                         && hit.hover_pos().is_some_and(|pos| {
@@ -99,11 +84,14 @@ impl Founding {
                         || hit.has_focus()
                     {
                         let mut lines = inspector::world_lines(g, c, &survey);
-                        let legal = g.settlement_eligible(
-                            g.player_empire(),
-                            survey.planet.id,
-                            self.outpost,
-                        );
+                        let legal = match self {
+                            Self::Base(col) => {
+                                g.colony_base_sites(col).any(|id| id == survey.planet.id)
+                            }
+                            _ => {
+                                g.settlement_eligible(g.player_empire(), survey.planet.id, outpost)
+                            }
+                        };
                         if legal {
                             fitted(
                                 ui,
@@ -131,10 +119,10 @@ impl Founding {
                 }
                 // Asteroid belts fill a ring. Give outposts an unambiguous field per belt.
                 let mut x = 11.;
-                for pid in &g.stars()[&self.star].planets {
+                for pid in &g.stars()[&star].planets {
                     let planet = &g.planets()[pid];
                     if planet.body == Body::AsteroidBelt
-                        && self.outpost
+                        && outpost
                         && g.settlement_eligible(g.player_empire(), *pid, true)
                     {
                         let rect = p.area(x, 236., 72., 24.);
@@ -147,16 +135,63 @@ impl Founding {
                     }
                 }
                 let close = p.area(263., 236., 67., 23.);
-                if console::face(ui, close, close, &a.system_close, "Retain ship and close")
-                    .clicked()
+                if console::face(
+                    ui,
+                    close,
+                    close,
+                    &a.system_close,
+                    if base {
+                        "Choose next turn"
+                    } else {
+                        "Retain ship and close"
+                    },
+                )
+                .clicked()
                 {
                     Some(None)
                 } else {
                     selected
                 }
             });
-        m.inner
-            .or_else(|| (matches!(self.phase, Phase::Select) && m.should_close()).then_some(None))
+        m.inner.or_else(|| m.should_close().then_some(None))
+    }
+}
+impl Founding {
+    pub fn new(g: &GameState, ship: ShipId) -> Option<Self> {
+        let f = g.fleet_of(ship)?;
+        let FleetLocation::Orbiting(star) = f.location else {
+            return None;
+        };
+        let target = g.missions().get(&ship).copied();
+        Some(Self {
+            source: SettlementSource::Ship(ship, f.id),
+            settled: None,
+            star,
+            outpost: g.ships()[&ship].hull_id == "outpost_ship",
+            phase: target.map_or(Phase::Select, Phase::Confirm),
+            reserved: target.is_some(),
+            name: g.stars()[&star].name.clone(),
+            focus_name: true,
+            first: false,
+            landing: None,
+        })
+    }
+    pub fn base(col: &Colony) -> Self {
+        Self {
+            source: SettlementSource::Base(col.id),
+            settled: None,
+            star: col.star_id,
+            phase: Phase::Select,
+            reserved: false,
+            outpost: false,
+            name: String::new(),
+            focus_name: false,
+            first: false,
+            landing: None,
+        }
+    }
+    pub fn has_landing(&self) -> bool {
+        self.landing.is_some()
     }
 
     pub fn show(
@@ -184,7 +219,14 @@ impl Founding {
                 return Ok(false);
             }
         } else {
-            let choice = self.selector(ctx, g, c, a);
+            let site = match self.source {
+                SettlementSource::Base(id) => SettlementSite::Base(&g.colonies()[&id]),
+                SettlementSource::Ship(..) if self.outpost => {
+                    SettlementSite::OutpostShip(self.star)
+                }
+                SettlementSource::Ship(..) => SettlementSite::ColonyShip(self.star),
+            };
+            let choice = site.select(ctx, g, c, a);
             if matches!(self.phase, Phase::Select) {
                 if let Some(target) = choice {
                     if let Some(target) = target {
@@ -202,7 +244,16 @@ impl Founding {
                 let survey = g
                     .planet_survey(owner, target)
                     .ok_or("No survey for selected world")?;
-                let legal = g.settlement_eligible(owner, target, self.outpost);
+                let (legal, asset) = match self.source {
+                    SettlementSource::Base(id) => (
+                        g.colony_base_sites(&g.colonies()[&id]).any(|p| p == target),
+                        "Colony Base",
+                    ),
+                    SettlementSource::Ship(id, _) => (
+                        g.settlement_eligible(owner, target, self.outpost),
+                        g.ships()[&id].name.as_str(),
+                    ),
+                };
                 let title = if self.outpost {
                     "Establish outpost"
                 } else {
@@ -210,7 +261,7 @@ impl Founding {
                 };
                 let mut lines = inspector::world_lines(g, c, &survey);
                 lines.push(if legal {
-                    format!("Deploy {}?", g.ships()[&self.ship].name)
+                    format!("Deploy {asset}?")
                 } else {
                     "Orbit claimed. Retain vessel.".into()
                 });
@@ -221,11 +272,8 @@ impl Founding {
                         "settlement decision",
                         vec2(352., 238.),
                         |ui, p| {
-                            let heading = format!(
-                                "{title} · {} {}",
-                                g.stars()[&self.star].name,
-                                survey.planet.orbit + 1
-                            );
+                            let heading =
+                                format!("{title} / {}", g.planet_name(survey.planet.id, false));
                             let scale = p.rect.height() / 227.;
                             management::label(
                                 ui,
@@ -235,7 +283,7 @@ impl Founding {
                                 18. * scale,
                                 AMBER,
                             );
-                            let mut stats = vec![format!("Use {}", g.ships()[&self.ship].name)];
+                            let mut stats = vec![format!("Use {asset}")];
                             if !self.outpost {
                                 stats.extend([
                                     format!(
@@ -289,12 +337,15 @@ impl Founding {
                     audio.cue(41);
                 }
                 match answer {
-                    Some(false) if self.reserved => {
+                    Some(false)
+                        if self.reserved
+                            && let SettlementSource::Ship(ship, _) = self.source =>
+                    {
                         g.apply_command(
                             c,
                             owner,
                             PlayerCommand::DecideSettlement {
-                                ship: self.ship,
+                                ship,
                                 accept: false,
                             },
                         )
@@ -408,17 +459,23 @@ impl Founding {
         }
         Ok(false)
     }
-    fn land(&self, g: &mut GameState, c: &ContentRegistry, target: PlanetId) -> Result<(), String> {
-        g.apply_command(
-            c,
-            g.player_empire(),
-            PlayerCommand::LandSettler {
-                ship: self.ship,
-                target,
+    fn land(
+        &mut self,
+        g: &mut GameState,
+        c: &ContentRegistry,
+        target: PlanetId,
+    ) -> Result<(), String> {
+        let cmd = match self.source {
+            SettlementSource::Ship(ship, _) => PlayerCommand::LandSettler { ship, target },
+            SettlementSource::Base(colony) => PlayerCommand::DeployColonyBase {
+                colony,
+                planet: target,
             },
-        )
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+        };
+        g.apply_command(c, g.player_empire(), cmd)
+            .map_err(|e| e.to_string())?;
+        self.settled = g.planets()[&target].colony_id;
+        Ok(())
     }
 }
 impl Landing {
@@ -489,11 +546,7 @@ impl Landing {
                     ui,
                     a,
                     p.area(12., 6., 616., 26.),
-                    format!(
-                        "Colony established at {} {}",
-                        g.stars()[&planet.star_id].name,
-                        planet.orbit + 1
-                    ),
+                    format!("Colony established at {}", g.planet_name(planet.id, true)),
                     p.rect.height() / 29.,
                     Color32::LIGHT_BLUE,
                 );

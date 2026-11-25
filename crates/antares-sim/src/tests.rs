@@ -1195,6 +1195,53 @@ fn resident_limits_cleanup_and_refusals() {
 }
 
 #[test]
+fn old_reports_reopen_with_fleet_names_and_quiet_population_growth() {
+    let mut g = game();
+    let owner = g.player_empire;
+    let home = g.colonies[&ColonyId(0)].star_id;
+    let reports = &mut g.empires.get_mut(&owner).unwrap().intel.reports;
+    reports.clear();
+    for (target, message) in [
+        (
+            Destination::Colony(ColonyId(0)),
+            "Turn 1 · Home · resident #5 born",
+        ),
+        (
+            Destination::Fleet(FleetId(0), home),
+            "Fleet 0 arrived at Home.",
+        ),
+        (
+            Destination::Colony(ColonyId(0)),
+            "Turn 1 · Home · completed 5 freight units",
+        ),
+    ] {
+        reports.push_back(Report {
+            target,
+            message: message.into(),
+            turn: 1,
+            scene: None,
+            incursion: false,
+        });
+    }
+    let mut old: serde_json::Value = serde_json::from_str(&g.save_to_json().unwrap()).unwrap();
+    old["save_version"] = 17.into();
+    let restored = GameState::load_from_json(&old.to_string()).unwrap();
+    let messages: Vec<_> = restored.empires[&owner]
+        .intel
+        .reports
+        .iter()
+        .map(|r| r.message.as_str())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "Your fleet has arrived at Home.",
+            "Turn 1 · Home · completed 5 freight units"
+        ]
+    );
+}
+
+#[test]
 fn migrate_v1_with_partial_project_and_continue() {
     let mut g = game();
     let id = ColonyId(0);
@@ -1822,7 +1869,11 @@ fn indexed_products_have_the_reference_price_consumer_and_completion() {
                 target.orbit = 4;
                 g.planets.insert(site, target);
                 g.stars.get_mut(&star).unwrap().planets.push(site);
-                BuildItem::Site(key.into(), site)
+                if b.kind == BuildingKind::ColonyBase {
+                    BuildItem::Building(key.into())
+                } else {
+                    BuildItem::Site(key.into(), site)
+                }
             }
             _ => BuildItem::Building(key.into()),
         };
@@ -1857,7 +1908,21 @@ fn indexed_products_have_the_reference_price_consumer_and_completion() {
                     cost + 250
                 );
             }
-            "settlement" | "create_orbit" => {
+            "settlement" => {
+                assert_eq!(g.colonies[&home].completed_bases, 1);
+                let site = *g.stars[&star].planets.last().unwrap();
+                assert!(g.planets[&site].colony_id.is_none());
+                run(
+                    &mut g,
+                    PlayerCommand::DeployColonyBase {
+                        colony: home,
+                        planet: site,
+                    },
+                );
+                assert!(g.planets[&site].colony_id.is_some());
+                assert_eq!(g.colonies[&home].completed_bases, 0);
+            }
+            "create_orbit" => {
                 let BuildItem::Site(_, site) = item else {
                     unreachable!()
                 };
@@ -4288,7 +4353,7 @@ fn named_landing_preserves_the_other_ships_and_the_first_visit_on_reload() {
     assert_eq!(g.ships, ships);
     assert_eq!(g.empires[&g.player_empire].treasury, cash);
     assert_eq!(g.stars[&star].name, "Étoile 星");
-    assert_eq!(g.colonies[&colony].name, "Étoile 星 1");
+    assert_eq!(g.colonies[&colony].name, "Étoile 星 Prime");
     assert!(g.colonies[&colony].establishment_notice);
     for state in [&mut g, &mut loaded] {
         run(state, PlayerCommand::AcknowledgeSettlement { colony });
