@@ -49,6 +49,9 @@ pub struct Battlefield {
     pan: Vec2,
 }
 impl Battlefield {
+    pub fn feedback_view(&self) -> serde_json::Value {
+        serde_json::json!({"selected":self.selected, "target":self.aimed, "detail":self.detail, "banks":self.bank_selection, "options":self.options, "battle_log":self.history, "scan":self.scan})
+    }
     pub fn show(
         &mut self,
         ctx: &Context,

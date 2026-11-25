@@ -219,6 +219,7 @@ pub fn frame_dialog<T>(
     base: Vec2,
     body: impl FnOnce(&mut Ui, Panel) -> T,
 ) -> ModalResponse<T> {
+    crate::feedback::dialog(ctx, id);
     Modal::new(Id::new(id)).frame(Frame::NONE).show(ctx, |ui| {
         let screen = ctx.screen_rect().size();
         let scale = (screen.y / 650.)

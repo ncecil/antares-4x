@@ -2,6 +2,8 @@
 use super::*;
 
 pub struct Locate {
+    feedback: feedback::Feedback,
+    recovery_feedback: bool,
     catalog: Option<packs::Catalog>,
     cli: Cli,
     directory: String,
@@ -20,6 +22,10 @@ impl Locate {
             .or_else(|| std::env::var_os("ANTARES_DATA_DIR").map(PathBuf::from))
             .or(stored);
         let mut app = Self {
+            feedback: Default::default(),
+            recovery_feedback: preferences::Preferences::read()
+                .unwrap_or_default()
+                .feedback_capture,
             catalog: Some(catalog),
             directory: path
                 .as_deref()
@@ -83,8 +89,20 @@ impl Locate {
 }
 impl eframe::App for Locate {
     fn update(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
+        let enabled = self
+            .client
+            .as_ref()
+            .map_or(self.recovery_feedback, |c| c.preferences.feedback_capture);
+        if !self.feedback.before(ctx, enabled, self.client.as_ref()) {
+            self.game_ui(ctx, frame);
+        }
+        self.feedback.after(ctx);
+    }
+}
+impl Locate {
+    fn game_ui(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
         if let Some(client) = &mut self.client {
-            client.update(ctx, frame);
+            eframe::App::update(client, ctx, frame);
             return;
         }
         CentralPanel::default().frame(Frame::NONE.fill(Color32::from_rgb(12, 20, 28))).show(ctx, |ui| {

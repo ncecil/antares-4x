@@ -17,6 +17,7 @@ mod designer;
 mod diplomacy;
 mod encounter;
 mod endgame;
+mod feedback;
 mod fleet;
 mod fleet_ops;
 mod founding;

@@ -934,6 +934,7 @@ pub fn plate(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash, label: &str) -> 
     let response = ui
         .interact(rect, ui.id().with(id), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
+    crate::feedback::hover(&response, label);
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), label));
     if !ui.is_enabled() || response.is_pointer_button_down_on() {
         ui.painter()

@@ -215,6 +215,9 @@ pub fn system(
                 && resp.hover_pos().is_some_and(|pos| {
                     ((pos - area.center()) / (area.size() * 0.5)).length_sq() <= 1.
                 });
+            if hovering {
+                crate::feedback::hover(&resp, &format!("Planet {}", planet.id.0));
+            }
             if hovering || map.remembered.get(&id) == Some(&planet.id) {
                 fitted(
                     ui,

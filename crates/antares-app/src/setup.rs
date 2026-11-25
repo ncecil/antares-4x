@@ -67,6 +67,9 @@ impl Setup {
             seed: String::new(),
         }
     }
+    pub(super) fn feedback_view(&self) -> serde_json::Value {
+        serde_json::json!({"screen": format!("{:?}", self.page), "race": self.race, "seed": self.seed, "galaxy_size": self.size})
+    }
     pub(super) fn generate(&self, content: &ContentRegistry) -> Result<GameState, String> {
         let seed = match self.seed.trim() {
             "" => SystemTime::now()

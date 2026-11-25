@@ -65,6 +65,67 @@ pub struct Campaign {
     feed: VecDeque<Report>,
 }
 impl Campaign {
+    pub fn feedback_view(&self) -> serde_json::Value {
+        let (base, colony) = match &self.screen {
+            Screen::Galaxy => ("Galaxy", None),
+            Screen::Colonies => ("Colonies", None),
+            Screen::Colony(id) => ("Colony", Some(*id)),
+            Screen::Build(yard) => (
+                if yard.designer.is_some() {
+                    "Ship designer"
+                } else {
+                    "Construction"
+                },
+                Some(yard.colony),
+            ),
+        };
+        let mut overlays = Vec::new();
+        for (visible, name) in [
+            (
+                matches!(self.screen, Screen::Galaxy)
+                    && self.map.star.is_some()
+                    && self.map.fleet.is_none(),
+                "System",
+            ),
+            (self.map.fleet.is_some(), "Fleet"),
+            (self.ops.is_some(), "Fleet Operations"),
+            (self.prospects.is_some(), "Planets"),
+            (self.info.open, "Info"),
+            (self.accounts.is_some(), "Accounts"),
+            (self.defense.is_some(), "Defense"),
+            (self.detail.is_some(), "Ship detail"),
+            (self.officers.is_some(), "Officers"),
+            (self.diplomacy.is_some(), "Diplomacy"),
+            (self.officer_offer.is_some(), "Officer offer"),
+            (self.research, "Research"),
+            (self.breakthrough, "Mutation"),
+            (!self.discoveries.is_empty(), "Discovery"),
+            (self.summary.is_some(), "Turn Summary"),
+            (!self.surveys.is_empty(), "Survey"),
+            (self.founding.is_some(), "Colony founding"),
+            (self.game.ending().is_some(), "Ending"),
+            (self.game.council().meeting.is_some(), "Council"),
+            (self.game.pending_news().is_some(), "News"),
+            (self.help.is_some(), "Help"),
+            (self.game_menu.open, "Game menu"),
+        ] {
+            if visible {
+                overlays.push(name);
+            }
+        }
+        if let Some(encounter) = self.game.encounter() {
+            overlays.push(match encounter {
+                Encounter::Tactical(_) => "Tactical battle",
+                Encounter::Orbit(_) => "Orbital decision",
+                Encounter::Targets(_) => "Encounter targets",
+                Encounter::Result(_) => "Battle result",
+            });
+        }
+        serde_json::json!({"screen":base, "overlays":overlays, "turn": self.game.turn(),
+            "campaign": self.game.campaign_id(), "star":self.map.star, "fleet":self.map.fleet,
+            "colony":colony, "selected_ships":self.map.selected_ships, "selected_residents":self.surface.residents,
+            "ship_detail":self.detail, "tactical":self.game.encounter().and_then(|enc| matches!(enc, Encounter::Tactical(_)).then(||self.battlefield.feedback_view()))})
+    }
     pub fn save_slot(
         &self,
         slots: &mut super::slots::Slots,

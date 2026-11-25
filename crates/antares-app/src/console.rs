@@ -52,6 +52,7 @@ pub fn face(
     label: &str,
 ) -> Response {
     let response = ui.interact(hit, ui.id().with(label), Sense::click());
+    crate::feedback::hover(&response, label);
     let held = response.is_pointer_button_down_on() && response.contains_pointer();
     let tint = if ui.is_enabled() {
         Color32::WHITE

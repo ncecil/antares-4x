@@ -2,6 +2,14 @@
 
 This file tracks what is currently playable in Antares and how to launch and test the latest milestone.
 
+## Leave feedback during play
+
+Press **F12** while pointing at anything you want to discuss. Speak when the recording indicator appears, then press **F12** again to save. You can keep playing while speaking. **Shift+F12** opens a typed note over the captured frame. **Ctrl+Enter** saves the text and **Escape** discards the draft.
+
+Each launch groups its notes under `~/.local/share/antares/feedback/session-…/note-…/` (or the active Antares profile). A note contains the window screenshot with a ring at the pointer, screen and selection context, and the ordinary loadable `campaign.json` when a campaign exists. Voice notes keep `voice.wav` and a local `transcript.txt` when transcription succeeds. You can ask for a review of the latest session by name or folder.
+
+Capture is enabled by default. To turn it off, open **Game → Settings → Playtest feedback**, clear the checkbox, choose **Accept**, then **Return**. Recording starts only when you press F12. On Linux, voice uses `parec` on the default microphone and Voxtype with a local Whisper model. The typed route also works when microphone capture is unavailable.
+
 ## Milestone Status
 
 | Milestone | Status | Playable Summary |

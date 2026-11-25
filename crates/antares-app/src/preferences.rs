@@ -22,6 +22,7 @@ pub struct Preferences {
     pub delete_products: bool,
     pub autosave: bool,
     pub serious: bool,
+    pub feedback_capture: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -38,6 +39,7 @@ impl Default for Preferences {
             delete_products: false,
             autosave: true,
             serious: false,
+            feedback_capture: true,
         }
     }
 }
@@ -136,7 +138,13 @@ impl Preferences {
                 initiative,
                 "Order ships by initiative in tactical combat.",
             ),
+            (
+                "Playtest feedback",
+                &mut self.feedback_capture,
+                "F12 records a voice note. Shift+F12 opens a typed note.",
+            ),
         ];
+        crate::feedback::dialog(ctx, "Game settings");
         let modal = Modal::new("campaign preferences".into())
             .frame(Frame::NONE)
             .show(ctx, |ui| {
@@ -197,6 +205,15 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn feedback_defaults_on_for_existing_profiles_and_remembers_opt_out() {
+        let mut prefs: Preferences = serde_json::from_str(r#"{"animations":false}"#).unwrap();
+        assert!(prefs.feedback_capture);
+        prefs.feedback_capture = false;
+        let restored: Preferences =
+            serde_json::from_value(serde_json::to_value(prefs).unwrap()).unwrap();
+        assert!(!restored.feedback_capture);
+    }
     #[test]
     fn autosave_uses_the_stardate_before_advancing() {
         let mut prefs = Preferences::default();
