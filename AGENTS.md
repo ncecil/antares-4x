@@ -60,6 +60,15 @@ Verify **gameplay correctness, determinism, and playable UX** — not DOS memory
 - **What we do NOT build:** No DOSBox automation, no x86 register comparators, no shadow C/Rust lockstep harnesses, no memory-byte parity tests.
 - **Human playtest gate:** Every milestone ends with Nick playtesting the running binary for ~10 minutes using `PLAYTEST.md`. Always update `PLAYTEST.md` on the final UI/integration ticket of a milestone with exact launch commands and what to try.
 
+### Working from Nick’s playtest feedback
+
+Nick can press **F12** to leave a voice note or **Shift+F12** to type one. Each game launch that captures feedback creates a session in the active player profile. [Player controls and settings](PLAYTEST.md#leave-feedback-during-play)
+
+- **Find the notes.** Use the session Nick names. For “my latest feedback,” use the most recent session with saved notes in `$ANTARES_PROFILE_DIR/feedback/`. When the override is unset, the root is `${XDG_DATA_HOME:-$HOME/.local/share}/antares/feedback/`. Session folders are named `session-<unix-ms>-<suffix>`. Read the numbered `note-*` folders in order. Agent QA profiles under `.local/playtests/` contain separate test captures.
+- **Read each note in context.** Read `note.txt` for typed feedback or `transcript.txt` for voice. Listen to the local `voice.wav` if the transcript is missing or ambiguous. Open `screen.png` at its captured size. The ring marks the pointer when recording began. Use `context.json` for the screen, open dialogs, hovered control, selected objects, window dimensions and active packs. A phrase like “these buttons” can refer to the whole row around the pointer.
+- **Reproduce and verify.** When present, `campaign.json` is a loadable save. Launch the client with `--save /absolute/path/to/note-001/campaign.json` and the recorded `--base-pack` and ordered `--pack` arguments when applicable. Reopen the depicted panel and match the window size for the comparison. Title and setup feedback can be reached directly from launch. Use a disposable profile and working directory for replays so Nick’s saves and preferences stay intact.
+- **Report back by screen.** When Nick asks for fixes, group related notes by screen, implement the requested changes, and exercise the affected interactions in the running client. Cite the session and note numbers alongside what changed, what you verified, and anything still open. Keep the original captures, recordings, transcripts and saves local and out of Git.
+
 ---
 
 ## 5. Copyright, Assets & Repository Hygiene
