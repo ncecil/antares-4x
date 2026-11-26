@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, path::Path};
 use thiserror::Error;
 
-pub const SAVE_VERSION: u32 = 19;
+pub const SAVE_VERSION: u32 = 20;
 
 /// Upgrade only messages emitted by the former report formatter.
 fn keep_legacy_report(report: &mut Report) -> bool {
@@ -330,6 +330,34 @@ impl GameState {
         save.state.validate_networks()?;
         save.state.validate_council()?;
         save.state.validate_officers(content)?;
+        if (13..20).contains(&header.save_version) {
+            // A guardian could destroy the discovering fleet before the old end-turn
+            // survey pass. An uncleared stationary site still has its original worlds.
+            let mut missing = Vec::new();
+            for force in save
+                .state
+                .monsters
+                .forces
+                .values()
+                .filter(|f| f.stationary_guard() && !f.ships.is_empty())
+            {
+                let planets = &save.state.stars[&force.star].planets;
+                for empire in save.state.empires.values() {
+                    if empire.explored_stars.contains(&force.star)
+                        && planets.iter().all(|p| !empire.surveys.contains_key(p))
+                        && planets.iter().all(|p| {
+                            save.state.planets[p].colony_id.is_none()
+                                && !save.state.outposts.contains_key(p)
+                        })
+                    {
+                        missing.push((empire.id, force.star));
+                    }
+                }
+            }
+            for (owner, star) in missing {
+                save.state.record_system_survey(owner, star);
+            }
+        }
         Ok(save.state)
     }
 

@@ -749,14 +749,22 @@ impl AssetAtlas {
             ("bar_status", 45),
             ("bar_planet", 88),
             ("bar_monster", 89),
-            ("move_small", 32),
-            ("move_medium", 33),
-            ("move_large", 34),
             ("cloak", 49),
         ] {
             combat_effects.insert(
                 name.to_string(),
                 combat_ui.decode(index, |e| lbx::animation_frames(e, &colors))?,
+            );
+        }
+        // The current-ship cursor paints four independent pictures directly.
+        for (name, index) in [("move_small", 32), ("move_medium", 33), ("move_large", 34)] {
+            combat_effects.insert(
+                name.into(),
+                combat_ui.decode(index, |entry| {
+                    (0..4)
+                        .map(|frame| lbx::decode_keyframe(entry, &colors, frame))
+                        .collect()
+                })?,
             );
         }
         for (name, file, index) in [
@@ -1257,7 +1265,7 @@ impl AssetAtlas {
                 .archive("COLSYSDI.LBX")?
                 .sprites(&colony_palette, (11..61).chain([62, 63]))?,
             orbital_planets: buffer.sprites(&palette, 92..142)?,
-            fleet_markers: buffer.sprites(&palette, 205..237)?,
+            fleet_markers: buffer.sprites(&palette, 205..265)?,
             suns: buffer.sprites(&palette, 83..89)?,
             planets: install
                 .archive("PLANETS.LBX")?

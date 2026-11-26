@@ -115,14 +115,17 @@ impl GameState {
             sites.extend(self.stars.keys().map(|star| (e.id, *star)));
         }
         for (owner, star) in sites {
-            for id in &self.stars[&star].planets {
-                let survey = self.observe_planet(&self.planets[id]);
-                self.empires
-                    .get_mut(&owner)
-                    .unwrap()
-                    .surveys
-                    .insert(*id, survey);
-            }
+            self.record_system_survey(owner, star);
+        }
+    }
+    pub(crate) fn record_system_survey(&mut self, owner: EmpireId, star: StarId) {
+        for id in &self.stars[&star].planets {
+            let survey = self.observe_planet(&self.planets[id]);
+            self.empires
+                .get_mut(&owner)
+                .unwrap()
+                .surveys
+                .insert(*id, survey);
         }
     }
 }
@@ -135,6 +138,15 @@ impl GameState {
         };
         if f.owner == owner || observer.race(c).trait_levels[27] > 0 {
             return f.ships.clone();
+        }
+        if let Some(force) = self.monsters.forces.get(&f.owner)
+            && force.stationary_guard()
+        {
+            return if observer.explored_stars.contains(&force.star) {
+                f.ships.clone()
+            } else {
+                Vec::new()
+            };
         }
         let cloaked_race = self
             .empires

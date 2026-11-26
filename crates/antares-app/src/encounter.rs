@@ -37,7 +37,12 @@ pub fn show(
             return;
         }
         Encounter::Result(r) => {
-            occupation::survivors(ctx, g, c, a, r, cmd);
+            if g.empires()[&g.player_empire()].ship_rules == ShipRules::Tactical {
+                *cmd = Some(PlayerCommand::AcknowledgeBattle);
+                ctx.request_repaint();
+            } else {
+                occupation::survivors(ctx, g, c, a, r, cmd);
+            }
             return;
         }
         _ => {}

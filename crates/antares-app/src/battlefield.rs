@@ -305,6 +305,30 @@ impl Battlefield {
         }
         let native_scale =
             (ctx.screen_rect().height() / 480.).min(ctx.screen_rect().width() / 640.);
+        if self.zoom == 0. {
+            self.zoom = 1.;
+        }
+        let screen = ctx.screen_rect();
+        let background = ctx.layer_painter(LayerId::background());
+        let space = &a.battle_space[usize::from(b.nebula)];
+        let cover = (screen.size() / space.size_vec2()).max_elem();
+        let uv_size = screen.size() / (space.size_vec2() * cover);
+        background.image(
+            space.id(),
+            screen,
+            Rect::from_center_size(pos2(0.5, 0.5), uv_size),
+            Color32::WHITE,
+        );
+        for (layer, depth) in a.battle_stars.iter().zip([0.32, 0.55]) {
+            let tile = layer.size_vec2() * native_scale * self.zoom;
+            let uv =
+                Rect::from_min_size((-self.pan * depth / tile).to_pos2(), screen.size() / tile);
+            background.image(layer.id(), screen, uv, Color32::from_white_alpha(70));
+        }
+        let sprite_tick = if animations { (now * 7.) as usize } else { 0 };
+        if animations {
+            ctx.request_repaint_after(Duration::from_millis(70));
+        }
         let draw_console = |ui: &mut Ui| {
             let area = ui.max_rect();
             let size = vec2(
@@ -719,7 +743,8 @@ impl Battlefield {
             }
         };
         TopBottomPanel::bottom("battle console")
-            .frame(Frame::NONE.fill(Color32::BLACK))
+            .show_separator_line(false)
+            .frame(Frame::NONE)
             .exact_height(
                 (ctx.screen_rect().height() / 480.).min(ctx.screen_rect().width() / 640.) * 129.,
             )
@@ -971,9 +996,6 @@ impl Battlefield {
             if response.dragged() {
                 self.pan += response.drag_delta();
             }
-            if self.zoom == 0. {
-                self.zoom = 1.
-            }
             if response.hovered() && ui.input(|i| i.smooth_scroll_delta.y) != 0. {
                 self.zoom = (self.zoom * (ui.input(|i| i.smooth_scroll_delta.y) * 0.004).exp())
                     .clamp(0.05, 4.);
@@ -1037,27 +1059,6 @@ impl Battlefield {
                     ctx.request_repaint();
                 }
             }
-            let scale = unit / 20.;
-            for (idx, depth) in [(usize::from(b.nebula) * 3, 0.15), (1, 0.32), (2, 0.55)] {
-                let tex = &a.battle_space[idx];
-                let tile = tex.size_vec2() * scale;
-                let offset = self.pan * depth;
-                let first = r.min
-                    + vec2(
-                        offset.x.rem_euclid(tile.x) - tile.x,
-                        offset.y.rem_euclid(tile.y) - tile.y,
-                    );
-                for y in 0..=(r.height() / tile.y).ceil() as i32 + 1 {
-                    for x in 0..=(r.width() / tile.x).ceil() as i32 + 1 {
-                        p.image(
-                            tex.id(),
-                            Rect::from_min_size(first + tile * vec2(x as f32, y as f32), tile),
-                            crate::art::UV,
-                            Color32::WHITE,
-                        );
-                    }
-                }
-            }
             if let Some(center) = b.antares_planet {
                 let rect = Rect::from_center_size(
                     at(center) + Vec2::splat(2.5 * unit),
@@ -1104,7 +1105,7 @@ impl Battlefield {
                     let size = active.width() as f32;
                     let cursor=match active.width(){1=>"move_small",2=>"move_medium",_=>"move_large"};
                     if let Some(frames)=a.combat_effects.get(cursor){
-                        let frame=&frames[((now*9.) as usize)%frames.len()];
+                        let frame=&frames[sprite_tick % 4];
                         p.image(frame.id(),Rect::from_center_size(at(cell)+Vec2::splat((size-1.)*unit/2.),frame.size_vec2()*unit/20.),crate::art::UV,Color32::WHITE);
                     }
                 } else if let Some(t) = hovered
@@ -1144,17 +1145,9 @@ impl Battlefield {
                     (at(s.position), s.facing)
                 };
                 let pt = location + Vec2::splat((s.width() - 1) as f32 * unit / 2.);
-                let col = if s.owner == human {
-                    ACCENT
-                } else {
-                    Color32::from_rgb(250, 140, 105)
-                };
-
-                let phase = if animations {
-                    ((now * 7.) as usize + s.id.0) % 4
-                } else {
-                    0
-                };
+                let phase = if animations && !s.reserved && !s.systems.captured {
+                    [1, 2, 3, 2][(sprite_tick + s.id.0) % 4]
+                } else { 0 };
                 let folded = fold(direction) + phase;
                 let Some(tex) = hull(g, c, a, s, folded) else {
                     continue;
@@ -1192,12 +1185,16 @@ impl Battlefield {
                     let img=&frames[((now*8.) as usize)%frames.len()];
                     p.image(img.id(),Rect::from_center_size(pt,Vec2::splat(size.max(unit)*1.15)),crate::art::UV,Color32::from_white_alpha(148));
                 }
-                if s.id == active.id || Some(s.id) == self.selected {
-                    p.circle_stroke(
-                        pt,
-                        size * 0.55,
-                        Stroke::new(if s.id == active.id { 2.5_f32 } else { 1.2_f32 }, col),
-                    );
+                if s.id == active.id && friendly && s.live() {
+                    let (key, offset) = match s.width() {
+                        1 => ("move_small", vec2(-3., -3.)),
+                        2 => ("move_medium", vec2(-5., -4.)),
+                        _ => ("move_large", vec2(-8., -8.)),
+                    };
+                    let frames = &a.combat_effects[key];
+                    let marker = &frames[sprite_tick % 4];
+                    let corner = location - Vec2::splat(unit / 2.) + offset * unit / 20.;
+                    p.image(marker.id(), Rect::from_min_size(corner, marker.size_vec2() * unit / 20.), crate::art::UV, Color32::WHITE);
                 }
                 if self.show_shields && s.shield_max > 0 {
                     display::shields(&p, s, pt, size * 0.65);

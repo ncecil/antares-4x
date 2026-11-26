@@ -202,18 +202,30 @@ fn technology_labels_require_the_complete_installed_table() {
 #[test]
 fn combat_animation_keeps_engine_deltas_only_within_one_heading() {
     let mut entry = Vec::new();
-    for word in [2u16, 1, 0, 5, 0, 0x100] {
+    for word in [2u16, 1, 0, 5, 0, 0] {
         entry.extend(word.to_le_bytes());
     }
-    for offset in [36u32, 38, 40, 42, 44, 46] {
-        entry.extend(offset.to_le_bytes());
+    // Paint the hull, add the engine, erase the engine, skip both,
+    // then start another facing with only its right-hand pixel.
+    let runs = [(1, 0, 1), (1, 1, 2), (1, 1, 0), (0, 0, 0), (1, 1, 2)];
+    let mut payload = Vec::new();
+    for (len, skip, ink) in runs {
+        entry.extend((36 + payload.len() as u32).to_le_bytes());
+        payload.extend([1, 0, 0, 0]);
+        if len != 0 {
+            payload.extend([len, 0, skip, 0, ink, 0]);
+        }
+        payload.extend([0, 0, 232, 3]);
     }
-    entry.extend([1, 0, 0, 2, 0, 0, 0, 0, 0, 2]);
+    entry.extend((36 + payload.len() as u32).to_le_bytes());
+    entry.extend(payload);
     let mut palette = [[0; 4]; 256];
     palette[1] = [255, 0, 0, 255];
     palette[2] = [0, 255, 0, 255];
+    palette[0] = [0, 0, 0, 255];
     let frames = lbx::combat_frames(&entry, &palette).unwrap();
-    assert_eq!(frames[3].pixels, [palette[1], palette[2]].concat());
+    assert_eq!(frames[1].pixels, [palette[1], palette[2]].concat());
+    assert_eq!(frames[3].pixels, [palette[1], [0; 4]].concat());
     assert_eq!(frames[4].pixels, [[0; 4], palette[2]].concat());
     entry.pop();
     assert!(lbx::combat_frames(&entry, &palette).is_err());

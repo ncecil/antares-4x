@@ -4061,7 +4061,10 @@ fn selected_course_moves_exactly_the_quoted_group_and_resumes() {
         .stars
         .keys()
         .copied()
-        .find(|at| base.selected_course(c, owner, id, &all, *at).is_ok())
+        .find(|at| {
+            base.selected_course(c, owner, id, &all, *at)
+                .is_ok_and(|eta| eta > 0)
+        })
         .unwrap();
     for n in [1, 2, all.len()] {
         let mut g = base.clone();
@@ -4122,6 +4125,45 @@ fn selected_course_moves_exactly_the_quoted_group_and_resumes() {
 }
 
 #[test]
+fn losing_the_orion_scout_preserves_the_survey_and_reveals_the_guardian() {
+    let mut g = game();
+    let c = pack();
+    let viewer = g.player_empire;
+    let orion = g.monsters.orion.unwrap();
+    let scout = g.fleets.values().find(|f| f.owner == viewer).unwrap().id;
+    let guardian = g.guarded_by(orion).unwrap().fleet.clone();
+    // Inside scanner coverage, before any explorer has visited.
+    g.fleets.get_mut(&scout).unwrap().position = g.stars[&orion].position;
+    assert!(g.detected_ships(c, viewer, &guardian).is_empty());
+    let mut events = vec![];
+    g.arrive(c, scout, orion, &mut events).unwrap();
+    let ids = g.stars[&orion].planets.clone();
+    let seen: Vec<_> = ids
+        .iter()
+        .map(|id| g.planet_survey(viewer, *id).unwrap())
+        .collect();
+    let lost = g.fleets.remove(&scout).unwrap();
+    for ship in lost.ships {
+        g.ships.remove(&ship);
+    }
+    assert!(!g.observes_system(viewer, orion));
+    assert_eq!(g.detected_ships(c, viewer, &guardian), guardian.ships);
+    for (id, expected) in ids.iter().zip(&seen) {
+        assert_eq!(g.planet_survey(viewer, *id).as_ref(), Some(expected));
+    }
+    let mut legacy: serde_json::Value = serde_json::from_str(&g.save_to_json().unwrap()).unwrap();
+    legacy["save_version"] = 19.into();
+    let surveys = legacy["state"]["empires"][viewer.0.to_string()]["surveys"]
+        .as_object_mut()
+        .unwrap();
+    for id in &ids {
+        surveys.remove(&id.0.to_string());
+    }
+    let loaded = GameState::load_from_json(&legacy.to_string()).unwrap();
+    assert_eq!(loaded, g);
+}
+
+#[test]
 fn selected_course_refusals_preserve_the_source_fleet() {
     let c = pack();
     let mut g = game();
@@ -4141,9 +4183,22 @@ fn selected_course_refusals_preserve_the_source_fleet() {
     g.stars.get_mut(&at).unwrap().position =
         [position[0] + (short + 0.25) * PARSECS_TO_WORLD, position[1]];
     assert!(g.selected_course(c, owner, fleet, &extended, at).is_ok());
+    let before = g.clone();
+    assert_eq!(g.selected_course(c, owner, fleet, &extended, origin), Ok(0));
+    assert!(
+        run(
+            &mut g,
+            PlayerCommand::MoveShips {
+                fleet,
+                ships: extended.clone(),
+                destination: origin,
+            }
+        )
+        .is_empty()
+    );
+    assert_eq!(g, before);
     for (actor, ships, destination) in [
         (owner, mixed, at),
-        (owner, extended.clone(), origin),
         (owner, BTreeSet::new(), at),
         (owner, BTreeSet::from([ShipId(u32::MAX)]), at),
         (EmpireId(999), extended.clone(), at),

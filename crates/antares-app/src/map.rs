@@ -364,6 +364,7 @@ impl StarMap {
             );
         }
         let mut hit_star = None;
+        let mut star_radii = BTreeMap::new();
         for s in g.stars().values() {
             let at = project(s.position);
             if !rect.expand(45.).contains(at) {
@@ -384,6 +385,7 @@ impl StarMap {
             } else {
                 (&frames[0], 13. * unit * self.zoom.sqrt())
             };
+            star_radii.insert(s.id, diameter / 2.);
             let tint = if !in_range {
                 Color32::from_gray(80)
             } else if known {
@@ -480,34 +482,6 @@ impl StarMap {
             a.fonts[1].paint(&p, area, &eta.to_string(), height, color);
         };
         let mut slots = BTreeMap::<StarId, u32>::new();
-        for force in g
-            .monsters()
-            .forces
-            .values()
-            .filter(|f| !f.ships.is_empty() && f.kind != "antares_defense")
-        {
-            if g.detected_ships(c, human.id, &force.fleet).is_empty() {
-                continue;
-            }
-            let at = project(force.fleet.position);
-            let to = project(g.stars()[&force.star].position);
-            let rect = Rect::from_center_size(at + vec2(-17., -17.), vec2(30., 26.));
-            if let Some(image) = a.monster_hulls.get(&force.picture).and_then(|v| v.first()) {
-                p.image(
-                    image.id(),
-                    rect,
-                    Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
-                    Color32::WHITE,
-                );
-            }
-            if force.eta > 0 {
-                p.line_segment([at, to], Stroke::new(1_f32, AMBER));
-                draw_eta(at, to, force.eta, AMBER);
-            }
-            if cursor.is_some_and(|pos| rect.contains(pos)) {
-                r.clone().on_hover_text(&force.name);
-            }
-        }
         for f in g.fleets().values() {
             if g.detected_ships(c, human.id, f).is_empty() {
                 continue;
@@ -563,6 +537,53 @@ impl StarMap {
             p.image(icon.id(), marker, UV, Color32::WHITE);
             if cursor.is_some_and(|pos| marker.contains(pos)) {
                 hit_fleets.push(f.id);
+            }
+        }
+        for force in g
+            .monsters()
+            .forces
+            .values()
+            .filter(|f| !f.ships.is_empty() && f.kind != "antares_defense")
+        {
+            if g.detected_ships(c, human.id, &force.fleet).is_empty() {
+                continue;
+            }
+            let at = project(force.fleet.position);
+            let to = project(g.stars()[&force.star].position);
+            let Some(image) = a
+                .monster_marker(&force.kind, zoom)
+                .or_else(|| a.monster_hulls.get(&force.picture).and_then(|v| v.first()))
+            else {
+                continue;
+            };
+            let unit = rect.height() / 420.;
+            let size = image.size_vec2() * unit;
+            let marker = if force.eta == 0 {
+                let Some(radius) = star_radii.get(&force.star) else {
+                    continue;
+                };
+                let slot = slots.entry(force.star).or_default();
+                let adjust = 1. - zoom as f32;
+                let offset = if *slot == 0 {
+                    vec2(*radius + adjust * unit, -*radius + (adjust - 1.) * unit)
+                } else {
+                    vec2(
+                        -*radius + (1. - adjust) * unit,
+                        -*radius + (adjust - 2. + (11. - zoom as f32) * (*slot as f32)) * unit,
+                    )
+                };
+                *slot += 1;
+                Rect::from_min_size(to + offset - vec2(size.x / 2., 0.), size)
+            } else {
+                Rect::from_center_size(at, size)
+            };
+            p.image(image.id(), marker, UV, Color32::WHITE);
+            if force.eta > 0 {
+                p.line_segment([at, to], Stroke::new(1_f32, AMBER));
+                draw_eta(at, to, force.eta, AMBER);
+            }
+            if cursor.is_some_and(|pos| marker.contains(pos)) {
+                r.clone().on_hover_text(&force.name);
             }
         }
         for (&star, ids) in &stacks {

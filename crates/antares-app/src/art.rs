@@ -26,6 +26,35 @@ fn visible_bounds(image: &RgbaImage) -> Rect {
     bounds
 }
 
+// Engine glow can change the visible rectangle between phases. Crop all four
+// phases of a heading to the same rectangle so the hull keeps its anchor.
+fn hull_textures(ctx: &Context, name: &str, frames: &[RgbaImage]) -> Vec<TextureHandle> {
+    let mut textures = Vec::with_capacity(frames.len());
+    for heading in frames.chunks(4) {
+        let bounds = heading
+            .iter()
+            .map(visible_bounds)
+            .fold(Rect::NOTHING, Rect::union);
+        for frame in heading {
+            let image = ColorImage::from_rgba_unmultiplied(
+                [frame.width as usize, frame.height as usize],
+                &frame.pixels,
+            );
+            let image = if bounds.is_positive() {
+                image.region(&bounds, Some(1.))
+            } else {
+                image
+            };
+            textures.push(ctx.load_texture(
+                format!("{name}/{}", textures.len()),
+                image,
+                TextureOptions::NEAREST,
+            ));
+        }
+    }
+    textures
+}
+
 pub struct Art {
     context: Context,
     captured_hulls: std::cell::RefCell<BTreeMap<(usize, usize, usize), Vec<TextureHandle>>>,
@@ -81,7 +110,8 @@ pub struct Art {
     pub ground_troops: Vec<Vec<TextureHandle>>,
     pub bomb_effects: Vec<Vec<TextureHandle>>,
     pub battle_panel: TextureHandle,
-    pub battle_space: Vec<TextureHandle>,
+    pub battle_space: [TextureHandle; 2],
+    pub battle_stars: Vec<TextureHandle>,
     pub weapon_names: BTreeMap<String, [String; 2]>,
     pub battle_options: TextureHandle,
     pub battle_light: [TextureHandle; 2],
@@ -410,16 +440,7 @@ impl Art {
             monster_hulls: a
                 .monster_hulls
                 .iter()
-                .map(|(&id, frames)| {
-                    (
-                        id,
-                        frames
-                            .iter()
-                            .enumerate()
-                            .map(|(i, im)| cropped(format!("monster {id} facing {i}"), im))
-                            .collect(),
-                    )
-                })
+                .map(|(&id, frames)| (id, hull_textures(ctx, &format!("monster {id}"), frames)))
                 .collect(),
             occupation_panel: pixel_art("Orbital command".into(), &a.occupation_panel),
             occupation_keys: a
@@ -477,11 +498,38 @@ impl Art {
                 })
                 .collect(),
             weapon_names: Default::default(),
-            battle_space: a
-                .battle_space
+            battle_space: [
+                (
+                    include_bytes!("../art/tactical-deep-space.png").as_slice(),
+                    0,
+                ),
+                (include_bytes!("../art/tactical-nebula.png").as_slice(), 3),
+            ]
+            .map(|(bytes, fallback)| {
+                let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
+                    .map(|image| {
+                        let image = image.into_rgba8();
+                        ColorImage::from_rgba_unmultiplied(
+                            [image.width() as usize, image.height() as usize],
+                            &image,
+                        )
+                    })
+                    .unwrap_or_else(|_| buffer(&a.battle_space[fallback]));
+                ctx.load_texture(
+                    format!("Tactical backdrop {fallback}"),
+                    image,
+                    TextureOptions::LINEAR,
+                )
+            }),
+            battle_stars: a.battle_space[1..=2]
                 .iter()
-                .enumerate()
-                .map(|(i, v)| pixel_art(format!("Combat space {i}"), v))
+                .map(|im| {
+                    ctx.load_texture(
+                        "Tactical star layer",
+                        buffer(im),
+                        TextureOptions::NEAREST_REPEAT,
+                    )
+                })
                 .collect(),
             battle_panel: pixel_art("Battle console".into(), &a.battle_panel),
             battle_options: pixel_art("Combat options".into(), &a.battle_options),
@@ -521,13 +569,7 @@ impl Art {
                 .combat_hulls
                 .iter()
                 .enumerate()
-                .map(|(h, frames)| {
-                    frames
-                        .iter()
-                        .enumerate()
-                        .map(|(f, im)| cropped(format!("battle hull {h} face {f}"), im))
-                        .collect()
-                })
+                .map(|(h, frames)| hull_textures(ctx, &format!("battle hull {h}"), frames))
                 .collect(),
             fleet_hulls: a
                 .fleet_hulls
@@ -764,27 +806,13 @@ impl Art {
         if builder != owner {
             let mut cache = self.captured_hulls.borrow_mut();
             let frames = cache.entry((builder, owner, picture)).or_insert_with(|| {
-                AssetAtlas::captured_hull(&self.data_dir, builder, owner, picture)
-                    .unwrap_or_default()
-                    .iter()
-                    .enumerate()
-                    .map(|(i, image)| {
-                        let region = visible_bounds(image);
-                        let image = ColorImage::from_rgba_unmultiplied(
-                            [image.width as usize, image.height as usize],
-                            &image.pixels,
-                        );
-                        self.context.load_texture(
-                            format!("Prize hull {builder}/{owner}/{picture}/{i}"),
-                            if region.is_positive() {
-                                image.region(&region, Some(1.))
-                            } else {
-                                image
-                            },
-                            TextureOptions::NEAREST,
-                        )
-                    })
-                    .collect()
+                let images = AssetAtlas::captured_hull(&self.data_dir, builder, owner, picture)
+                    .unwrap_or_default();
+                hull_textures(
+                    &self.context,
+                    &format!("Prize hull {builder}/{owner}/{picture}"),
+                    &images,
+                )
             });
             if !frames.is_empty() {
                 return frames[frame % frames.len()].clone();
@@ -934,6 +962,20 @@ impl Art {
     }
     pub fn fleet_marker(&self, rgb: [u8; 3], zoom: usize) -> &TextureHandle {
         &self.markers[Self::livery(rgb) * 4 + zoom.min(3)]
+    }
+    pub fn monster_marker(&self, kind: &str, zoom: usize) -> Option<&TextureHandle> {
+        // BUFFER0 237–240 are Antaran banners. The monster zoom order is reversed.
+        let family = match kind {
+            "antaran_raid" => return self.markers.get(32 + 3 - zoom),
+            "guardian" => 0,
+            "space_amoeba" => 1,
+            "space_crystal" => 2,
+            "space_dragon" => 3,
+            "space_eel" => 4,
+            "space_hydra" => 5,
+            _ => return None,
+        };
+        self.markers.get(36 + family * 4 + zoom)
     }
     pub fn livery(rgb: [u8; 3]) -> usize {
         // Pick the closest installed livery to the campaign RGB, including modded colors.

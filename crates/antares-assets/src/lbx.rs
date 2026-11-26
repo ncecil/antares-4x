@@ -302,16 +302,17 @@ pub(crate) fn combat_frames(entry: &[u8], palette: &Palette) -> Result<Vec<RgbaI
     )
     .min(20);
     let mut frames = Vec::with_capacity(count);
-    for start in (0..count).step_by(4) {
-        let mut image = decode_keyframe(entry, palette, start)?;
-        frames.push(image.clone());
-        for i in start + 1..(start + 4).min(count) {
-            draw_frame(sprite_frame(entry, palette, i)?, &mut image.pixels)?;
-            frames.push(image.clone());
+    let mut image = decode_keyframe(entry, palette, 0)?;
+    for index in 0..count {
+        let mut frame = sprite_frame(entry, palette, index)?;
+        // DrawPictureToBitmap clears the heading and applies covered pixels,
+        // including zero writes that erase the previous engine glow.
+        if index % 4 == 0 || frame.flags & 0x0100 != 0 {
+            image.pixels.fill(0);
         }
-    }
-    if frames.is_empty() {
-        return Err(DecodeError("empty combat sprite"));
+        frame.palette[0] = [0; 4];
+        draw_frame(frame, &mut image.pixels)?;
+        frames.push(image.clone());
     }
     Ok(frames)
 }

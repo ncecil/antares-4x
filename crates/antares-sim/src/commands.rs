@@ -1038,6 +1038,9 @@ impl GameState {
             } => {
                 let group = self.selected_group(empire, fleet, &ships)?;
                 let (course, _) = self.course(content, &group, destination)?;
+                if matches!(course, FleetLocation::Orbiting(_)) && course == group.location {
+                    return Ok(events);
+                }
                 let moving = self.detach_group(group)?;
                 self.fleets.get_mut(&moving).unwrap().set_course(course);
                 if moving != fleet {
@@ -1440,7 +1443,7 @@ impl GameState {
         self.fleet_order_permission(group)?;
         let origin = match group.location {
             FleetLocation::Orbiting(at) if at == destination => {
-                return Err(CommandError::AlreadyThere);
+                return Ok((group.location, 0));
             }
             FleetLocation::Orbiting(at) => at,
             FleetLocation::InTransit { origin, .. } => {
@@ -1643,6 +1646,7 @@ impl GameState {
             });
         }
         let owner = fleet.owner;
+        self.record_system_survey(owner, destination);
         if self.guarded_by(destination).is_none() {
             self.discover_site(content, owner, destination, events)?;
             self.search_artifacts(content, owner, destination, events);

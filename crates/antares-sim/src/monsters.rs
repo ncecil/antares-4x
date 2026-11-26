@@ -124,6 +124,12 @@ pub struct MonsterForce {
     #[serde(default)]
     pub age: u32,
 }
+impl MonsterForce {
+    pub(crate) fn stationary_guard(&self) -> bool {
+        !self.roaming && !matches!(self.kind.as_str(), "antaran_raid" | "antares_defense")
+    }
+}
+
 impl GameState {
     pub(crate) fn validate_monsters(&self) -> Result<(), SaveError> {
         let mut fleets: BTreeSet<_> = self.fleets.keys().copied().collect();
