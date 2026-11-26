@@ -1,4 +1,4 @@
-# Antares presentation and release audit
+# Antares 4X presentation and release audit
 
 **Original assessment · 23 November 2026 · `149105c`.** Antares could carry a campaign from New Game to a persistent score. All 30 engineering tickets across M1–M8 were Done. Nick flagged the placeholder presentation and reserved the final Turn 1 to victory decision for himself. The screen inventory below records that baseline. [M8 acceptance spec](specs/m8-modding-and-polish.md) · [Human acceptance ticket](https://linear.app/corvyd/issue/COR-1581)
 

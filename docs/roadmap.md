@@ -1,8 +1,8 @@
-# Antares — 1.0 Roadmap
+# Antares 4X — 1.0 Roadmap
 
 [View the illustrated community roadmap](art/antares-road-to-1-0.png)
 
-Antares targets **1.0 spiritual and functional parity** with Master of Orion II (single-player, widescreen, original Steam/GOG LBX art/audio, moddable TOML data packs, no 1996 DOS limits).
+Antares 4X targets **1.0 spiritual and functional parity** with Master of Orion II (single-player, widescreen, original Steam/GOG LBX art/audio, moddable TOML data packs, no 1996 DOS limits).
 
 **Current status after M21.** All 33 tickets across the 13 presentation milestones are Done. M9–M17 covered the screen inventory. M18–M21 addressed findings from independent review, including historical save compatibility, secondary controls, colony founding and scenery, travel estimates, discovery animation and scene audio. The combined client is ready for Nick’s release playthrough. [Final independent review](presentation-audit.md#final-independent-review) · [Human acceptance](https://linear.app/corvyd/issue/COR-1581)
 

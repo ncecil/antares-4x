@@ -1,4 +1,4 @@
-# Antares — Playtest Guide
+# Antares 4X — Playtest Guide
 
 This file tracks what is currently playable in Antares and how to launch and test the latest milestone.
 
@@ -100,7 +100,7 @@ Install Master of Orion II, then launch Antares from the repository root.
 cargo run -p antares-app
 ```
 
-Antares checks the original LBX archives at launch and offers an installation directory field when discovery fails. Use `--data-dir` or `ANTARES_DATA_DIR` for a custom Steam or GOG location. Examples follow.
+Antares 4X checks the original LBX archives at launch and offers an installation directory field when discovery fails. Use `--data-dir` or `ANTARES_DATA_DIR` for a custom Steam or GOG location. Examples follow.
 
 ```bash
 cargo run -p antares-app -- --data-dir "$HOME/.local/share/Steam/steamapps/common/Master of Orion 2/data"

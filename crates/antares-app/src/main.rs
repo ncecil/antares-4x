@@ -1,4 +1,4 @@
-//! Interactive widescreen desktop client for Antares.
+//! Interactive widescreen desktop client for Antares 4X.
 
 mod score;
 mod setup;
@@ -54,7 +54,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 #[derive(Debug, Parser)]
 #[command(
     name = "antares",
-    about = "Antares — Widescreen Master of Orion II Engine"
+    about = "Antares 4X — Widescreen Master of Orion II Engine"
 )]
 struct Cli {
     /// Explicit path to a Master of Orion II data directory (read-only).
@@ -86,7 +86,7 @@ fn main() -> std::process::ExitCode {
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("Antares: {e}");
+            eprintln!("Antares 4X: {e}");
             std::process::ExitCode::FAILURE
         }
     }
@@ -108,6 +108,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Glow,
         viewport: ViewportBuilder::default()
+            .with_title("Antares 4X")
             .with_inner_size([1600., 900.])
             .with_min_inner_size([820., 560.]),
         ..Default::default()

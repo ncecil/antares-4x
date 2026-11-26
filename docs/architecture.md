@@ -1,11 +1,11 @@
-# Antares — Architecture
+# Antares 4X — Architecture
 
-Antares is structured as a small, fast-compiling **Lean Rust** workspace with strict separation between simulation, asset decoding, and interactive UI.
+Antares 4X is structured as a small, fast-compiling **Lean Rust** workspace with strict separation between simulation, asset decoding, and interactive UI.
 
 ## 1. Crate Boundaries
 
 ```text
-antares/
+antares-4x/
 ├── Cargo.toml                  # Workspace manifest
 ├── data/vanilla/               # Pack 0 data definitions (TOML, no copyrighted text)
 ├── docs/                       # Architecture, roadmap, and per-milestone specs
