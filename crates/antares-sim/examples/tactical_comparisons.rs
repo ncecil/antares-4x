@@ -447,6 +447,7 @@ fn main() -> Result<()> {
         "opposed",
         "mixed",
         "penetration",
+        "paired-beams",
         "gyro",
         "converter",
     ] {
@@ -513,6 +514,7 @@ fn main() -> Result<()> {
                     bank("stellar_converter", 1, 0)
                 ])
             }
+            "paired-beams" => json!([bank("laser_cannon", 3, 0), bank("mass_driver", 3, 0)]),
             "gyro" => json!([bank("gyro_destabilizer", 1, 0)]),
             "converter" => json!([bank("stellar_converter", 1, 0)]),
             _ => json!([bank("mass_driver", 5, 0)]),

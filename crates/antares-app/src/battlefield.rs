@@ -16,6 +16,7 @@ pub struct Battlefield {
     viewport: Option<([f32; 2], [f32; 2])>,
     queue: VecDeque<BattleEffect>,
     showing: Option<BattleEffect>,
+    fading_volley: Option<(BattleEffect, f64, f64)>,
     sounds: Vec<CombatCue>,
     contact_sounds: Vec<CombatCue>,
     pub final_frame: Option<(GameState, Box<TacticalBattle>)>,
@@ -146,7 +147,49 @@ impl Battlefield {
         if now - self.effect_start >= duration * 0.4 {
             self.sounds.append(&mut self.contact_sounds);
         }
-        if self.showing.is_none() || now - self.effect_start >= duration {
+        if self
+            .fading_volley
+            .as_ref()
+            .is_some_and(|(_, start, length)| now >= start + length)
+        {
+            self.fading_volley = None;
+        }
+        // A second beam bank can start once the first has made contact. Retain
+        // the outgoing packet until its impact art has finished.
+        let partners = |e: &BattleEffect| match &e.visual {
+            BattleVisual::Shot {
+                source,
+                target,
+                weapon,
+                ..
+            } if c
+                .equipment
+                .weapons
+                .iter()
+                .any(|w| w.id == *weapon && w.kind == WeaponKind::Beam) =>
+            {
+                Some((*source, *target))
+            }
+            _ => None,
+        };
+        let elapsed = now - self.effect_start;
+        let overlap = animations
+            && !self.quick
+            && self.fading_volley.is_none()
+            && elapsed >= duration * 0.55
+            && elapsed < duration
+            && self
+                .showing
+                .as_ref()
+                .and_then(partners)
+                .is_some_and(|pair| self.queue.front().and_then(partners) == Some(pair));
+        if self.showing.is_none() || elapsed >= duration || overlap {
+            if overlap {
+                self.fading_volley = self
+                    .showing
+                    .take()
+                    .map(|e| (e, self.effect_start, duration));
+            }
             self.showing = self.queue.pop_front();
             if let Some(e) = &self.showing
                 && !self.quick
@@ -211,6 +254,7 @@ impl Battlefield {
                 self.sounds.push(CombatCue::EngineStop);
             }
             self.showing = None;
+            self.fading_volley = None;
             self.queue.clear();
         }
         let mut center = if let Some(e) = &self.showing {
@@ -1245,15 +1289,11 @@ impl Battlefield {
 
             if let Some(e) = &self.showing {
                 let phase = ((now - self.effect_start) / duration).clamp(0., 1.) as f32;
-                display::CombatFrame {
-                    painter: &p,
-                    art: a,
-                    game: g,
-                    content: c,
-                    battle: b,
-                    unit,
+                let frame = display::CombatFrame { painter: &p, art: a, game: g, content: c, battle: b, unit };
+                if let Some((earlier, start, length)) = &self.fading_volley {
+                    frame.effect(earlier, at, ((now - start) / length).clamp(0., 1.) as f32);
                 }
-                .effect(e, at, phase);
+                frame.effect(e, at, phase);
             }
             if !self.options
                 && keys_open
