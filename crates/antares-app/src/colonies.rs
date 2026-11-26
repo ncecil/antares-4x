@@ -350,7 +350,14 @@ impl Colonies {
                     if let Some(t) = Art::citizen(&a.citizens, &a.mod_portraits, c, &r.species, i) {
                         fitted(ui, t, rect);
                     } else {
-                        p.text(ui, rect, who(r), 10., pale);
+                        a.fonts[1].paint_plain(
+                            ui.painter(),
+                            rect,
+                            who(r),
+                            rect.height() * 0.74,
+                            pale,
+                            Align::Center,
+                        );
                     }
                     if held.contains(&(id, r.id)) {
                         paint.rect_stroke(rect, 1., Stroke::new(1_f32, AMBER), StrokeKind::Inside);
@@ -485,7 +492,10 @@ impl Colonies {
                 col.name.clone(),
                 format!("{:?} {:?}", planet.size, g.effective_climate(col)),
                 format!("{:?} gravity", planet.gravity),
-                format!("{:?} minerals", planet.richness),
+                format!(
+                    "{} minerals",
+                    super::inspector::mineral_label(planet.richness)
+                ),
                 format!("Pop {} / {}", col.population(), y.max_population),
                 format!("Growth {:+}k", y.growth.values().sum::<i32>()),
             ]
@@ -642,7 +652,7 @@ impl Colonies {
                     .auto_shrink([false, false])
                     .show(&mut panel, |ui| {
                         ui.vertical_centered(|ui| {
-                            freight_quote(ui, g, c, dialog, self.hand.is_empty())
+                            freight_quote(ui, art, g, c, dialog, self.hand.is_empty())
                         })
                         .inner
                     })
@@ -707,6 +717,7 @@ impl Colonies {
 }
 fn freight_quote(
     ui: &mut Ui,
+    a: &Art,
     g: &GameState,
     c: &ContentRegistry,
     dialog: &mut FreightDialog,
@@ -726,28 +737,20 @@ fn freight_quote(
                 ui.label("This resident has left the source colony.");
                 return None;
             };
-            ui.label(format!(
-                "{} #{} · {:?} to {:?}",
-                who(person),
-                person.id.0,
-                person.job,
-                job.unwrap_or(person.job)
-            ));
+            let caption = format!("{} · {:?}", who(person), job.unwrap_or(person.job));
+            crate::management::reading(ui, a, &caption);
             if choose_target {
                 let current =
                     destination.map_or("Choose a colony", |id| g.colonies()[&id].name.as_str());
-                ComboBox::from_label("Destination")
-                    .selected_text(current)
-                    .show_ui(ui, |ui| {
-                        for d in g.colonies().values().filter(|d| {
-                            d.owner == owner
-                                && d.id != *source
-                                && !d.outpost
-                                && !d.residents.is_empty()
-                        }) {
-                            ui.selectable_value(destination, Some(d.id), &d.name);
+                crate::management::choice_menu(ui, a, "transfer destination", current, |ui| {
+                    for d in g.colonies().values().filter(|d| {
+                        d.owner == owner && d.id != *source && !d.outpost && !d.residents.is_empty()
+                    }) {
+                        if crate::management::action_key(ui, a, &d.name, true).clicked() {
+                            *destination = Some(d.id);
                         }
-                    });
+                    }
+                });
             }
             let target = (*destination)?;
             let terms = match g.transfer_terms(c, owner, *source, *resident, target) {
@@ -762,7 +765,7 @@ fn freight_quote(
             } else {
                 format!("{} turns in transit · 5 freight reserved", terms.eta)
             };
-            ui.colored_label(AMBER, travel);
+            crate::management::reading(ui, a, &travel);
             for (risk, warning) in [
                 (
                     terms.over_capacity,
@@ -775,7 +778,7 @@ fn freight_quote(
                 (terms.blockaded, "A blockade could prevent arrival."),
             ] {
                 if risk {
-                    ui.colored_label(AMBER, warning);
+                    crate::management::reading(ui, a, warning);
                 }
             }
             match *job {
@@ -802,10 +805,14 @@ fn freight_quote(
     match projected {
         Ok((before, after)) => {
             ui.separator();
-            ui.label(format!(
-                "Food deliveries {} → {}   ·   Available freight {} → {}",
-                before.shipped, after.shipped, before.free, after.free
-            ));
+            crate::management::reading(
+                ui,
+                a,
+                &format!(
+                    "Food deliveries: {} to {}. Available freight: {} to {}.",
+                    before.shipped, after.shipped, before.free, after.free
+                ),
+            );
             for (id, y) in &after.colonies {
                 let old = &before.colonies[id];
                 if (y.imports, y.food_net, y.production, y.research)
@@ -813,7 +820,18 @@ fn freight_quote(
                 {
                     let unmet = (-y.food_net).max(0);
                     let growth = y.growth.values().sum::<i32>();
-                    ui.label(format!("{} · imports {} → {} · unmet food {unmet} · {} PP · {} RP · growth {growth:+}k",g.colonies()[id].name,old.imports,y.imports,y.production,y.research));
+                    crate::management::reading(
+                        ui,
+                        a,
+                        &format!(
+                            "{}: {} to {} imports, {unmet} unmet food, {} production, {} research, growth {growth:+}k",
+                            g.colonies()[id].name,
+                            old.imports,
+                            y.imports,
+                            y.production,
+                            y.research
+                        ),
+                    );
                 }
             }
             Some(order)

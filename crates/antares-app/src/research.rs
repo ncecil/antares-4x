@@ -25,7 +25,7 @@ pub struct Selector {
 }
 
 fn line(ui: &Ui, a: &Art, rect: Rect, text: &str, color: Color32) {
-    a.fonts[1].paint_aligned(
+    a.fonts[1].paint_plain(
         ui.painter(),
         rect,
         text,
@@ -117,7 +117,11 @@ impl Selector {
         }
         page.frame(Frame::NONE).show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(ctx.screen_rect().size(), Sense::hover());
-            let p = Panel::scene_rect(rect);
+            let p = Panel::scene_rect(if self.mandatory {
+                rect
+            } else {
+                rect.shrink(8.)
+            });
             if let Some(choices) = &mut self.evolution {
                 if evolution_editor(ui, p, c, e, a, choices, self.mandatory, cmd) {
                     self.evolution = None;
@@ -184,16 +188,13 @@ impl Selector {
                 let current = techs
                     .iter()
                     .any(|t| e.active_research.as_ref() == Some(&t.id));
-                let group_color = if current {
-                    ACCENT
-                } else {
-                    Color32::LIGHT_GREEN
-                };
-                label(
-                    ui,
-                    a,
-                    p.area(x + 122., y - 1., 94., 17.),
-                    format!(
+                let ink = &a.stock_fonts.research[usize::from(self.mandatory)];
+                let group_ink = &ink[if current { 2 } else { 0 }];
+                let cost_rect = p.area(x + 122., y - 1., 94., 17.);
+                group_ink.body.paint_stock(
+                    ui.painter(),
+                    cost_rect,
+                    &format!(
                         "{} RP",
                         if self.mandatory {
                             cost
@@ -201,15 +202,18 @@ impl Selector {
                             (cost - e.research_progress).max(0)
                         }
                     ),
-                    p.rect.height(),
-                    group_color,
+                    cost_rect.height() * 0.92,
+                    None,
+                    Align::Max,
                 );
-                line(
-                    ui,
-                    a,
-                    p.area(x, y + 17., 218., 19.),
+                let title_rect = p.area(x, y + 17., 218., 19.);
+                group_ink.title.paint_stock(
+                    ui.painter(),
+                    title_rect,
                     f.map_or(&techs[0].field, |f| &f.name),
-                    group_color,
+                    title_rect.height() * 0.92,
+                    None,
+                    Align::Min,
                 );
                 let together = race.creative || f.is_some_and(|f| f.starting);
                 for (n, t) in techs.iter().enumerate() {
@@ -218,9 +222,9 @@ impl Selector {
                     let hit = plate(parent, r, ("application", &t.id), &name);
                     if hit.hovered() || hit.has_focus() {
                         ui.painter().rect_stroke(
-                            p.area(x - 2., y + 17., 218., 84.),
+                            r,
                             0.,
-                            Stroke::new(1_f32, ACCENT),
+                            Stroke::new(0.7_f32, Color32::from_rgb(100, 153, 65)),
                             StrokeKind::Inside,
                         );
                         let range = if together { 0..techs.len() } else { n..n + 1 };
@@ -229,24 +233,26 @@ impl Selector {
                                 ui,
                                 a,
                                 p.area(x, y + 37. + 15. * j as f32, 9., 15.),
-                                "›",
+                                ">",
                                 AMBER,
                             );
                         }
                     }
-                    line(
-                        ui,
-                        a,
-                        p.area(x + 10., y + 37. + 15. * n as f32, 207., 15.),
+                    let app_ink = &ink[if hit.hovered() || hit.has_focus() {
+                        1
+                    } else if current && (together || e.active_research.as_ref() == Some(&t.id)) {
+                        2
+                    } else {
+                        0
+                    }];
+                    let app_rect = p.area(x + 10., y + 37. + 15. * n as f32, 207., 15.);
+                    app_ink.body.paint_stock(
+                        ui.painter(),
+                        app_rect,
                         &name,
-                        if hit.hovered() || hit.has_focus() {
-                            AMBER
-                        } else if current && (together || e.active_research.as_ref() == Some(&t.id))
-                        {
-                            ACCENT
-                        } else {
-                            Color32::LIGHT_GREEN
-                        },
+                        app_rect.height() * 0.92,
+                        None,
+                        Align::Min,
                     );
                     if hit.secondary_clicked()
                         || (hit.has_focus() && ui.input(|i| i.key_pressed(Key::F1)))

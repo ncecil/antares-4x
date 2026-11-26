@@ -2,7 +2,7 @@ use crate::{
     art::Art,
     designer::{Designer, tech_name},
     management::{action_key, choice_menu, switch, utility_dialog},
-    prospects::detail,
+    prospects::ship_detail,
 };
 use antares_sim::*;
 use eframe::egui::*;
@@ -285,10 +285,7 @@ impl FleetOps {
                                 self.selected.remove(&s.id);
                             }
                         }
-                        let label = format!(
-                            "{}  #{} / {} / {} PP",
-                            s.name, s.id.0, place, s.recorded_price
-                        );
+                        let label = format!("{} · {}", s.name, place);
                         let (_, rect) = ui.allocate_space(vec2(ui.available_width(), 25.));
                         let hit = crate::art::plate(ui, rect, s.id, &label);
                         a.fonts[1].paint_aligned(
@@ -326,10 +323,16 @@ impl FleetOps {
                     for i in &col.build_queue {
                         if let BuildItem::Reserved(r) = i {
                             ui.horizontal(|ui| {
-                                ui.label(format!(
-                                    "{} · {} · #{} · {} PP",
-                                    col.name, r.name, r.ship.0, r.price
-                                ));
+                                let width = (ui.available_width() - 120.).max(55.);
+                                let (_, cell) = ui.allocate_space(vec2(width, 25.));
+                                a.fonts[1].paint_plain(
+                                    ui.painter(),
+                                    cell,
+                                    &format!("{} · {}", col.name, r.name),
+                                    17.,
+                                    Color32::WHITE,
+                                    Align::Min,
+                                );
                                 if r.veteran.is_some()
                                     && action_key(ui, a, "Remove refit", true).clicked()
                                 {
@@ -364,7 +367,7 @@ impl FleetOps {
             .max_height(ui.available_height())
             .show(ui, |ui| {
                 if let Some(s) = self.focus.and_then(|id| g.ships().get(&id)) {
-                    detail(ui, c, s);
+                    ship_detail(ui, a, g, c, s);
                     let (attack, defense) = g.ship_officer_bonus(c, s.id);
                     if attack != 0 || defense != 0 {
                         ui.label(format!(

@@ -34,39 +34,35 @@ struct Caption {
     lines: Vec<String>,
     line_height: f32,
     per_page: usize,
-    bitmap: bool,
     color: Color32,
+    broadcast: bool,
 }
 impl Caption {
     fn new(ui: &Ui, s: &Stage, a: &Art, text: &str, silent: bool, raid: bool) -> Self {
-        let size = if silent { 16. } else { 19. };
+        let broadcast = !silent && !raid;
+        let font = if broadcast {
+            &a.stock_fonts.news
+        } else {
+            &a.fonts[3]
+        };
+        let size = if broadcast {
+            font.native_height()
+        } else if silent {
+            16.
+        } else {
+            19.
+        };
         let width = if silent { 332. } else { 550. };
         let color = if silent {
             Color32::from_rgb(211, 223, 235)
         } else if raid {
             Color32::from_rgb(255, 190, 117)
         } else {
-            Color32::from_rgb(106, 238, 72)
+            Color32::WHITE
         };
-        let text = text.replace(" · ", " - ");
-        let wrapped = a.fonts[3].wrap(&text, size, width);
-        let bitmap = wrapped.is_some();
-        let lines = wrapped.unwrap_or_else(|| {
-            ui.painter()
-                .layout(
-                    text,
-                    FontId::proportional(size * s.scale),
-                    color,
-                    width * s.scale,
-                )
-                .rows
-                .iter()
-                .map(|row| row.text())
-                .collect()
-        });
+        let lines = font.lines(ui.painter(), text, size * s.scale, width * s.scale);
         Self {
             lines,
-            bitmap,
             line_height: size + 1.,
             per_page: if silent {
                 10
@@ -76,6 +72,7 @@ impl Caption {
                 4
             },
             color,
+            broadcast,
         }
     }
     fn pages(&self) -> usize {
@@ -92,26 +89,24 @@ impl Caption {
                 rect.min + vec2(0., i as f32 * line_height),
                 vec2(rect.width(), line_height),
             );
-            if self.bitmap {
-                a.fonts[3].paint(
+            if self.broadcast {
+                a.stock_fonts.news.paint_stock(
+                    ui.painter(),
+                    bounds,
+                    line,
+                    line_height - s.scale,
+                    Some(Color32::BLACK),
+                    Align::Center,
+                );
+            } else {
+                a.fonts[3].paint_plain(
                     ui.painter(),
                     bounds,
                     line,
                     line_height - s.scale,
                     self.color,
+                    Align::Center,
                 );
-            } else {
-                let font = FontId::proportional(line_height - s.scale);
-                let center = bounds.center();
-                ui.painter().text(
-                    center + vec2(1., 1.),
-                    Align2::CENTER_CENTER,
-                    line,
-                    font.clone(),
-                    Color32::BLACK,
-                );
-                ui.painter()
-                    .text(center, Align2::CENTER_CENTER, line, font, self.color);
             }
         }
     }
@@ -231,6 +226,7 @@ pub struct News {
     fade: SceneFade,
     story: usize,
     showing_story: bool,
+    prior_headline: bool,
     page: usize,
     start: Option<f64>,
     film: Option<Result<Film, String>>,
@@ -333,7 +329,7 @@ impl News {
                 }
                 let text = if headline {
                     let variant = (report.turn as usize + self.story) % 4;
-                    a.news_scripts[usize::from(self.story != 0) * 4 + variant].clone()
+                    a.news_scripts[usize::from(self.prior_headline) * 4 + variant].clone()
                 } else if report.incursion {
                     let index = match report.scene {
                         Some(NewsScene::RaidRoom { returning, variant }) => {
@@ -378,13 +374,19 @@ impl News {
                         picture(ui, pic, stage.at(320., 14., 157., 125.));
                     }
                     let h = caption.visible(self.page).len() as f32 * caption.line_height;
-                    caption.paint(
-                        ui,
-                        &stage,
-                        a,
-                        stage.at(45., (445. - h / 2.).min(475. - h), 550., h),
-                        self.page,
-                    );
+                    let bounds = if caption.broadcast {
+                        let centered = if h > 60. {
+                            h + 14.
+                        } else if h > 18. {
+                            h - 4.
+                        } else {
+                            h
+                        };
+                        stage.at(55., 445. - centered / 2., 550., h)
+                    } else {
+                        stage.at(45., (445. - h / 2.).min(475. - h), 550., h)
+                    };
+                    caption.paint(ui, &stage, a, bounds, self.page);
                 }
                 let id = (
                     "news card",
@@ -433,6 +435,7 @@ impl News {
         }
         self.page = 0;
         if headline {
+            self.prior_headline = true;
             self.showing_story = true;
             return None;
         }
@@ -463,7 +466,32 @@ pub fn is_bulletin(report: &Report) -> bool {
                 | NewsScene::Orion
                 | NewsScene::Event(_)
         )
-    )
+    ) || legacy_supernova(report).is_some()
+}
+
+fn legacy_supernova(report: &Report) -> Option<(usize, std::collections::BTreeMap<u8, String>)> {
+    if !matches!(report.target, Destination::System(_)) {
+        return None;
+    }
+    match &report.scene {
+        None => {}
+        Some(NewsScene::Event(id)) if id == "supernova" => {}
+        _ => return None,
+    }
+    // The legacy warning stores all three installed operands in its frozen summary.
+    let (star, forecast) = report
+        .message
+        .strip_prefix("Supernova · ")?
+        .split_once(" · ")?;
+    let (rp, forecast) = forecast.split_once(" RP still needed · ")?;
+    let (_, forecast) = forecast.split_once(" RP/turn from local scientists · ")?;
+    let (turns, _) = forecast.split_once(" turns until detonation.")?;
+    let fields = [
+        (0x8b, star.to_owned()),
+        (0x81, turns.parse::<u32>().ok()?.to_string()),
+        (0x82, rp.parse::<u32>().ok()?.to_string()),
+    ];
+    Some((104 + report.turn as usize % 2, fields.into()))
 }
 fn expand_script(script: &str, fields: &std::collections::BTreeMap<u8, String>) -> Option<String> {
     if script.is_empty() {
@@ -488,6 +516,9 @@ fn expand_script(script: &str, fields: &std::collections::BTreeMap<u8, String>) 
     Some(body)
 }
 pub fn installed_story(a: &Art, g: &GameState, r: &Report) -> Option<String> {
+    if let Some((entry, fields)) = legacy_supernova(r) {
+        return expand_script(a.news_scripts.get(entry)?, &fields);
+    }
     let site = match &r.scene {
         Some(NewsScene::Bulletin { entry, fields }) => {
             return expand_script(a.news_scripts.get(*entry)?, fields);
@@ -538,6 +569,9 @@ pub fn installed_story(a: &Art, g: &GameState, r: &Report) -> Option<String> {
     a.site_labels.get(site).cloned()
 }
 fn story_picture(c: &ContentRegistry, report: &Report) -> Option<usize> {
+    if let Some((entry, _)) = legacy_supernova(report) {
+        return Some((entry - 8) / 4);
+    }
     match &report.scene {
         Some(NewsScene::Bulletin { entry, .. }) => entry.checked_sub(8).map(|n| n / 4),
         Some(NewsScene::Event(id)) => c
@@ -577,5 +611,24 @@ mod script_tests {
         );
         fields.remove(&0x90);
         assert!(expand_script(script, &fields).is_none());
+    }
+
+    #[test]
+    fn legacy_supernova_uses_the_frozen_forecast_and_rejects_missing_operands() {
+        let mut report = Report {
+            incursion: false,
+            scene: None,
+            turn: 5,
+            target: Destination::System(StarId(1)),
+            message: "Supernova · Vega · 50 RP still needed · 5 RP/turn from local scientists · 10 turns until detonation.".into(),
+        };
+        let (entry, fields) = legacy_supernova(&report).unwrap();
+        assert_eq!(entry, 105);
+        assert_eq!(fields[&0x8b], "Vega");
+        assert_eq!(fields[&0x81], "10");
+        assert_eq!(fields[&0x82], "50");
+        assert!(is_bulletin(&report));
+        report.message = "Supernova · Vega".into();
+        assert!(!is_bulletin(&report));
     }
 }

@@ -577,10 +577,7 @@ impl Roster {
                     .filter(|col| col.owner == owner)
                     .flat_map(|col| {
                         col.build_queue.iter().filter_map(move |item| match item {
-                            BuildItem::Reserved(r) => Some(format!(
-                                "{} · {} #{} · {} PP",
-                                col.name, r.name, r.ship.0, r.price
-                            )),
+                            BuildItem::Reserved(r) => Some(format!("{} · {}", col.name, r.name)),
                             _ => None,
                         })
                     })
@@ -677,10 +674,11 @@ impl Roster {
         if let Some((id, name)) = &mut self.inspect {
             let ship = &g.ships()[id];
             let m = frame_dialog(ctx, a, "roster detail", vec2(540., 375.), |ui, p| {
-                let rect = p.area(38., 31., 237., 110.);
+                let rect = p.area(26., 26., 261., 118.);
                 let mut content = ui.new_child(UiBuilder::new().max_rect(rect));
                 content.set_clip_rect(rect);
-                ScrollArea::vertical().show(&mut content, |ui| prospects::detail(ui, c, ship));
+                ScrollArea::vertical()
+                    .show(&mut content, |ui| prospects::ship_detail(ui, a, g, c, ship));
                 let edit = p.area(39., 148., 235., 20.);
                 ui.scope_builder(UiBuilder::new().max_rect(edit), |ui| {
                     ui.horizontal(|ui| {

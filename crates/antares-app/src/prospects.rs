@@ -309,12 +309,17 @@ impl Prospects {
                         format!("{} food", body.climate.food_per_farmer()),
                     );
                     row_text(177., 12., 84., format!("{:?} G", body.gravity));
-                    row_text(265., 8., 90., format!("{:?}", body.richness));
+                    row_text(
+                        265.,
+                        8.,
+                        90.,
+                        super::inspector::mineral_label(body.richness).into(),
+                    );
                     row_text(
                         265.,
                         28.,
                         90.,
-                        format!("{} PP / worker", body.richness as usize + 1),
+                        format!("{} production", body.richness.production_per_worker()),
                     );
                     row_text(359., 8., 57., format!("{:?}", body.size));
                     row_text(359., 28., 57., format!("{cap} max"));
@@ -438,7 +443,7 @@ impl Prospects {
                             };
                             if questions.is_empty() {
                                 questions.push_back(vec![
-                                    format!("Send {} #{}?", ship.name, ship.id.0),
+                                    format!("Send {}?", ship.name),
                                     name.clone(),
                                     format!("{pc} pc from supply · arrival in {eta} turns"),
                                 ]);
@@ -497,11 +502,7 @@ impl Prospects {
                         ui,
                         a,
                         p.area(444., 139., 180., 24.),
-                        format!(
-                            "{} · observed T{}",
-                            g.planet_name(s.planet.id, false),
-                            s.turn
-                        ),
+                        g.planet_name(s.planet.id, false),
                         p.rect.height() * 0.027,
                         AMBER,
                     );
@@ -546,7 +547,7 @@ impl Prospects {
                             if *target == planet
                                 && ship.owner == actor
                                 && (ship.hull_id == "outpost_ship") == outpost
-                                && ui.link(format!("Review {} #{}", ship.name, id.0)).clicked()
+                                && action_key(ui, a, &ship.name, true).clicked()
                             {
                                 self.recall(g, c, *id, planet);
                                 self.incoming = None;
@@ -569,37 +570,105 @@ impl Prospects {
         true
     }
 }
-pub fn detail(ui: &mut Ui, c: &ContentRegistry, s: &Ship) {
-    ui.heading(&s.name);
-    ship_stats(ui, c, s);
-}
-pub fn ship_stats(ui: &mut Ui, c: &ContentRegistry, s: &Ship) {
-    ui.label(format!(
-        "Ship {} · {} PP · Crew experience {}",
-        s.id.0, s.recorded_price, s.crew_experience
-    ));
-    if let Some(f) = &s.fitted {
-        ui.label(format!(
-            "{} · {}{}",
-            c.hulls()[&f.fit.hull].name,
-            f.fit.name,
-            f.origin
-                .map_or_else(String::new, |(_, v)| format!(" · revision {v}"))
-        ));
-        let q = &f.quote;
-        ui.label(format!(
-            "{} · {} · {} · {}",
-            tech_name(c, &q.drive),
-            tech_name(c, &q.armor),
-            tech_name(c, &q.shield),
-            tech_name(c, &q.computer)
-        ));
-        for b in &f.fit.banks {
-            ui.label(super::designer::bank_summary(c, b));
+pub fn ship_detail(ui: &mut Ui, a: &Art, g: &GameState, c: &ContentRegistry, ship: &Ship) {
+    let bright = Color32::from_rgb(172, 208, 231);
+    let font = &a.fonts[1];
+    let h = ui.text_style_height(&TextStyle::Body).max(14.);
+    let hull = c.hulls().get(&ship.hull_id);
+    let width = ui.available_width();
+    let (header, _) = ui.allocate_exact_size(vec2(width, h * 3.6), Sense::hover());
+    let portrait = Rect::from_min_size(header.min, vec2(h * 4.8, header.height()));
+    ui.painter()
+        .rect_filled(portrait, 0., Color32::from_rgb(11, 18, 29));
+    ui.painter().rect_stroke(
+        portrait,
+        0.,
+        Stroke::new(1_f32, Color32::from_rgb(74, 95, 108)),
+        StrokeKind::Inside,
+    );
+    if let Some(hull) = hull {
+        let owner = g
+            .empires()
+            .get(&ship.owner)
+            .map_or(4, |e| Art::livery(e.color_rgb));
+        let builder = ship
+            .builder
+            .and_then(|id| g.empires().get(&id))
+            .map_or(owner, |e| Art::livery(e.color_rgb));
+        let variant = ship.fitted.as_ref().map_or(0, |f| f.fit.picture_variant);
+        fitted(
+            ui,
+            a.ship_variant(hull, builder, owner, variant),
+            portrait.shrink(h * 0.43),
+        );
+    }
+    let mobility = g
+        .ship_movement(c, ship.id)
+        .ok()
+        .map(|(speed, range)| format!("{speed} pc/turn   Range {range} pc"));
+    for (i, text) in [
+        hull.map(|hull| hull.name.clone()),
+        Some(format!("Crew experience {}", ship.crew_experience)),
+        mobility,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if let Some(text) = text {
+            let row = Rect::from_min_size(
+                pos2(
+                    portrait.right() + h * 0.9,
+                    header.top() + i as f32 * h * 1.2,
+                ),
+                vec2((width - portrait.width() - h * 0.9).max(1.), h * 1.2),
+            );
+            font.paint_plain(ui.painter(), row, &text, h, bright, Align::Min);
         }
-        for k in &f.fit.specials {
-            ui.label(tech_name(c, k));
+    }
+    let Some(fitted) = &ship.fitted else { return };
+    let quote = &fitted.quote;
+    let read = |ui: &mut Ui, text: &str, ink| {
+        crate::management::read_lines(ui, font, text, h, ink, Align::Min);
+    };
+    ui.separator();
+    ui.columns(2, |columns| {
+        for (column, pair) in columns.iter_mut().zip([
+            [
+                ("Drive", quote.drive.as_str()),
+                ("Armor", quote.armor.as_str()),
+            ],
+            [
+                ("Shield", quote.shield.as_str()),
+                ("Computer", quote.computer.as_str()),
+            ],
+        ]) {
+            for (label, id) in pair {
+                read(column, &format!("{label}  {}", tech_name(c, id)), bright);
+            }
         }
-        ui.label(format!("{} space free · Combat speed {} · Beam attack {:+} · Defense {:+} · Missile evasion {}%",q.free_space(),q.combat_speed,q.attack,q.defense,q.missile_defense));
+    });
+    read(
+        ui,
+        &format!(
+            "Space available {}   Beam attack {:+}   Defense {:+}",
+            quote.free_space(),
+            quote.attack,
+            quote.defense
+        ),
+        bright,
+    );
+    if !fitted.fit.banks.is_empty() {
+        ui.separator();
+        read(ui, "Weapons", AMBER);
+        for bank in &fitted.fit.banks {
+            read(ui, &super::designer::bank_summary(c, bank), bright);
+        }
+    }
+    if !fitted.fit.specials.is_empty() {
+        ui.separator();
+        read(ui, "Special systems", AMBER);
+        for special in &fitted.fit.specials {
+            read(ui, tech_name(c, special), bright);
+        }
     }
 }

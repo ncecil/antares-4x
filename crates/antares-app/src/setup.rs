@@ -147,9 +147,10 @@ impl Setup {
         art: &Art,
         can_resume: bool,
         load_error: Option<&LoadFailure>,
+        title_shortcut: Option<Key>,
     ) -> Option<SetupAction> {
         if matches!(self.page, Page::Title | Page::Galaxy) {
-            return self.front(ctx, c, art, can_resume, load_error);
+            return self.front(ctx, c, art, can_resume, load_error, title_shortcut);
         }
         self.people(ctx, c, art)
     }

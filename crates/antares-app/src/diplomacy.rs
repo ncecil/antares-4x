@@ -84,6 +84,7 @@ pub struct Races {
     pub reply: String,
     first: bool,
     statement: Option<usize>,
+    counter_response: bool,
     speaker: Option<(usize, Vec<TextureHandle>)>,
     pub music: Option<usize>,
 }
@@ -106,6 +107,26 @@ fn text(
         color,
     );
 }
+fn paint_audience_speech(ui: &Ui, p: Panel, a: &Art, speech: &str) {
+    let caption = p.area(12., 401., 616., 68.);
+    let height = p.rect.height() * 0.037;
+    let font = &a.fonts[3];
+    let lines = font.lines(ui.painter(), speech, height, caption.width());
+    let step = height.min(caption.height() / lines.len().max(1) as f32);
+    let clip = ui.painter().with_clip_rect(caption);
+    for (i, line) in lines.iter().enumerate() {
+        let y = caption.center().y + (i as f32 - (lines.len() as f32 - 1.) * 0.5) * step;
+        font.paint_plain(
+            &clip,
+            Rect::from_center_size(pos2(caption.center().x, y), vec2(caption.width(), step)),
+            line,
+            step,
+            Color32::from_rgb(145, 225, 113),
+            Align::Center,
+        );
+    }
+}
+
 fn choice(ui: &mut Ui, a: &Art, value: &str, enabled: bool) -> bool {
     let size = ui.spacing().interact_size.y.max(20.);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), size), Sense::hover());
@@ -159,6 +180,17 @@ impl Races {
             _ => return,
         });
         self.reply.clear();
+    }
+    pub fn reply_to_counteroffer(&mut self, terms: Terms, accepted: bool) {
+        let entry = match (terms, accepted) {
+            (Terms::NonAggression, true) => 131,
+            (Terms::Alliance, true) => 132,
+            (Terms::Peace, true) => 135,
+            _ => 138,
+        };
+        self.original_reply(entry);
+        self.counter_response = true;
+        self.menu = None;
     }
     pub fn incoming(id: EmpireId, incident: bool) -> Self {
         Self {
@@ -275,6 +307,7 @@ impl Races {
                         );
                         super::info_library::paragraph(
                             ui,
+                            a,
                             p.area(36., 73., 241., 76.),
                             "spy evidence",
                             &format!(
@@ -339,6 +372,10 @@ impl Races {
                 }
             }
         } else if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            if self.counter_response {
+                self.counter_response = false;
+                return None;
+            }
             if self.view == View::Room
                 && let Some(o) = g
                     .incoming_offers(owner)
@@ -728,7 +765,7 @@ impl Races {
             self.spies.release();
         }
         if self.help.is_none() {
-            self.spies.cursor(ui, icon);
+            self.spies.cursor(ui, a, icon);
         }
         if ordinary
             && who_at_start.is_some()
@@ -824,17 +861,33 @@ impl Races {
         );
         let race = e.race(c);
         let player = &g.empires()[&owner];
-        let entry = self.statement.unwrap_or({
-            if self.first {
-                1 + e
-                    .diplomatic_profile()
-                    .map_or(3, |(personality, _)| personality.min(5))
-            } else if r.disposition < -12 {
-                129
-            } else {
-                128
-            }
-        });
+        let offer = g.incoming_offers(owner).find(|o| o.from == b);
+        let counter = offer.filter(|o| o.payment.is_some());
+        let entry = if counter.is_some() {
+            170
+        } else {
+            self.statement.unwrap_or_else(|| {
+                if self.first {
+                    1 + e
+                        .diplomatic_profile()
+                        .map_or(3, |(personality, _)| personality.min(5))
+                } else if r.disposition < -12 {
+                    129
+                } else {
+                    128
+                }
+            })
+        };
+        let payment = counter
+            .and_then(|o| o.payment.as_ref())
+            .map(|payment| match payment {
+                Deal::GiftCash(amount) => format!("{amount} BC"),
+                Deal::GiftTech(id) => c
+                    .techs()
+                    .get(id)
+                    .map_or_else(|| id.clone(), |t| t.name.clone()),
+                payment => payment.describe(g, c, owner, b),
+            });
         let (racial, variants) = &a.greetings[&entry];
         let greeting = variants[(g.turn() as usize + b.0 as usize) % variants.len()]
             .chars()
@@ -856,6 +909,7 @@ impl Races {
                     }
                 }
                 '\u{8e}' => format!("{:.1}", g.stardate()),
+                '\u{90}' => payment.clone().unwrap_or_default(),
                 '\r' => " ".into(),
                 _ => ch.to_string(),
             })
@@ -863,47 +917,76 @@ impl Races {
         self.music = race
             .original_index
             .map(|i| if *racial { 1 + i } else { 13 });
-        let mut speech = if self.reply.is_empty() {
+        let mut speech = if self.reply.is_empty() || counter.is_some() {
             greeting
         } else {
             self.reply.clone()
         };
+        let mut action = None;
+        if let Some(counter) = counter {
+            let labels = &a.counteroffer_labels;
+            let title = p.area(10., 117., 245., 21.);
+            a.fonts[3].paint_aligned(
+                ui.painter(),
+                title,
+                &labels[2 + counter.id as usize % 2],
+                title.height() * 0.8,
+                AMBER,
+                Align::Min,
+            );
+            for (row, label) in labels[..2].iter().enumerate() {
+                let rect = p.area(10., 138. + 21. * row as f32, 245., 21.);
+                let hit = plate(ui, rect, ("counteroffer", counter.id, row), label);
+                let color = if hit.hovered() || hit.has_focus() {
+                    AMBER
+                } else {
+                    Color32::from_rgb(150, 236, 109)
+                };
+                a.fonts[3].paint_aligned(
+                    ui.painter(),
+                    rect,
+                    label,
+                    rect.height() * 0.8,
+                    color,
+                    Align::Min,
+                );
+                if hit.clicked_by(PointerButton::Primary)
+                    || hit.hovered() && super::endgame::fresh_key(ui, Key::Enter)
+                {
+                    action = Some(Action::Order(PlayerCommand::Answer {
+                        offer: counter.id,
+                        accept: row == 0,
+                    }));
+                }
+            }
+            paint_audience_speech(ui, p, a, &speech);
+            return action;
+        }
+        if self.counter_response {
+            if super::reports::acknowledge(ui, p.rect, "counteroffer response", "Continue audience")
+            {
+                self.counter_response = false;
+                ui.ctx().request_repaint();
+            }
+            paint_audience_speech(ui, p, a, &speech);
+            return None;
+        }
         let area = p.area(16., 112., 250., 265.);
         let mut child = ui.new_child(UiBuilder::new().max_rect(area));
         child.spacing_mut().interact_size.y = p.area(0., 0., 0., 18.).height();
-        let mut action = None;
         ScrollArea::vertical()
             .id_salt(("audience", b, self.menu.map(|m| m.name())))
             .show(&mut child, |ui| {
-                if let Some((id, desc, counter)) = g
-                    .incoming_offers(owner)
-                    .find(|o| o.from == b)
-                    .map(|o| {
-                        (
-                            o.id,
-                            if let Some(d) = &o.payment {
-                                format!(
-                                    "{} in return for {}.",
-                                    d.describe(g, c, owner, b),
-                                    o.terms.label()
-                                )
-                            } else {
-                                format!("{} proposes a {}.", e.name, o.terms.label())
-                            },
-                            o.payment.is_some(),
-                        )
-                    })
+                if let Some((id, desc)) = offer
+                    .map(|o| (o.id, format!("{} proposes a {}.", e.name, o.terms.label())))
                     .or_else(|| {
                         g.incoming_deals(owner)
                             .find(|o| o.from == b)
-                            .map(|o| (o.id, o.deal.describe(g, c, b, owner), false))
+                            .map(|o| (o.id, o.deal.describe(g, c, b, owner)))
                     })
                 {
                     speech = desc;
-                    for (yes, name) in [
-                        (true, if counter { "Agree" } else { "Accept" }),
-                        (false, if counter { "Forget it" } else { "Refuse" }),
-                    ] {
+                    for (yes, name) in [(true, "Accept"), (false, "Refuse")] {
                         if choice(ui, a, name, true) {
                             action = Some(Action::Order(PlayerCommand::Answer {
                                 offer: id,
@@ -992,32 +1075,7 @@ impl Races {
                     }
                 }
             });
-        let caption = p.area(12., 401., 616., 68.);
-        let height = p.rect.height() * 0.037;
-        if let Some(lines) = a.fonts[3].wrap(&speech, height, caption.width()) {
-            for (i, line) in lines.iter().enumerate() {
-                let y = caption.center().y + (i as f32 - (lines.len() as f32 - 1.) * 0.5) * height;
-                a.fonts[3].paint(
-                    ui.painter(),
-                    Rect::from_center_size(
-                        pos2(caption.center().x, y),
-                        vec2(caption.width(), height),
-                    ),
-                    line,
-                    height,
-                    Color32::LIGHT_GREEN,
-                );
-            }
-        } else {
-            let mut child = ui.new_child(UiBuilder::new().max_rect(caption));
-            ScrollArea::vertical().show(&mut child, |ui| {
-                ui.label(
-                    RichText::new(speech)
-                        .color(Color32::LIGHT_GREEN)
-                        .size(height),
-                );
-            });
-        }
+        paint_audience_speech(ui, p, a, &speech);
         action
     }
     fn report(
@@ -1127,6 +1185,7 @@ impl Races {
         );
         super::info_library::paragraph(
             ui,
+            a,
             p.area(24., 257., 163., 143.),
             "diplomatic history",
             &lines.join(

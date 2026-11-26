@@ -23,6 +23,26 @@ pub struct Row {
     pub difficulty: Difficulty,
     pub score: i64,
 }
+impl Row {
+    fn display_ruler<'a>(
+        &'a self,
+        c: &ContentRegistry,
+        names: &'a [String],
+        row: usize,
+    ) -> &'a str {
+        if self.campaign.is_some() || self.ruler != format!("{} sovereign", self.race) {
+            return &self.ruler;
+        }
+        c.races()
+            .values()
+            .find(|race| race.name == self.race)
+            .and_then(|race| race.original_index)
+            .and_then(|index| names.get(index * 8 + row % 8))
+            .filter(|name| !name.trim().is_empty())
+            .map_or(self.race.as_str(), String::as_str)
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct Hall {
     #[serde(skip)]
@@ -173,10 +193,11 @@ impl Hall {
                 for (i, row) in self.rows.iter().enumerate() {
                     let y = 131. + i as f32 * 29.;
                     let rank = page.area(139., y, 17., 23.);
+                    let ruler = row.display_ruler(c, &a.ruler_names, i);
                     let description = format!(
                         "{}. {} / {} / {:?} / {}",
                         i + 1,
-                        row.ruler,
+                        ruler,
                         row.race,
                         row.difficulty,
                         row.score
@@ -199,7 +220,7 @@ impl Hall {
                         color = Color32::from_rgb(255, 193 + pulse, 115 + pulse);
                     }
                     for (x, w, field, align) in [
-                        (164., 118., row.ruler.clone(), Align::Min),
+                        (164., 118., ruler.to_owned(), Align::Min),
                         (292., 64., row.race.clone(), Align::Min),
                         (364., 84., format!("{:?}", row.difficulty), Align::Min),
                         (455., 46., row.score.to_string(), Align::Max),
@@ -217,7 +238,7 @@ impl Hall {
                 let hint = detail.unwrap_or_else(|| match (campaign, placement) {
                     (Some(_), Some(n)) => format!("Your campaign ranks {n} of 10"),
                     (Some(_), None) => "Your score is outside the top ten".into(),
-                    _ => "Esc returns  /  Alt+C restores default rankings".into(),
+                    _ => String::new(),
                 });
                 rail_text(ui, a, rail, 9., 512., &hint);
                 let menu = metal_action(ui, a, rail.area(533., 4., 98., 24.), "Main menu", true);

@@ -61,7 +61,7 @@ pub fn surface(
         }
     };
     let race = g.empires()[&colony.owner].race(c);
-    let heading = p.area(115., 0., 410., 17.);
+    let heading = p.area(115., 0., 382., 17.);
     a.fonts[3].paint(
         ui.painter(),
         heading,
@@ -144,8 +144,11 @@ pub fn surface(
                         let climate = settled.map_or(world.climate, |col| g.effective_climate(col));
                         let details = match world.body {
                             Body::Planet => format!(
-                                "{:?} · {:?} · {:?} minerals · {:?} gravity",
-                                world.size, climate, world.richness, world.gravity
+                                "{:?} · {:?} · {} minerals · {:?} gravity",
+                                world.size,
+                                climate,
+                                super::inspector::mineral_label(world.richness),
+                                world.gravity
                             ),
                             Body::GasGiant => "Gas giant".into(),
                             Body::AsteroidBelt => "Asteroid belt".into(),
@@ -174,7 +177,11 @@ pub fn surface(
                         } else if world.body == Body::Planet {
                             (
                                 format!("{:?} {:?}", world.size, climate),
-                                format!("{:?} / {:?} G", world.richness, world.gravity),
+                                format!(
+                                    "{} / {:?} G",
+                                    super::inspector::mineral_label(world.richness),
+                                    world.gravity
+                                ),
                             )
                         } else {
                             (name.clone(), details.clone())
@@ -370,9 +377,8 @@ pub fn surface(
                     .and_then(|_| preview.colony_yields(c, colony.id))
                     .map(|next| {
                         format!(
-                            "{} #{} as {job:?}\nFood {:+} · {} net PP · {} RP\nHead ETA {}",
+                            "{} {job:?}\nFood {:+} · {} production · {} research\nCompletion: {}",
                             species_label(g, c, colony.owner, r),
-                            r.id.0,
                             next.food_net,
                             next.production,
                             next.research,
@@ -411,17 +417,13 @@ pub fn surface(
         let strip = p.area(10., 151., 488., 26.);
         ui.painter()
             .rect_filled(strip, 2., Color32::from_black_alpha(220));
-        p.text(
-            ui,
+        a.fonts[1].paint_plain(
+            ui.painter(),
             strip,
-            format!(
-                "{} {} · {:?}     Choose a job     Esc to cancel",
-                held.len(),
-                species_label(g, c, colony.owner, r),
-                r.job
-            ),
-            12.,
+            &format!("{} {}", held.len(), species_label(g, c, colony.owner, r)),
+            strip.height() * 0.57,
             Color32::WHITE,
+            Align::Center,
         );
         if let (Some(pos), Some(tex)) = (
             pointer,
@@ -429,18 +431,25 @@ pub fn surface(
         ) {
             let rect = Rect::from_min_size(pos + vec2(12., 14.), vec2(27., 30.));
             fitted(ui, tex, rect);
-            ui.painter().text(
-                rect.right_bottom(),
-                Align2::LEFT_BOTTOM,
-                held.len().to_string(),
-                FontId::proportional(14.),
+            let count = Rect::from_min_size(rect.right_bottom() - vec2(0., 15.), vec2(28., 15.));
+            a.fonts[1].paint_plain(
+                ui.painter(),
+                count,
+                &held.len().to_string(),
+                14.,
                 Color32::WHITE,
+                Align::Min,
             );
         }
         if held.len() == 1
-            && ui
-                .put(p.area(500., 151., 110., 26.), Button::new("Transport…"))
-                .clicked()
+            && crate::management::metal_action(
+                ui,
+                a,
+                p.area(500., 151., 110., 26.),
+                "Transport",
+                true,
+            )
+            .clicked()
         {
             return Some(ColonyAction::Transport);
         }
@@ -502,7 +511,15 @@ pub fn surface(
             Align::Max,
         );
     } else {
-        p.text(ui, p.area(526., 43., 102., 45.), "Idle", 13., MUTED);
+        let rect = p.area(526., 43., 102., 45.);
+        a.fonts[1].paint_plain(
+            ui.painter(),
+            rect,
+            "Idle",
+            rect.height() * 0.32,
+            MUTED,
+            Align::Center,
+        );
     }
     let owner = &g.empires()[&colony.owner];
     let mut troop_x = 4.;

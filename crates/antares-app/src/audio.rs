@@ -93,6 +93,7 @@ impl LandingVoice {
     }
 }
 struct Output {
+    title: Option<Player>,
     engine: Option<LandingVoice>,
     landing: [Option<LandingVoice>; 4],
     music: Player,
@@ -126,6 +127,7 @@ impl Output {
             })
             .map_err(|e| format!("Select an audio output device and retry: {e}"))?;
         Ok(Self {
+            title: None,
             engine: None,
             landing: Default::default(),
             music: Player::connect_new(device.mixer()),
@@ -402,6 +404,22 @@ impl Audio {
             self.output.as_ref().unwrap().sound.append(sample);
         }
     }
+    pub fn title_cue(&mut self, id: usize) {
+        let sample = self.cue_sample(id);
+        if let Some(output) = &mut self.output {
+            output.title = sample.map(|sample| {
+                let player = Player::connect_new(output.device.mixer());
+                player.set_volume(self.levels.gain(self.levels.sound));
+                player.append(sample);
+                player
+            });
+        }
+    }
+    pub fn finish_title(&mut self) {
+        if let Some(player) = self.output.as_mut().and_then(|o| o.title.take()) {
+            player.detach();
+        }
+    }
     /// The two descent engines and their touchdown replacements have independent handles.
     pub fn landing_cue(&mut self, slot: usize) {
         if slot >= 2
@@ -487,7 +505,20 @@ impl Audio {
                     ui.horizontal(|ui| {
                         let (_, r) = ui.allocate_space(egui::vec2(64., 24.));
                         a.fonts[1].paint(ui.painter(), r, label, 18., egui::Color32::WHITE);
-                        ui.add(egui::Slider::new(value, 0..=100));
+                        let (area, _) =
+                            ui.allocate_exact_size(egui::vec2(150., 13.), egui::Sense::hover());
+                        ui.painter()
+                            .rect_filled(area, 0., egui::Color32::from_rgb(13, 25, 22));
+                        *value = crate::console::volume_bar(ui, a, area, label, *value, true).0;
+                        let (_, number) = ui.allocate_space(egui::vec2(34., 22.));
+                        a.fonts[1].paint_plain(
+                            ui.painter(),
+                            number,
+                            &value.to_string(),
+                            15.,
+                            egui::Color32::WHITE,
+                            egui::Align::Center,
+                        );
                     });
                 }
                 ui.horizontal(|ui| {
@@ -514,7 +545,7 @@ impl Audio {
                 if let Some(d) = &self.diagnostic {
                     egui::ScrollArea::vertical()
                         .max_height(52.)
-                        .show(ui, |ui| ui.label(d));
+                        .show(ui, |ui| crate::management::reading(ui, a, d));
                 }
                 ui.horizontal(|ui| {
                     if action_key(ui, a, "Retry audio output", true).clicked() {

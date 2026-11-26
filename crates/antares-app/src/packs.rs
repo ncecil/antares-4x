@@ -127,7 +127,11 @@ impl Manager {
             "Content packs",
             vec2(610., 390.),
             |ui| {
-                ui.label("Vanilla loads first. Later packs replace matching records.");
+                crate::management::reading(
+                    ui,
+                    a,
+                    "Vanilla loads first. Later packs replace matching records.",
+                );
                 ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .max_height(ui.available_height() * 0.51)
@@ -146,13 +150,20 @@ impl Manager {
                                     if action_key(ui, a, "Remove", true).clicked() {
                                         change = Some((i, None));
                                     }
-                                    ui.add(
-                                        Label::new(
-                                            path.file_name().unwrap_or_default().to_string_lossy(),
-                                        )
-                                        .truncate(),
-                                    )
-                                    .on_hover_text(path.display().to_string());
+                                    let name =
+                                        path.file_name().unwrap_or_default().to_string_lossy();
+                                    let width = ui.available_width();
+                                    let (rect, hit) =
+                                        ui.allocate_exact_size(vec2(width, 25.), Sense::hover());
+                                    hit.on_hover_text(path.display().to_string());
+                                    a.fonts[1].paint_plain(
+                                        ui.painter(),
+                                        rect,
+                                        &name,
+                                        16.,
+                                        Color32::WHITE,
+                                        Align::Min,
+                                    );
                                 })
                             });
                         }
@@ -203,7 +214,16 @@ impl Manager {
                     ScrollArea::vertical()
                         .id_salt("pack error")
                         .max_height(50.)
-                        .show(ui, |ui| ui.colored_label(AMBER, &self.error));
+                        .show(ui, |ui| {
+                            crate::management::read_lines(
+                                ui,
+                                &a.fonts[1],
+                                &self.error,
+                                15.,
+                                AMBER,
+                                Align::Min,
+                            )
+                        });
                 }
                 ui.horizontal(|ui| {
                     if action_key(ui, a, "Apply order", true).clicked() {

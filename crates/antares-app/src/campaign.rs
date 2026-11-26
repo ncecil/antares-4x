@@ -515,6 +515,20 @@ impl Campaign {
         audio: &mut super::audio::Audio,
         prefs: &mut super::preferences::Preferences,
     ) -> Option<MenuAction> {
+        if matches!(self.screen, Screen::Galaxy)
+            && !self.covers_map()
+            && !self.game_menu.open
+            && self.diplomacy.is_none()
+            && self.officers.is_none()
+            && self.accounts.is_none()
+            && self.detail.is_none()
+            && self.help.is_none()
+            && self.officer_offer.is_none()
+            && !ctx.wants_keyboard_input()
+            && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F10))
+        {
+            return Some(MenuAction::Save);
+        }
         if self.quiet_since.is_some()
             && ctx.input(|i| {
                 i.pointer.any_down()
@@ -690,6 +704,14 @@ impl Campaign {
                         PlayerCommand::Negotiate { other, terms } => Some((*other, *terms)),
                         _ => None,
                     };
+                    let counteroffer = match &cmd {
+                        PlayerCommand::Answer { offer, accept } => self
+                            .game
+                            .incoming_offers(self.game.player_empire())
+                            .find(|o| o.id == *offer && o.payment.is_some())
+                            .map(|o| (o.terms, *accept)),
+                        _ => None,
+                    };
                     match self.game.apply_command(c, self.game.player_empire(), cmd) {
                         Ok(events) => {
                             for event in &events {
@@ -705,6 +727,10 @@ impl Campaign {
                             }
                             if let Some(entry) = gift {
                                 view.original_reply(entry);
+                            }
+                            if let Some((terms, accepted)) = counteroffer {
+                                view.reply_to_counteroffer(terms, accepted);
+                                ctx.request_repaint();
                             }
                             if let Some((other, terms)) = treaty
                                 && self
@@ -915,6 +941,7 @@ impl Campaign {
         {
             self.diplomacy = Some(super::diplomacy::Races::first_contact(other));
             self.emissaries.retain(|e| *e != other);
+            ctx.request_repaint();
             return None;
         }
         if reports_ready
@@ -926,6 +953,7 @@ impl Campaign {
                 .pending_frames(self.game.player_empire())
                 .any(|v| v.victim == other);
             self.diplomacy = Some(super::diplomacy::Races::incoming(other, incident));
+            ctx.request_repaint();
             return None;
         }
         if reports_ready
@@ -1091,7 +1119,6 @@ impl Campaign {
                     && !self.game_menu.open
                     && self.accounts.is_none()
                     && self.help.is_none();
-                let h = ctx.screen_rect().height();
                 if let Some(start) = self.quiet_since.take()
                     && active
                     && !prefs.wait
@@ -1259,17 +1286,6 @@ impl Campaign {
                             }
                         }
                     }
-                }
-                if active && let Some(pos) = ctx.pointer_hover_pos() {
-                    let size = a.cursor.size_vec2() * (h / 480.).clamp(1., 2.);
-                    ctx.set_cursor_icon(CursorIcon::None);
-                    ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("strategic pointer")))
-                        .image(
-                            a.cursor.id(),
-                            Rect::from_min_size(pos, size),
-                            UV,
-                            Color32::WHITE,
-                        );
                 }
             }
             Screen::Colony(id) => {
@@ -1487,15 +1503,12 @@ impl Campaign {
                 a,
                 "ship detail",
                 &s.name,
-                vec2(490., 345.),
+                vec2(545., 465.),
                 |ui| {
                     ScrollArea::vertical()
                         .max_height(ui.available_height() - 40.)
                         .show(ui, |ui| {
-                            super::prospects::ship_stats(ui, c, s);
-                            if let Ok((warp, range)) = self.game.ship_movement(c, s.id) {
-                                ui.label(format!("Speed {warp} pc/turn · Supply range {range} pc"));
-                            }
+                            super::prospects::ship_detail(ui, a, &self.game, c, s);
                         });
                     super::management::action_key(ui, a, "Return", true).clicked()
                 },
@@ -1504,27 +1517,15 @@ impl Campaign {
                 self.detail = None;
             }
         }
-        if self.quiet_since.is_some() {
-            Area::new("quiet turn date".into())
-                .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-                .interactable(false)
-                .order(Order::Foreground)
-                .show(ctx, |ui| {
-                    Frame::window(ui.style()).show(ui, |ui| {
-                        ui.heading(format!(
-                            "{} · {:.1}",
-                            self.game.empires()[&self.game.player_empire()].name,
-                            self.game.stardate()
-                        ));
-                    });
-                });
-        }
         if let Some(offer) = &mut self.officer_offer {
             if let Some(super::officers::Action::Order(cmd)) =
                 offer.show(ctx, &self.game, c, a, false)
             {
                 match self.game.apply_command(c, self.game.player_empire(), cmd) {
-                    Ok(_) => self.officer_offer = None,
+                    Ok(_) => {
+                        self.officer_offer = None;
+                        ctx.request_repaint();
+                    }
                     Err(e) => return Some(MenuAction::Notice(e.to_string())),
                 }
             }

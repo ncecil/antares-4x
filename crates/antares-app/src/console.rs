@@ -213,14 +213,61 @@ pub fn rail(
         console_uv([537., 0., 640., 480.]),
         Color32::WHITE,
     );
-    let line = |y, value: String, warn: bool| {
-        let rect = p.area(9., y, 67., 13.);
-        let color = if warn {
-            Color32::from_rgb(255, 104, 90)
+    let fonts = &a.stock_fonts;
+    let pulse = (ui.input(|i| i.time) * 12.) as usize % 9;
+    let ink = |warn| {
+        if warn {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(84));
+            (&fonts.hud_warning[4 * pulse / 7], fonts.warning_outline)
         } else {
-            Color32::from_gray(237)
-        };
-        a.fonts[1].paint(ui.painter(), rect, &value, rect.height(), color);
+            (&fonts.hud, fonts.hud_outline)
+        }
+    };
+    let line = |y, value: String, warn| {
+        let rect = p.area(9., y, 67., 13.);
+        let (font, outline) = ink(warn);
+        font.paint_stock(
+            ui.painter(),
+            rect,
+            &value,
+            rect.height(),
+            Some(outline),
+            Align::Center,
+        );
+    };
+    let split_count = |y, remaining: i64, total, outlined: bool| {
+        let (font, outline) = ink(remaining < 0);
+        let free = format!("{remaining:+}");
+        let total = format!("({total})");
+        let rect = p.area(9., y, 67., 13.);
+        let width = font.width(&free, 1.).unwrap_or(1.);
+        let rest = fonts.hud.width(&total, 1.).unwrap_or(1.);
+        let gap = rect.height() * 4. / font.native_height();
+        let height = rect.height().min((rect.width() - gap) / (width + rest));
+        let x = rect.center().x - ((width + rest) * height + gap) / 2.;
+        let free_rect =
+            Rect::from_min_size(pos2(x, rect.top()), vec2(width * height, rect.height()));
+        let total_rect = Rect::from_min_max(
+            pos2(free_rect.right() + gap, rect.top()),
+            rect.right_bottom(),
+        );
+        font.paint_stock(
+            ui.painter(),
+            free_rect,
+            &free,
+            height,
+            outlined.then_some(outline),
+            Align::Min,
+        );
+        fonts.hud.paint_stock(
+            ui.painter(),
+            total_rect,
+            &total,
+            height,
+            outlined.then_some(fonts.hud_outline),
+            Align::Min,
+        );
     };
     line(27., format!("{:.1}", g.stardate()), false);
     let e = &g.empires()[&g.player_empire()];
@@ -228,10 +275,10 @@ pub fn rail(
         line(94., format!("{} BC", s.treasury), s.treasury < 0);
         line(106., format!("{:+} BC", s.net_income), s.net_income < 0);
         let cp = s.command_capacity - s.command_used;
-        line(179., format!("{cp:+} ({})", s.command_capacity), cp < 0);
+        split_count(179., i64::from(cp), i64::from(s.command_capacity), false);
         line(253., format!("{:+}", s.food_net), s.food_net < 0);
         let free = i64::from(e.freight) - i64::from(s.freight_reserved) - i64::from(s.freight_used);
-        line(328., format!("{free:+} ({})", e.freight), free < 0);
+        split_count(328., free, i64::from(e.freight), true);
         if let Some(tech) = e.active_research.as_ref().and_then(|id| c.techs().get(id)) {
             let chance = breakthrough_chance(
                 e.research_cost(c, tech),
@@ -283,6 +330,51 @@ pub fn rail(
     (resp.clicked() || resp.secondary_clicked()).then_some((Turn, resp))
 }
 
+pub(crate) fn volume_bar(
+    ui: &mut Ui,
+    a: &Art,
+    area: Rect,
+    label: &str,
+    mut value: u8,
+    enabled: bool,
+) -> (u8, bool) {
+    let response = ui.interact(area, ui.id().with(label), Sense::click_and_drag());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Slider, enabled, label));
+    if enabled {
+        if response.has_focus() {
+            if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowRight)) {
+                value = if value == 0 {
+                    6
+                } else {
+                    value.saturating_add(1).min(100)
+                };
+            }
+            if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowLeft)) {
+                value = value.saturating_sub(1);
+            }
+        }
+        if (response.is_pointer_button_down_on() || response.clicked())
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            value = (100. * (pos.x - area.left()) / area.width())
+                .round()
+                .clamp(0., 100.) as u8;
+        }
+    }
+    let fraction = f32::from(value) / 100.;
+    let fill = Rect::from_min_size(area.min, vec2(area.width() * fraction, area.height()));
+    ui.painter().image(
+        a.volume_bar.id(),
+        fill,
+        Rect::from_min_max(Pos2::ZERO, pos2(fraction, 1.)),
+        Color32::WHITE,
+    );
+    (
+        value,
+        enabled && (response.drag_stopped() || response.clicked()),
+    )
+}
+
 #[derive(Default)]
 pub struct GameMenu {
     pub open: bool,
@@ -308,28 +400,7 @@ impl GameMenu {
             self.initiative = g.ship_initiative();
         }
         let mut close = false;
-        if let Some(new) = self.confirm_new {
-            let (title, detail) = if new {
-                (
-                    "Start a new game?",
-                    "Your current map stays available until launch.",
-                )
-            } else {
-                ("Save the current game and quit?", "")
-            };
-            let answer = super::management::session_question(ctx, a, title, detail);
-            if answer == Some(true) {
-                if new {
-                    chosen = Some(MenuAction::Setup);
-                } else {
-                    chosen = Some(MenuAction::Quit);
-                }
-                close = true;
-            }
-            if answer.is_some() {
-                self.confirm_new = None;
-            }
-        } else if self.settings {
+        if self.settings {
             let (accept, exit, audio) = self.draft.as_mut().unwrap().screen(
                 ctx,
                 a,
@@ -344,8 +415,10 @@ impl GameMenu {
                 return Some(MenuAction::Audio);
             }
         } else {
+            let pending = self.confirm_new;
             let modal = Modal::new("strategic game menu".into())
                 .frame(Frame::NONE)
+                .backdrop_color(Color32::TRANSPARENT)
                 .show(ctx, |ui| {
                     let size = a.game_menu.size_vec2();
                     let scale = (ctx.screen_rect().height() / 480.).clamp(1., 1.8);
@@ -365,7 +438,9 @@ impl GameMenu {
                     {
                         let size = a.game_keys[i][0].size_vec2();
                         let rect = p.area(x, y, size.x, size.y);
-                        if face(ui, rect, rect, &a.game_keys[i], label).activated()
+                        if pending.is_some() {
+                            picture(ui, &a.game_keys[i][0], rect);
+                        } else if face(ui, rect, rect, &a.game_keys[i], label).activated()
                             || ui.input_mut(|v| {
                                 v.consume_key(
                                     Modifiers::NONE,
@@ -386,57 +461,45 @@ impl GameMenu {
                     }
                     for (music, y) in [(true, 194.), (false, 216.)] {
                         let area = p.area(62., y, 155., 12.);
-                        let resp = ui
-                            .interact(area, ui.id().with(music), Sense::click_and_drag())
-                            .on_hover_text(if music {
-                                "Music volume"
-                            } else {
-                                "Sound volume"
-                            });
                         let label = if music {
                             "Music volume"
                         } else {
                             "Sound volume"
                         };
-                        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Slider, true, label));
-                        let mut volume = audio.volume(music);
-                        if resp.has_focus() {
-                            if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowRight)) {
-                                volume = if volume == 0 {
-                                    6
-                                } else {
-                                    volume.saturating_add(1).min(100)
-                                };
-                            }
-                            if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowLeft)) {
-                                volume = volume.saturating_sub(1);
-                            }
-                        }
-                        if (resp.is_pointer_button_down_on() || resp.clicked())
-                            && let Some(pos) = resp.interact_pointer_pos()
-                        {
-                            volume = (100. * (pos.x - area.left()) / area.width())
-                                .round()
-                                .clamp(0., 100.) as u8;
-                        }
-                        if volume != audio.volume(music) {
+                        let value = audio.volume(music);
+                        let (volume, adjusted) =
+                            volume_bar(ui, a, area, label, value, pending.is_none());
+                        if value != volume {
                             audio.set_volume(music, if volume <= 5 { 0 } else { volume });
                         }
-                        volume = audio.volume(music);
-                        let mut fill = area;
-                        fill.set_width(fill.width() * f32::from(volume) / 100.);
-                        ui.painter().image(
-                            a.volume_bar.id(),
-                            fill,
-                            Rect::from_min_max(Pos2::ZERO, pos2(f32::from(volume) / 100., 1.)),
-                            Color32::WHITE,
-                        );
-                        if !music && (resp.drag_stopped() || resp.clicked()) {
+                        if !music && adjusted {
                             audio.cue(40);
                         }
                     }
                 });
-            close |= modal.should_close();
+            close |= pending.is_none() && modal.should_close();
+        }
+        if let Some(new) = self.confirm_new {
+            let (title, detail) = if new {
+                (
+                    "Start a new game?",
+                    "Your current map stays available until launch.",
+                )
+            } else {
+                ("Save the current game and quit?", "")
+            };
+            let answer = super::management::game_question(ctx, a, title, detail);
+            if answer == Some(true) {
+                if new {
+                    chosen = Some(MenuAction::Setup);
+                } else {
+                    chosen = Some(MenuAction::Quit);
+                }
+                close = true;
+            }
+            if answer.is_some() {
+                self.confirm_new = None;
+            }
         }
         if close && let Err(e) = self.finish(g, c, prefs) {
             return Some(MenuAction::Notice(e));

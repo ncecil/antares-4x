@@ -27,30 +27,27 @@ fn order(id: LeaderId, order: OfficerOrder) -> Action {
 fn post_name(g: &GameState, post: OfficerPost) -> String {
     match post {
         OfficerPost::System(s) => g.stars()[&s].name.clone(),
-        OfficerPost::Ship(s) => g.ships().get(&s).map_or_else(
-            || format!("Refit #{}", s.0),
-            |v| format!("{} (#{})", v.name, s.0),
-        ),
+        OfficerPost::Ship(s) => g
+            .ships()
+            .get(&s)
+            .map_or_else(|| "Ship in refit".into(), |v| v.name.clone()),
     }
 }
 fn identity(g: &GameState, c: &ContentRegistry, a: &Art, o: &Officer) -> (String, String) {
     let rank = g.officer_rank(c, o);
+    let profession = match o.profession {
+        Profession::Administrator => "Administrator",
+        Profession::Captain => "Captain",
+    };
     let role = a
         .officer_labels
-        .get(0x308 + 6 * o.profession as usize + (rank - 1) as usize)
-        .cloned()
-        .unwrap_or_else(|| format!("{:?} {rank}", o.profession));
-    let (name, title) = a
-        .officer_names
-        .get(o.id.0 as usize)
-        .cloned()
-        .unwrap_or_else(|| {
-            (
-                format!("Officer #{}", o.id.0),
-                format!("{:?}", o.profession),
-            )
-        });
-    (format!("{role} {name}"), title)
+        .get(0x308 + 6 * o.profession as usize + (rank - 1).max(0) as usize)
+        .filter(|s| !s.trim().is_empty())
+        .map_or(profession, String::as_str);
+    a.officer_names.get(o.id.0 as usize).map_or_else(
+        || (role.to_owned(), String::new()),
+        |(name, title)| (format!("{role} {name}"), title.clone()),
+    )
 }
 fn portrait<'a>(c: &ContentRegistry, a: &'a Art, o: &Officer) -> Option<&'a TextureHandle> {
     a.officer_portraits.get(c.officers.template(o.id)?.portrait)
@@ -383,20 +380,18 @@ impl Personnel {
             if let Some(o) = selected {
                 let text = match o.service {
                     Service::Posted { post, eta: 0 } => {
-                        format!("On duty at {}  |  {} XP", post_name(g, post), o.xp)
+                        format!("On duty at {}", post_name(g, post))
                     }
-                    Service::Posted { post, eta } => format!(
-                        "{} in {eta} turns  |  On duty turn {}",
-                        post_name(g, post),
-                        g.turn() + u32::from(eta)
-                    ),
+                    Service::Posted { post, eta } => {
+                        format!("{} in {eta} turns", post_name(g, post))
+                    }
                     Service::Waiting(age) => format!(
                         "{} turns left  |  Hire {} BC",
                         30u8.saturating_sub(age),
                         g.officer_terms(c, owner, o.id).unwrap_or_default().0
                     ),
                     Service::Visiting => "Applicant awaiting a decision".into(),
-                    _ => format!("Officer Pool  |  {} XP", o.xp),
+                    _ => "Officer Pool".into(),
                 };
                 line(ui, p, a, [360., 413., 209., 16.], &text, Align::Center);
             }

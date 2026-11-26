@@ -589,13 +589,14 @@ impl StarMap {
         for (&star, ids) in &stacks {
             let point = project(g.stars()[&star].position) + vec2(79., -16.) * glyph_scale;
             let badge = Rect::from_center_size(point, vec2(35., 20.));
-            p.rect_filled(badge, 4., Color32::from_rgb(26, 41, 57));
-            p.text(
-                point,
-                Align2::CENTER_CENTER,
-                format!("+{}", ids.len()),
-                FontId::proportional(12.),
+            p.rect_filled(badge, 0., Color32::from_rgb(20, 29, 38));
+            a.fonts[0].paint_plain(
+                &p,
+                badge,
+                &format!("+{}", ids.len()),
+                12.,
                 Color32::WHITE,
+                Align::Center,
             );
             if cursor.is_some_and(|pt| badge.contains(pt)) {
                 hit_stack = Some(star);
@@ -651,16 +652,11 @@ impl StarMap {
             if let Some(pos) = r.hover_pos() {
                 let preview =
                     Rect::from_center_size(pos, rect.size() * (self.zoom / level).min(0.95));
-                p.rect_stroke(preview, 0., Stroke::new(2_f32, AMBER), StrokeKind::Inside);
-                p.text(
-                    rect.center_bottom() - vec2(0., 23.),
-                    Align2::CENTER_BOTTOM,
-                    format!(
-                        "Zoom {:.0}% · Click to center · Right-click or Esc to cancel",
-                        level * 100.
-                    ),
-                    FontId::proportional(16.),
-                    Color32::WHITE,
+                p.rect_stroke(
+                    preview,
+                    0.,
+                    Stroke::new(1_f32, Color32::LIGHT_GRAY),
+                    StrokeKind::Inside,
                 );
                 if r.clicked() {
                     self.center += (pos - rect.center()) / scale;

@@ -298,7 +298,11 @@ impl Feedback {
             let title = format!("Feedback #{}", active.note.number);
             let mut body = |ui: &mut Ui| {
                 if let Some(issue) = &active.issue {
-                    ui.colored_label(AMBER, issue);
+                    if let Some(art) = art {
+                        management::read_lines(ui, &art.fonts[1], issue, 15., AMBER, Align::Min);
+                    } else {
+                        ui.colored_label(AMBER, issue);
+                    }
                 }
                 let input = ui.add(
                     TextEdit::multiline(draft)
@@ -358,7 +362,7 @@ impl Feedback {
         }
         false
     }
-    pub fn after(&mut self, ctx: &Context) {
+    pub fn after(&mut self, ctx: &Context, art: Option<&Art>) {
         if let Some(mut capture) = self.capture.take() {
             let targets =
                 ctx.data_mut(|d| d.remove_temp::<Option<Targets>>(targets_id()).flatten());
@@ -393,7 +397,7 @@ impl Feedback {
             .as_ref()
             .filter(|a| matches!(a.input, Input::Voice(_)));
         if let Some(text) = recording
-            .map(|a| format!("●  Recording #{}   ·   F12 to save", a.note.number))
+            .map(|a| format!("Recording note {} · F12 to save", a.note.number))
             .or_else(|| {
                 self.notice
                     .as_ref()
@@ -406,16 +410,34 @@ impl Feedback {
                 .order(Order::Tooltip)
                 .interactable(false)
                 .show(ctx, |ui| {
-                    Frame::popup(ui.style()).show(ui, |ui| {
-                        ui.colored_label(
-                            if recording.is_some() {
-                                Color32::LIGHT_RED
+                    let ink = if recording.is_some() {
+                        Color32::LIGHT_RED
+                    } else {
+                        Color32::WHITE
+                    };
+                    Frame::NONE
+                        .fill(Color32::from_rgb(15, 23, 30))
+                        .stroke(Stroke::new(1_f32, Color32::from_rgb(106, 115, 120)))
+                        .inner_margin(8)
+                        .show(ui, |ui| {
+                            if let Some(art) = art {
+                                let width = art.fonts[1]
+                                    .width(&text, 16.)
+                                    .unwrap_or(420.)
+                                    .clamp(105., 420.);
+                                ui.set_width(width);
+                                management::read_lines(
+                                    ui,
+                                    &art.fonts[1],
+                                    &text,
+                                    16.,
+                                    ink,
+                                    Align::Min,
+                                );
                             } else {
-                                Color32::WHITE
-                            },
-                            text,
-                        );
-                    });
+                                ui.label(RichText::new(text).color(ink));
+                            }
+                        });
                 });
             ctx.request_repaint_after(Duration::from_millis(100));
         } else if !self.jobs.is_empty() {

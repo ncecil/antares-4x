@@ -235,9 +235,11 @@ impl Summary {
                 picture(ui, &a.panels[&PanelArt::TurnSummary], r);
                 let area = p.area(17., 49., 332., 268.);
                 let mut body = ui.new_child(UiBuilder::new().max_rect(area));
+                body.set_clip_rect(body.clip_rect().intersect(area));
                 let mut visit = None;
                 let scroll = ScrollArea::vertical()
                     .id_salt("message rows")
+                    .max_height(area.height())
                     .scroll_bar_visibility(scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .vertical_scroll_offset(self.offset)
                     .show(&mut body, |ui| {
@@ -260,16 +262,14 @@ impl Summary {
                                 result
                             });
                             let text = localized.as_deref().unwrap_or(&row.text);
-                            let color = Color32::WHITE;
-                            let font = FontId::proportional(15. * scale);
-                            let galley = ui.painter().layout(
-                                text.to_owned(),
-                                font,
-                                color,
-                                area.width() - 16. * scale,
-                            );
+                            let font = &a.fonts[3];
+                            let height = 13. * scale;
+                            let step = 15. * scale;
+                            let indent = 13. * scale;
+                            let lines =
+                                font.lines(ui.painter(), text, height, area.width() - indent);
                             let (rect, _) = ui.allocate_exact_size(
-                                vec2(area.width(), galley.size().y),
+                                vec2(area.width(), step * lines.len() as f32),
                                 Sense::hover(),
                             );
                             let hit = ui.interact(rect, ui.id().with(i), Sense::click());
@@ -300,18 +300,30 @@ impl Summary {
                             } else {
                                 Color32::from_rgb(103, 169, 83)
                             };
-                            let at = rect.min + vec2(6., 9.) * scale;
-                            ui.painter().circle_filled(at, 2.6 * scale, ink);
-                            for line in &galley.rows {
+                            for (index, line) in lines.iter().enumerate() {
                                 let bounds = Rect::from_min_size(
-                                    rect.min + vec2(16. * scale, line.rect.top()),
-                                    vec2(rect.width() - 16. * scale, line.rect.height()),
+                                    rect.min + vec2(indent, index as f32 * step),
+                                    vec2(rect.width() - indent, step),
                                 );
-                                a.fonts[3].paint_aligned(
+                                if index == 0 {
+                                    let marker = Rect::from_min_size(
+                                        pos2(rect.left(), bounds.top()),
+                                        vec2(indent, step),
+                                    );
+                                    font.paint_plain(
+                                        ui.painter(),
+                                        marker,
+                                        "*",
+                                        height,
+                                        ink,
+                                        Align::Min,
+                                    );
+                                }
+                                font.paint_plain(
                                     ui.painter(),
                                     bounds,
-                                    line.text().trim_end(),
-                                    13. * scale,
+                                    line,
+                                    height,
                                     ink,
                                     Align::Min,
                                 );
@@ -579,27 +591,25 @@ impl Discovery {
                                     (desc.unwrap_or_default(), &a.fonts[1]),
                                 ] {
                                     let h = font.native_height() * scale;
-                                    if let Some(lines) = font.wrap(message, h, ui.available_width())
-                                    {
-                                        for (i, line) in lines.iter().enumerate() {
-                                            let (r, _) = ui.allocate_exact_size(
-                                                vec2(ui.available_width(), h),
-                                                Sense::hover(),
-                                            );
-                                            let shift = ((i * 7 + stage * 3) % 11) as f32 - 5.;
-                                            font.paint(
-                                                ui.painter(),
-                                                r.translate(vec2(
-                                                    shift * (5 - stage) as f32 * scale,
-                                                    0.,
-                                                )),
-                                                line,
-                                                h,
-                                                green,
-                                            );
-                                        }
-                                    } else {
-                                        ui.label(RichText::new(message).size(h).color(green));
+                                    let lines =
+                                        font.lines(ui.painter(), message, h, ui.available_width());
+                                    for (i, line) in lines.iter().enumerate() {
+                                        let (r, _) = ui.allocate_exact_size(
+                                            vec2(ui.available_width(), h),
+                                            Sense::hover(),
+                                        );
+                                        let shift = ((i * 7 + stage * 3) % 11) as f32 - 5.;
+                                        font.paint_plain(
+                                            ui.painter(),
+                                            r.translate(vec2(
+                                                shift * (5 - stage) as f32 * scale,
+                                                0.,
+                                            )),
+                                            line,
+                                            h,
+                                            green,
+                                            Align::Center,
+                                        );
                                     }
                                 }
                             });

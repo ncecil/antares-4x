@@ -2,7 +2,7 @@
 use super::{
     art::{Art, Panel, fitted, picture, plate},
     campaign::MenuAction,
-    endgame::{fresh_key, rail_text, stage},
+    endgame::{fresh_key, paint_stage_rail, rail_text, stage_layout},
     management::PointerEnter,
     reports::acknowledge,
 };
@@ -285,7 +285,7 @@ impl Chamber {
         CentralPanel::default()
             .frame(Frame::NONE.fill(Color32::BLACK))
             .show(ctx, |ui| {
-                let (panel, rail) = stage(ui, a);
+                let (panel, rail) = stage_layout(ui);
                 let s = Session { g, c, a, m, panel };
                 let now = ui.input(|i| i.time);
                 let elapsed = now - *self.start.get_or_insert(now);
@@ -449,28 +449,39 @@ impl Chamber {
                         }
                     }
                 }
-                if super::endgame::save_key(ui, a, rail) {
+                let diagnostic = self
+                    .speaker
+                    .as_ref()
+                    .and_then(|(_, result)| result.as_ref().err());
+                let show_controls = diagnostic.is_some()
+                    || super::endgame::saved_recently(ui)
+                    || ui.input(|i| {
+                        i.pointer
+                            .hover_pos()
+                            .is_some_and(|pt| rail.rect.contains(pt))
+                    });
+                let save = if show_controls {
+                    paint_stage_rail(ui, a, rail);
+                    let hint = match phase {
+                        Phase::Choose => "Choose a nominee  /  Esc to abstain",
+                        Phase::Ruling => "Accept the ruling or refuse",
+                        _ => "Click the chamber or press Enter to continue",
+                    };
+                    rail_text(
+                        ui,
+                        a,
+                        rail,
+                        120.,
+                        509.,
+                        diagnostic.map_or(hint, String::as_str),
+                    );
+                    super::endgame::save_key(ui, a, rail)
+                } else {
+                    ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::S))
+                };
+                if save {
                     menu = Some(MenuAction::Save);
                 }
-                let hint = match phase {
-                    Phase::Choose => "Choose a nominee  /  Esc to abstain",
-                    Phase::Ruling => {
-                        "Accept ends the campaign  /  Refuse starts final war  /  Esc returns"
-                    }
-                    _ => "Click the chamber or press Enter to continue",
-                };
-                rail_text(
-                    ui,
-                    a,
-                    rail,
-                    120.,
-                    509.,
-                    if let Some((_, Err(e))) = &self.speaker {
-                        e
-                    } else {
-                        hint
-                    },
-                );
                 if matches!(command, Some(PlayerCommand::CouncilRuling(_)))
                     && self.decision.is_none()
                 {

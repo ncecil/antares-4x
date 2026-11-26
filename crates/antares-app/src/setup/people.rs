@@ -386,25 +386,18 @@ impl Setup {
                 .max_rect(p.area(120., 403., 396., 30.))
                 .layout(Layout::left_to_right(Align::Center)),
         );
-        row.label("Empire color");
-        ComboBox::from_id_salt("extra banner colors")
-            .selected_text(
-                choices
-                    .iter()
-                    .find(|r| r.color_rgb == selected)
-                    .map_or("Banner color", |r| r.name.as_str()),
-            )
-            .show_ui(&mut row, |ui| {
-                for r in choices {
-                    if ui
-                        .selectable_label(selected == r.color_rgb, &r.name)
-                        .clicked()
-                    {
-                        self.founding.banner = Some(r.color_rgb);
-                        accepted = true;
-                    }
+        let current = choices
+            .iter()
+            .find(|r| r.color_rgb == selected)
+            .map_or("Additional banners", |r| r.name.as_str());
+        crate::management::choice_menu(&mut row, a, "extra banner colors", current, |ui| {
+            for choice in choices {
+                if crate::management::action_key(ui, a, &choice.name, true).clicked() {
+                    self.founding.banner = Some(choice.color_rgb);
+                    accepted = true;
                 }
-            });
+            }
+        });
         accepted
     }
 }

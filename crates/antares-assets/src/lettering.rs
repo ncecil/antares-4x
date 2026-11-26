@@ -1,12 +1,29 @@
 //! Runtime bitmap sheets from the installed English FONTS entry.
 use crate::{DecodeError, RgbaImage};
 
+const SHADE_LEVELS: [u8; 8] = [85, 255, 221, 196, 172, 149, 125, 101];
+
 pub struct BitmapFont {
     pub sheet: RgbaImage,
     pub height: usize,
     pub cell: usize,
     pub spacing: usize,
     pub widths: [u8; 95],
+}
+
+impl BitmapFont {
+    /// Apply the screen's eight indexed font colors to the decoded glyphs.
+    pub fn colored_sheet(&self, palette: &crate::Palette, ramp: [u8; 8]) -> RgbaImage {
+        let mut image = self.sheet.clone();
+        for pixel in image.pixels.as_chunks_mut::<4>().0 {
+            if pixel[3] != 0
+                && let Some(shade) = SHADE_LEVELS.iter().position(|&value| value == pixel[0])
+            {
+                *pixel = palette[usize::from(ramp[shade])];
+            }
+        }
+        image
+    }
 }
 
 pub(crate) fn decode(entry: &[u8], style: usize) -> Result<BitmapFont, DecodeError> {
@@ -41,7 +58,7 @@ pub(crate) fn decode(entry: &[u8], style: usize) -> Result<BitmapFont, DecodeErr
                     Some(skip @ 129..=255) => x += usize::from(skip - 128),
                     Some(shade @ 1..=8) if x < usize::from(width) + 8 => {
                         let at = ((index / 16 * height + y) * stride + index % 16 * cell + x) * 4;
-                        let ink = [85, 255, 221, 196, 172, 149, 125, 101][usize::from(shade - 1)];
+                        let ink = SHADE_LEVELS[usize::from(shade - 1)];
                         pixels[at..at + 4].copy_from_slice(&[ink, ink, ink, 255]);
                         x += 1;
                     }
@@ -87,6 +104,17 @@ mod tests {
                 .count(),
             1
         );
+        let mut palette = [[0; 4]; 256];
+        palette[23] = [13, 24, 35, 255];
+        let tinted = font.colored_sheet(&palette, [14, 23, 15, 15, 15, 15, 15, 15]);
+        let mut painted = tinted
+            .pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[3] != 0);
+        assert_eq!(painted.next(), Some(&palette[23]));
+        assert_eq!(painted.next(), None);
         data.pop();
         assert!(decode(&data, 0).is_err());
     }

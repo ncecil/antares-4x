@@ -354,9 +354,13 @@ impl Designer {
                                         .filter(|m| mask & (1 << m.bit) != 0)
                                     {
                                         let mut selected = b.modifications & (1 << m.bit) != 0;
-                                        if ui
-                                            .checkbox(&mut selected, MODS[usize::from(m.bit)])
-                                            .changed()
+                                        if crate::management::switch(
+                                            ui,
+                                            a,
+                                            MODS[usize::from(m.bit)],
+                                            &mut selected,
+                                        )
+                                        .changed()
                                         {
                                             toggle_modification(b, m.bit);
                                         }

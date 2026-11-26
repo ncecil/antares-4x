@@ -185,7 +185,7 @@ impl Deployment {
             }
         }
     }
-    pub fn cursor(&self, ui: &Ui, icon: Option<&TextureHandle>) {
+    pub fn cursor(&self, ui: &Ui, art: &Art, icon: Option<&TextureHandle>) {
         if let Some((_, n)) = self.held
             && let Some(pos) = ui.ctx().pointer_hover_pos()
         {
@@ -193,12 +193,14 @@ impl Deployment {
             if let Some(tex) = icon {
                 picture(ui, tex, rect)
             }
-            ui.painter().text(
-                rect.right_center(),
-                Align2::LEFT_CENTER,
-                n,
-                FontId::proportional(18.),
+            let count = Rect::from_min_size(rect.right_top(), vec2(37., rect.height()));
+            art.fonts[1].paint_plain(
+                ui.painter(),
+                count,
+                &n.to_string(),
+                18.,
                 Color32::WHITE,
+                Align::Min,
             );
         }
     }

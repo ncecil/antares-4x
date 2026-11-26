@@ -352,15 +352,39 @@ pub fn switch(ui: &mut Ui, a: &Art, caption: &str, value: &mut bool) -> Response
 }
 
 pub fn session_question(ctx: &Context, a: &Art, title: &str, detail: &str) -> Option<bool> {
+    question(ctx, a, title, detail, true)
+}
+
+pub fn game_question(ctx: &Context, a: &Art, title: &str, detail: &str) -> Option<bool> {
+    question(ctx, a, title, detail, false)
+}
+
+fn question(
+    ctx: &Context,
+    a: &Art,
+    title: &str,
+    detail: &str,
+    cancel_on_escape: bool,
+) -> Option<bool> {
     let message = [title, detail]
         .into_iter()
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join("\n\n");
-    confirmation(ctx, a, "session confirmation", &message)
+    confirmation_modal(ctx, a, "session confirmation", &message, cancel_on_escape)
 }
 
 pub fn confirmation(ctx: &Context, a: &Art, id: &str, message: &str) -> Option<bool> {
+    confirmation_modal(ctx, a, id, message, true)
+}
+
+fn confirmation_modal(
+    ctx: &Context,
+    a: &Art,
+    id: &str,
+    message: &str,
+    cancel_on_escape: bool,
+) -> Option<bool> {
     let m = scaled_frame(ctx, a, id, vec2(313., 227.), 480., |ui, p| {
         let area = p.area(33., 28., 247., 132.);
         centered_paragraph(
@@ -376,15 +400,18 @@ pub fn confirmation(ctx: &Context, a: &Art, id: &str, message: &str) -> Option<b
             .enumerate()
         {
             let r = p.area(x, 185., 54., 24.);
-            if super::console::face(ui, r, r, &a.answer_keys[i], name).activated()
+            let hit = super::console::face(ui, r, r, &a.answer_keys[i], name);
+            if hit.activated()
                 || ui.input_mut(|v| v.consume_key(Modifiers::NONE, key))
+                || hit.hovered() && crate::endgame::fresh_key(ui, Key::Enter)
             {
                 return Some(i == 0);
             }
         }
         None
     });
-    m.inner.or_else(|| m.should_close().then_some(false))
+    m.inner
+        .or_else(|| (cancel_on_escape && m.should_close()).then_some(false))
 }
 
 fn centered_paragraph(ui: &Ui, a: &Art, rect: Rect, message: &str, height: f32, color: Color32) {
@@ -442,26 +469,33 @@ pub fn reading(ui: &mut Ui, a: &Art, text: &str) {
         .as_ref()
         .map_or_else(|| ui.text_style_height(&TextStyle::Body), |f| f.size)
         .max(16.);
-    if let Some(lines) = a.fonts[1].wrap(text, h, ui.available_width()) {
-        let (r, response) = ui.allocate_exact_size(
-            vec2(ui.available_width(), (h + 4.) * lines.len() as f32),
-            Sense::hover(),
-        );
-        response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
-        for (i, line) in lines.iter().enumerate() {
-            let row =
-                Rect::from_min_size(r.min + vec2(0., (h + 4.) * i as f32), vec2(r.width(), h));
-            a.fonts[1].paint_aligned(
-                ui.painter(),
-                row,
-                line,
-                h,
-                Color32::from_gray(228),
-                Align::Min,
-            );
-        }
-    } else {
-        ui.add(Label::new(RichText::new(text).size(h).color(Color32::from_gray(228))).wrap());
+    read_lines(
+        ui,
+        &a.fonts[1],
+        text,
+        h,
+        Color32::from_gray(228),
+        Align::Min,
+    );
+}
+
+pub(crate) fn read_lines(
+    ui: &mut Ui,
+    font: &crate::lettering::Lettering,
+    text: &str,
+    height: f32,
+    ink: Color32,
+    align: Align,
+) {
+    let width = ui.available_width();
+    let lines = font.lines(ui.painter(), text, height, width);
+    let step = height * 1.14;
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(width, step * lines.len() as f32), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
+    for (i, line) in lines.iter().enumerate() {
+        let row = Rect::from_min_size(rect.min + vec2(0., step * i as f32), vec2(width, step));
+        font.paint_plain(ui.painter(), row, line, height, ink, align);
     }
 }
 

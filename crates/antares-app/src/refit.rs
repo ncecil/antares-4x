@@ -142,7 +142,7 @@ impl Bay {
                         ui,
                         a,
                         p.area(171., 56., 277., 33.),
-                        format!("{} · #{}", v.name, v.id.0),
+                        v.name.clone(),
                         p.rect.height(),
                         AMBER,
                     );
@@ -293,10 +293,7 @@ impl Bay {
                         self.designer = Some(Designer::physical(&fit.fit));
                     }
                     let mut lines = vec![
-                        (
-                            format!("Installed · #{} · {} PP", s.id.0, s.recorded_price),
-                            AMBER,
-                        ),
+                        (format!("Installed fit · {} PP", s.recorded_price), AMBER),
                         (equipment(c, &fit.fit), Color32::WHITE),
                     ];
                     if let Some(id) = self.revision
@@ -396,7 +393,7 @@ impl Bay {
                             ui,
                             p,
                             &[
-                                (format!("{} · #{}", s.name, s.id.0), AMBER),
+                                (s.name.clone(), AMBER),
                                 (
                                     format!(
                                         "{} · {} PP · {} crew XP",

@@ -35,21 +35,18 @@ fn row(ui: &mut Ui, a: &Art, rect: Rect, name: &str, selected: bool) -> Response
     hit.on_hover_text(name)
 }
 
-pub fn paragraph(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash, body: &str) {
+pub fn paragraph(ui: &mut Ui, a: &Art, rect: Rect, id: impl std::hash::Hash, body: &str) {
     let mut child = ui.new_child(UiBuilder::new().id_salt(id).max_rect(rect));
-    child.set_clip_rect(rect);
+    let clip = child.clip_rect().intersect(rect);
+    child.set_clip_rect(clip);
     ScrollArea::vertical()
+        .max_height(rect.height())
         .auto_shrink([false, false])
         .show(&mut child, |ui| {
-            let text = body.replace("\n\n\n", "\n\n");
-            ui.add(
-                Label::new(
-                    RichText::new(text)
-                        .size((rect.width() / 24.).clamp(13., 20.))
-                        .color(Color32::from_rgb(182, 225, 188)),
-                )
-                .wrap(),
-            );
+            let h = (rect.width() / 27.).clamp(12., 18.);
+            let ink = Color32::from_rgb(162, 212, 165);
+            let font = &a.fonts[3];
+            crate::management::read_lines(ui, font, body, h, ink, Align::Min);
         });
 }
 
@@ -79,6 +76,7 @@ impl Library {
             );
             paragraph(
                 ui,
+                a,
                 p.area(224., 102., 382., 310.),
                 ("how to", id),
                 &a.help_topics[id],
@@ -121,6 +119,7 @@ impl Library {
                 );
                 paragraph(
                     ui,
+                    a,
                     p.area(421., 155., 187., 256.),
                     ("reference", id),
                     &a.help_topics[*id],
@@ -291,6 +290,7 @@ impl Library {
                 .unwrap_or(&fallback);
             paragraph(
                 ui,
+                a,
                 p.area(433., 262., 178., 155.),
                 ("technology", &t.id),
                 body,

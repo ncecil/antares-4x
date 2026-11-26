@@ -98,15 +98,6 @@ impl ScoreCard {
     pub fn paint(&mut self, ui: &mut Ui, p: Panel, a: &Art, g: &GameState) {
         picture(ui, &a.panels[&PanelArt::Score], p.rect);
         let scale = p.rect.height() / 480.;
-        let empire = &g.empires()[&g.player_empire()];
-        let heading = format!("{}   /   {:.1}", empire.name, g.stardate());
-        a.fonts[2].paint(
-            ui.painter(),
-            p.area(142., 132., 356., 23.),
-            &heading,
-            17. * scale,
-            Color32::WHITE,
-        );
         let s = &self.score;
         let elapsed = g.turn() - 1;
         let unit = if elapsed == 1 { "turn" } else { "turns" };
@@ -133,7 +124,7 @@ impl ScoreCard {
             + if self.captives.is_empty() { 0. } else { 24. }
             + if self.defeated.is_empty() { 0. } else { 42. };
         let step = ((248. - icons_h) / (rows.len() + 1) as f32).min(21.);
-        let mut y = 156.;
+        let mut y = 140.;
         for (i, (label, value)) in rows.into_iter().enumerate() {
             score_line(
                 ui,
@@ -171,7 +162,7 @@ impl ScoreCard {
             ui,
             p.area(144., y + 4., 354., step),
             a,
-            &format!("Total ({} x {}%)", self.score.subtotal, self.score.modifier),
+            "Total score",
             &self.score.total.to_string(),
             Color32::WHITE,
         );

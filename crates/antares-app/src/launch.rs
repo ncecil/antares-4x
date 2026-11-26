@@ -96,13 +96,15 @@ impl eframe::App for Locate {
         if !self.feedback.before(ctx, enabled, self.client.as_ref()) {
             self.game_ui(ctx, frame);
         }
-        self.feedback.after(ctx);
+        self.feedback
+            .after(ctx, self.client.as_ref().map(|c| &c.art));
     }
 }
 impl Locate {
     fn game_ui(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
         if let Some(client) = &mut self.client {
             eframe::App::update(client, ctx, frame);
+            client.draw_pointer(ctx);
             return;
         }
         CentralPanel::default().frame(Frame::NONE.fill(Color32::from_rgb(12, 20, 28))).show(ctx, |ui| {

@@ -271,10 +271,18 @@ fn science_sequence(
     Ok(ScienceSequence { frames, restart })
 }
 
+pub struct LetteringPalettes {
+    pub galaxy: Palette,
+    pub research_manual: Palette,
+    pub research_mandatory: Palette,
+    pub news: Palette,
+}
+
 pub struct AssetAtlas {
     pub surface: std::sync::Arc<SurfaceLibrary>,
     data_dir: PathBuf,
     pub fonts: Vec<BitmapFont>,
+    pub lettering_palettes: LetteringPalettes,
     pub cursor: RgbaImage,
     pub rings: Vec<RgbaImage>,
     pub belts: Vec<RgbaImage>,
@@ -309,6 +317,7 @@ pub struct AssetAtlas {
     pub ambassadors: Vec<RgbaImage>,
     pub greetings: BTreeMap<usize, (bool, Vec<String>)>,
     pub treaty_labels: Vec<String>,
+    pub counteroffer_labels: [String; 4],
     pub command_labels: Vec<String>,
     pub ruler_prompt: String,
     pub ruler_names: Vec<String>,
@@ -974,6 +983,8 @@ impl AssetAtlas {
             .collect::<Result<_, _>>()?;
         let statements = install.archive("DIPLOMSE.LBX")?;
         let labels = install.archive("JIMTEXT.LBX")?;
+        let counteroffer_labels = [69, 70, 74, 75].map(|i| labels.decode(i * 6, lbx::single_label));
+        let [agree, refuse, first_prompt, second_prompt] = counteroffer_labels;
         let treaty_labels = [246, 252, 258, 264, 270, 306, 312]
             .into_iter()
             .map(|entry| {
@@ -1032,7 +1043,7 @@ impl AssetAtlas {
             ambassadors,
             greetings: (1..=6)
                 .chain(126..=138)
-                .chain([156, 158, 160, 161, 162, 163, 164])
+                .chain([156, 158, 160, 161, 162, 163, 164, 170])
                 .map(|i| Ok((i, statements.decode(i, lbx::audience_greeting)?)))
                 .collect::<Result<_, AssetError>>()?,
             command_labels: install.archive("RSTRING0.LBX")?.decode(0, |entry| {
@@ -1111,6 +1122,7 @@ impl AssetAtlas {
                     .collect()
             })?,
             treaty_labels,
+            counteroffer_labels: [agree?, refuse?, first_prompt?, second_prompt?],
             battle_options,
             battle_light,
             occupation_panel,
@@ -1243,6 +1255,12 @@ impl AssetAtlas {
             )?,
             console,
             fonts: lettering,
+            lettering_palettes: LetteringPalettes {
+                galaxy: palette,
+                research_manual: base,
+                research_mandatory: research_colors,
+                news: news_palette,
+            },
             cursor,
             rings: buffer.sprites(&palette, 77..82)?,
             belts: (0..5)
@@ -1280,6 +1298,21 @@ impl AssetAtlas {
             data_dir: install.dir,
         })
     }
+    /// The opening title pan is a non-stencil delta animation over a retained page.
+    pub fn title_pan(dir: &Path) -> Result<Vec<RgbaImage>, AssetError> {
+        let install = Installation::open(dir)?;
+        let base = install.archive("FONTS.LBX")?.decode(1, read_palette)?;
+        let menu = install.archive("MAINMENU.LBX")?;
+        let palette = menu.decode(1, |entry| lbx::sprite_palette(entry, &base))?;
+        menu.decode(0, |entry| {
+            let frame = lbx::decode_sprite(entry, &palette)?;
+            if (frame.width, frame.height) != (640, 480) || entry[6] != 50 {
+                return Err(DecodeError("invalid title pan dimensions or frame count"));
+            }
+            lbx::expand_frames(entry, &palette, frame)
+        })
+    }
+
     /// Landing frames are independent overlays, each with its own transparent margins.
     pub fn landing_frames(dir: &Path, terrain: usize) -> Result<Vec<(u32, RgbaImage)>, AssetError> {
         let install = Installation::open(dir)?;

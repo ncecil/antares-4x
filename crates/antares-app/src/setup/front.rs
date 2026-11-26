@@ -14,6 +14,7 @@ impl Setup {
         a: &Art,
         active: bool,
         failed: Option<&LoadFailure>,
+        title_shortcut: Option<Key>,
     ) -> Option<SetupAction> {
         CentralPanel::default()
             .frame(Frame::NONE)
@@ -32,7 +33,11 @@ impl Setup {
                             continue;
                         }
                         let shade = ((y - 165.).min(423. - y) / 14.).clamp(0., 1.);
-                        let ink = Color32::from_gray((190. * shade) as u8);
+                        let ink = Color32::from_rgb(
+                            (216. * shade) as u8,
+                            (145. * shade) as u8,
+                            (61. * shade) as u8,
+                        );
                         for (x, width, text) in [(66., 140., role), (210., 145., name)] {
                             let line = p.area(x, y, width, 14.);
                             a.fonts[1].paint_aligned(
@@ -95,6 +100,7 @@ impl Setup {
                         picture(ui, &a.title_faces[i * 3 + face], area);
                         if enabled
                             && (hit.activated()
+                                || title_shortcut == Some(key)
                                 || (ui.ctx().memory(|m| m.top_modal_layer().is_none())
                                     && ui.input_mut(|v| v.consume_key(Modifiers::NONE, key))))
                         {
@@ -122,7 +128,7 @@ impl Setup {
                             ("Packs", SetupAction::Packs),
                             ("Audio", SetupAction::Audio),
                         ] {
-                            if ui.button(label).clicked() {
+                            if crate::management::action_key(ui, a, label, true).clicked() {
                                 action = Some(choice);
                                 ui.close_menu();
                             }
@@ -245,7 +251,14 @@ impl Setup {
                     if let Some(entry) = entry {
                         picture(ui, &a.setup_icons[entry - 1], icon);
                     } else {
-                        p.text(ui, icon, &label, 17., AMBER);
+                        a.fonts[1].paint_plain(
+                            ui.painter(),
+                            icon,
+                            &label,
+                            icon.height() * 0.31,
+                            AMBER,
+                            Align::Center,
+                        );
                     }
                     let caption = p.area(
                         105. + 156. * (i % 3) as f32,

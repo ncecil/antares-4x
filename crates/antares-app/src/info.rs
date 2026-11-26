@@ -157,7 +157,7 @@ impl Info {
                         }
                         ScrollArea::vertical()
                             .id_salt("history contents")
-                            .show(&mut content, |ui| self.history(ui, g, c));
+                            .show(&mut content, |ui| self.history(ui, a, g, c));
                     }
                     Tab::Summary => {
                         ScrollArea::vertical()
@@ -246,23 +246,27 @@ impl Info {
         }
         jump
     }
-    fn history(&mut self, ui: &mut Ui, g: &GameState, c: &ContentRegistry) {
-        ui.checkbox(&mut self.table, "Data table");
+    fn history(&mut self, ui: &mut Ui, a: &Art, g: &GameState, c: &ContentRegistry) {
+        crate::management::switch(ui, a, "Data table", &mut self.table);
         let actor = g.player_empire();
         let roster = g.history_roster(c, actor);
         let samples = &g.empires()[&actor].intel.history;
         if samples.is_empty() {
-            ui.label("History begins at the next completed turn.");
+            crate::management::reading(ui, a, "History begins after the first completed turn.");
             return;
         }
         let first = samples.front().unwrap().turn;
         let last = samples.back().unwrap().turn;
-        ui.label(format!(
-            "{} – {}   ·   {} recorded turns",
-            date(first),
-            date(last),
-            samples.len()
-        ));
+        crate::management::reading(
+            ui,
+            a,
+            &format!(
+                "{} to {}   ·   {} recorded turns",
+                date(first),
+                date(last),
+                samples.len()
+            ),
+        );
         let (rect, _) = ui.allocate_exact_size(
             vec2(
                 ui.available_width(),
@@ -567,23 +571,38 @@ fn statistics(
                 "Known empire"
             };
             ScrollArea::vertical().show(&mut content, |ui| {
-                ui.colored_label(
-                    Color32::from_rgb(r, green, b),
-                    RichText::new(&e.name).strong(),
+                let h = (p.rect.height() * 0.025).clamp(12., 21.);
+                let read = |ui: &mut Ui, text: &str, ink| {
+                    crate::management::read_lines(ui, &a.fonts[3], text, h, ink, Align::Min);
+                };
+                read(
+                    ui,
+                    &e.name,
+                    Color32::from_rgb(r.max(75), green.max(90), b.max(84)),
                 );
-                ui.label(format!("{:?} · {status}", race.government));
-                ui.label(format!("{:?} diet · {:?} gravity", race.diet, race.gravity));
-                ui.label(format!(
-                    "Growth {:+}% · Research {:+} · Industry {:+}",
-                    race.growth_bonus_pct, race.research_bonus, race.production_bonus
-                ));
+                let shade = Color32::from_rgb(143, 185, 149);
+                read(ui, &format!("{:?} · {status}", race.government), shade);
+                read(
+                    ui,
+                    &format!("{:?} diet · {:?} gravity", race.diet, race.gravity),
+                    shade,
+                );
+                for (name, bonus) in [
+                    ("Population growth", race.growth_bonus_pct),
+                    ("Research", race.research_bonus),
+                    ("Industry", race.production_bonus),
+                ] {
+                    if bonus != 0 {
+                        read(ui, &format!("{name} {bonus:+}"), shade);
+                    }
+                }
                 for (i, name) in ["Ship defense", "Ship attack", "Ground combat", "Spying"]
                     .iter()
                     .enumerate()
                 {
                     let bonus = race.rating(c, 6 + i);
                     if bonus != 0 {
-                        ui.label(format!("{name} {bonus:+}"));
+                        read(ui, &format!("{name} {bonus:+}"), shade);
                     }
                 }
                 for (i, name) in [
@@ -596,7 +615,7 @@ fn statistics(
                     (29, "Trans-Dimensional"),
                 ] {
                     if race.trait_levels[i] > 0 {
-                        ui.label(name);
+                        read(ui, name, shade);
                     }
                 }
                 for (on, name) in [
@@ -613,12 +632,13 @@ fn statistics(
                     (race.artifact_home, "Artifacts Home World"),
                 ] {
                     if on {
-                        ui.label(name);
+                        read(ui, name, shade);
                     }
                 }
             });
         } else {
-            content.weak("No contact");
+            let r = rect.shrink2(vec2(0., rect.height() * 0.40));
+            label(ui, a, r, "No contact", r.height() * 0.43, MUTED);
         }
     }
 }

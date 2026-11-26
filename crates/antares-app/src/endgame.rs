@@ -11,27 +11,34 @@ use std::{io, path::Path, time::Instant};
 
 /// Keep the original scene intact and attach the remaster controls to its lower edge.
 pub(super) fn stage(ui: &Ui, a: &Art) -> (Panel, Panel) {
+    let (page, rail) = stage_layout(ui);
+    paint_stage_rail(ui, a, rail);
+    (page, rail)
+}
+
+pub(super) fn stage_layout(ui: &Ui) -> (Panel, Panel) {
     let full = ui.max_rect();
     let native = vec2(640., 512.);
     let size = native * (full.size() / native).min_elem();
-    let page = Panel::new(Rect::from_center_size(full.center(), size), native);
-    let rail = page.area(0., 480., 640., 32.);
+    let p = Panel::new(Rect::from_center_size(full.center(), size), native);
+    (
+        Panel::new(p.area(0., 0., 640., 480.), vec2(640., 480.)),
+        Panel::new(p.area(0., 480., 640., 32.), vec2(640., 32.)),
+    )
+}
+
+pub(super) fn paint_stage_rail(ui: &Ui, a: &Art, rail: Panel) {
     ui.painter().image(
         a.panels[&PanelArt::Score].id(),
-        rail,
+        rail.rect,
         Rect::from_min_max(pos2(0.008, 0.925), pos2(0.992, 0.993)),
         Color32::WHITE,
     );
-    let controls = Panel::new(rail, vec2(640., 32.));
     ui.painter().rect_filled(
-        controls.area(5., 3., 630., 26.),
+        rail.area(5., 3., 630., 26.),
         1.,
         Color32::from_rgb(21, 22, 20),
     );
-    (
-        Panel::new(page.area(0., 0., 640., 480.), vec2(640., 480.)),
-        controls,
-    )
 }
 
 pub(super) fn rail_text(ui: &Ui, a: &Art, rail: Panel, x: f32, width: f32, caption: &str) {
@@ -49,11 +56,13 @@ pub(super) fn saved(ctx: &Context) {
     ctx.data_mut(|data| data.insert_temp(Id::new("endgame save feedback"), now));
     ctx.request_repaint();
 }
-pub(super) fn save_key(ui: &mut Ui, a: &Art, rail: Panel) -> bool {
+pub(super) fn saved_recently(ui: &Ui) -> bool {
     let now = ui.input(|i| i.time);
-    let recent = ui
-        .data(|d| d.get_temp::<f64>(Id::new("endgame save feedback")))
-        .is_some_and(|time| now - time < 2.);
+    ui.data(|d| d.get_temp::<f64>(Id::new("endgame save feedback")))
+        .is_some_and(|then| now - then < 2.)
+}
+pub(super) fn save_key(ui: &mut Ui, a: &Art, rail: Panel) -> bool {
+    let recent = saved_recently(ui);
     if recent {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(200));

@@ -74,6 +74,7 @@ pub struct Art {
     pub ambassadors: Vec<TextureHandle>,
     pub greetings: BTreeMap<usize, (bool, Vec<String>)>,
     pub treaty_labels: Vec<String>,
+    pub counteroffer_labels: [String; 4],
     pub command_labels: Vec<String>,
     pub hull_plurals: BTreeMap<String, String>,
     pub ruler_prompt: String,
@@ -165,6 +166,7 @@ pub struct Art {
     markers: Vec<TextureHandle>,
     pub console: TextureHandle,
     pub fonts: Vec<super::lettering::Lettering>,
+    pub stock_fonts: super::lettering::StockFonts,
     pub cursor: TextureHandle,
     pub rings: Vec<TextureHandle>,
     pub belts: Vec<TextureHandle>,
@@ -400,6 +402,7 @@ impl Art {
                 .collect(),
             greetings: a.greetings.clone(),
             treaty_labels: a.treaty_labels.clone(),
+            counteroffer_labels: a.counteroffer_labels.clone(),
             command_labels: a.command_labels.clone(),
             hull_plurals,
             ruler_prompt: a.ruler_prompt.clone(),
@@ -688,6 +691,7 @@ impl Art {
                     )
                 })
                 .collect(),
+            stock_fonts: super::lettering::StockFonts::new(ctx, a),
             rings: a
                 .rings
                 .iter()

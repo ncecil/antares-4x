@@ -39,6 +39,7 @@ mod reports;
 mod research;
 mod roster;
 mod slots;
+mod title_pan;
 
 use antares_assets::AssetAtlas;
 use antares_sim::{Civilization, ContentRegistry, Difficulty, GalaxyConfig, GameState, ShipRules};
@@ -138,6 +139,8 @@ struct LoadFailure {
 
 struct Client {
     intro: Option<endgame::Film>,
+    title_pan: Option<title_pan::Pan>,
+    generating: Option<Instant>,
     hall: Option<hall::Hall>,
     audio: audio::Audio,
     content: std::sync::Arc<ContentRegistry>,
@@ -182,6 +185,8 @@ impl Client {
         let prefs = preferences::Preferences::read();
         let mut client = Self {
             intro: None,
+            title_pan: None,
+            generating: None,
             hall: None,
             audio: audio::Audio::new(atlas.data_dir()),
             content: catalog.rules.into(),
@@ -204,8 +209,68 @@ impl Client {
         }
         if let Some(path) = save {
             client.load(path);
+        } else if client.preferences.animations {
+            match AssetAtlas::title_pan(&client.art.data_dir) {
+                Ok(frames) => client.title_pan = Some(title_pan::Pan::new(frames)),
+                Err(e) => client.notify(format!("Play MAINMENU.LBX: {e}")),
+            }
+            if !slots::checkpoint().is_file() {
+                client.open_intro();
+            }
         }
         client
+    }
+    fn open_intro(&mut self) {
+        match endgame::Film::open(&self.art.data_dir, "INTRO.LBX", &mut self.audio) {
+            Ok(film) => self.intro = Some(film),
+            Err(e) => self.notify(format!("Play INTRO.LBX: {e}")),
+        }
+    }
+    fn finish_generation(&mut self) {
+        match self.setup.generate(&self.content) {
+            Ok(game) => {
+                self.audio.cue(41);
+                let checkpoint = game.save_to_file(slots::checkpoint());
+                self.load_error = None;
+                self.campaign = Some(Campaign::new(game, &self.content, &self.preferences));
+                self.in_setup = false;
+                self.suspended = None;
+                self.notice = None;
+                if let Err(e) = checkpoint {
+                    self.notify(format!("Could not save Continue checkpoint: {e}"));
+                }
+                if let Err(e) = self.setup.remember() {
+                    self.notify(format!("Campaign started. Could not remember race: {e}"));
+                }
+            }
+            Err(message) => self.notify(message),
+        }
+    }
+    fn draw_pointer(&self, ctx: &Context) {
+        if self.intro.is_some()
+            || self
+                .campaign
+                .as_ref()
+                .is_some_and(|c| c.game.encounter().is_some())
+            || !matches!(
+                ctx.output(|o| o.cursor_icon),
+                CursorIcon::Default | CursorIcon::PointingHand
+            )
+            || ctx.wants_keyboard_input()
+        {
+            return;
+        }
+        if let Some(pos) = ctx.pointer_hover_pos() {
+            let scale = (ctx.screen_rect().height() / 480.).clamp(1., 2.);
+            ctx.set_cursor_icon(CursorIcon::None);
+            ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("campaign pointer")))
+                .image(
+                    self.art.cursor.id(),
+                    Rect::from_min_size(pos, self.art.cursor.size_vec2() * scale),
+                    art::UV,
+                    Color32::WHITE,
+                );
+        }
     }
     fn notify(&mut self, s: impl Into<String>) {
         self.notice = Some(Notice {
@@ -215,9 +280,12 @@ impl Client {
         });
     }
     fn slot_notice(&mut self, verb: &str, path: &Path) {
-        let message = format!("{verb} {}", path.display());
+        let message = format!("Campaign {}", verb.to_ascii_lowercase());
         if let Err(e) = slots::remember(path) {
-            self.notify(format!("{message} · Could not remember selected slot: {e}"));
+            self.notify(format!(
+                "{message}. Could not remember {}: {e}",
+                path.display()
+            ));
             return;
         }
         self.save_feedback(message);
@@ -323,7 +391,45 @@ impl eframe::App for Client {
             }
             return;
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F10)) {
+        let mut title_shortcut = None;
+        if let Some(pan) = &mut self.title_pan {
+            match pan.show(ctx, &mut self.audio) {
+                title_pan::Progress::Playing => return,
+                title_pan::Progress::Finished(shortcut) => {
+                    self.title_pan = None;
+                    title_shortcut = shortcut;
+                }
+            }
+        }
+        if let Some(start) = self.generating {
+            let minimum = Duration::from_millis(120);
+            if let Some(remaining) = minimum.checked_sub(start.elapsed()) {
+                CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                    self.art.backdrop(ui.painter(), ui.max_rect(), Vec2::ZERO);
+                    let p = art::Panel::scene(ui);
+                    let frame = p.area(168., 196., 304., 88.);
+                    ui.painter()
+                        .rect_filled(frame, 0., Color32::from_rgb(12, 20, 27));
+                    self.art.bezel(ui.painter(), frame);
+                    let caption = p.area(189., 216., 262., 48.);
+                    self.art.fonts[2].paint_plain(
+                        ui.painter(),
+                        caption,
+                        "Generating galaxy...",
+                        caption.height() * 0.48,
+                        AMBER,
+                        Align::Center,
+                    );
+                });
+                ctx.request_repaint_after(remaining);
+            } else {
+                self.generating = None;
+                self.finish_generation();
+                ctx.request_repaint();
+            }
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::ALT, Key::F10)) {
             self.audio.settings_open = !self.audio.settings_open;
         }
         if self.audio.settings_open {
@@ -448,7 +554,7 @@ impl eframe::App for Client {
                     {
                         endgame::saved(ctx)
                     }
-                    Ok(()) => self.save_feedback(format!("Saved {QUICK_SAVE}")),
+                    Ok(()) => self.save_feedback("Campaign saved".into()),
                     Err(e) => self.notify(e.to_string()),
                 },
                 Some(MenuAction::Load) => self.load(Path::new(QUICK_SAVE)),
@@ -472,16 +578,9 @@ impl eframe::App for Client {
                 &self.art,
                 self.campaign.is_some(),
                 self.load_error.as_ref(),
+                title_shortcut,
             ) {
-                Some(SetupAction::Intro) => {
-                    match endgame::Film::open(&self.art.data_dir, "INTRO.LBX", &mut self.audio) {
-                        Ok(film) => {
-                            self.intro = Some(film);
-                            ctx.request_repaint();
-                        }
-                        Err(e) => self.notify(format!("Play INTRO.LBX: {e}")),
-                    }
-                }
+                Some(SetupAction::Intro) => self.open_intro(),
                 Some(SetupAction::RetryLoad) => {
                     if let Some(error) = self.load_error.take() {
                         self.load(&error.path);
@@ -506,25 +605,10 @@ impl eframe::App for Client {
                     self.manager = Some(manager);
                 }
                 Some(SetupAction::Packs) => self.manager = Some(packs::Manager::new(&self.paths)),
-                Some(SetupAction::Start) => match self.setup.generate(&self.content) {
-                    Ok(game) => {
-                        self.audio.cue(41);
-                        let checkpoint =
-                            game.save_to_file(audio::profile_dir().join("continue.json"));
-                        self.load_error = None;
-                        self.campaign = Some(Campaign::new(game, &self.content, &self.preferences));
-                        self.in_setup = false;
-                        self.suspended = None;
-                        self.notice = None;
-                        if let Err(e) = checkpoint {
-                            self.notify(format!("Could not save Continue checkpoint: {e}"));
-                        }
-                        if let Err(e) = self.setup.remember() {
-                            self.notify(format!("Campaign started. Could not remember race: {e}"));
-                        }
-                    }
-                    Err(message) => self.notify(message),
-                },
+                Some(SetupAction::Start) => {
+                    self.generating = Some(Instant::now());
+                    ctx.request_repaint();
+                }
                 Some(SetupAction::Hall) => {
                     match hall::Hall::open(&audio::profile_dir(), &self.content, None) {
                         Ok(h) => self.hall = Some(h),
@@ -623,13 +707,16 @@ impl eframe::App for Client {
                     .as_ref()
                     .and_then(|campaign| campaign.notice_space(ctx.screen_rect()))
                     .unwrap_or((ctx.screen_rect(), None));
-                let width = (space.width() * 0.46).clamp(160., 550.);
-                let font = TextStyle::Body.resolve(&ctx.style());
-                let size = ctx
-                    .debug_painter()
-                    .layout(message.clone(), font, AMBER, width)
-                    .size()
-                    + vec2(18., 18.);
+                let limit = (space.width() * 0.46).clamp(160., 550.);
+                let font = &self.art.fonts[1];
+                let height = (ctx.screen_rect().height() / 44.).clamp(14., 22.);
+                let width = font
+                    .width(message, height)
+                    .unwrap_or(limit)
+                    .clamp(98., limit);
+                let measure = ctx.debug_painter();
+                let lines = font.lines(&measure, message, height, width);
+                let size = vec2(width + 18., height * 1.14 * lines.len() as f32 + 18.);
                 let left = space.left() + 18.;
                 let top = space.top() + 38.;
                 let right = (space.right() - size.x - 18.).max(left);
@@ -648,10 +735,21 @@ impl eframe::App for Client {
                     .fixed_pos(pos)
                     .interactable(false)
                     .show(ctx, |ui| {
-                        Frame::popup(ui.style()).show(ui, |ui| {
-                            ui.set_max_width(width);
-                            ui.colored_label(AMBER, message);
-                        });
+                        Frame::NONE
+                            .fill(Color32::from_rgb(14, 21, 27))
+                            .stroke(Stroke::new(1_f32, Color32::from_rgb(94, 108, 115)))
+                            .inner_margin(9)
+                            .show(ui, |ui| {
+                                ui.set_width(width);
+                                management::read_lines(
+                                    ui,
+                                    font,
+                                    message,
+                                    height,
+                                    AMBER,
+                                    Align::Min,
+                                );
+                            });
                     });
                 ctx.request_repaint_after(remaining);
             } else {

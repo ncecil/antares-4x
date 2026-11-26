@@ -6,6 +6,12 @@ Antares loads original artwork, palettes, and audio read-only from your legally 
 
 > **Disclaimer:** Antares is an independent open-source engine project and is not affiliated with, endorsed by, or sponsored by Wargaming, MicroProse, or the owners of the Master of Orion trademark. No copyrighted game assets, binaries, or text are included in this repository; a legally owned copy of Master of Orion II is required to play.
 
+## Development branches
+
+`main` is the default branch for the evolving Antares remaster. `faithful` targets the gameplay, presentation, and player-facing behavior of the original Master of Orion II. The `faithful-baseline` tag marks the playable build where the branches split.
+
+Target parity fixes at `faithful` and bring individual fixes to `main` when they fit its design. Develop deliberate departures on `main`.
+
 ## Build and play
 
 From your checkout, build the desktop client. Set the checkout path before changing directories. The working directory holds your quicksave at `saves/quicksave.json`.

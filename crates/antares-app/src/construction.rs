@@ -412,8 +412,11 @@ impl Construction {
                         )
                     })
                     .unwrap_or_default(),
-                BuildItem::Design(o) => format!("Blueprint revision {}", o.revision),
-                BuildItem::Reserved(r) => format!("Reserved ship {}", r.ship.0),
+                BuildItem::Design(_) => String::new(),
+                BuildItem::Reserved(r) => r.veteran.as_ref().map_or_else(
+                    || "Under construction".into(),
+                    |ship| format!("Refitting {}", ship.name),
+                ),
                 BuildItem::Ship(id) => c
                     .hulls()
                     .get(id)
@@ -453,20 +456,23 @@ impl Construction {
                 .id_salt(("build description", name))
                 .show(&mut details, |ui| super::management::reading(ui, a, body));
             if let Some(text) = &self.warning {
-                p.text(
-                    ui,
-                    p.area(202., 217., 261., 38.),
+                let row = p.area(208., 237., 249., 20.);
+                a.fonts[1].paint(
+                    ui.painter(),
+                    row,
                     text,
-                    12.,
+                    row.height() * 0.82,
                     Color32::LIGHT_RED,
                 );
             } else if self.row.is_some() {
-                p.text(
-                    ui,
-                    p.area(202., 217., 261., 38.),
-                    "Choose an offer to insert, or a slot to move.",
-                    11.,
+                let row = p.area(208., 237., 249., 20.);
+                a.fonts[1].paint_plain(
+                    ui.painter(),
+                    row,
+                    "Choose an offer or a queue slot.",
+                    row.height() * 0.68,
                     MUTED,
+                    Align::Center,
                 );
             }
         }
@@ -489,17 +495,13 @@ impl Construction {
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         for (i, item) in self.queue.iter().enumerate() {
-                            let label = if paid && i == 0 {
-                                format!("Paid · {}", item.label(c))
-                            } else {
-                                item.label(c).to_owned()
-                            };
+                            let label = item.label(c);
                             let (rect, resp) = ui.allocate_exact_size(
                                 vec2(ui.available_width(), p.area(0., 0., 1., 20.).height()),
                                 Sense::click(),
                             );
                             resp.widget_info(|| {
-                                WidgetInfo::labeled(WidgetType::Button, true, &label)
+                                WidgetInfo::labeled(WidgetType::Button, true, label)
                             });
                             if self.row == Some(i) || resp.has_focus() {
                                 ui.painter().rect_stroke(
@@ -512,7 +514,7 @@ impl Construction {
                             a.fonts[2].paint(
                                 ui.painter(),
                                 rect,
-                                &label,
+                                label,
                                 rect.height() * 0.76,
                                 AMBER,
                             );

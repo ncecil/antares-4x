@@ -556,11 +556,9 @@ impl Designer {
                         };
                         let name = bank
                             .as_ref()
-                            .map_or("Empty weapon bank", |b| tech_name(c, &b.weapon));
+                            .map_or("Add weapon", |b| tech_name(c, &b.weapon));
                         let hit = plate(ui, hitrect, ("bank", i), name);
-                        if bank.is_none()
-                            && (i == self.fit.banks.len() || hit.hovered() || hit.has_focus())
-                        {
+                        if bank.is_none() && (hit.hovered() || hit.has_focus()) {
                             text(ui, a, rp.area(61., 0., 231., 13.), name, MUTED);
                         }
                         if hit.activated() {
@@ -589,12 +587,9 @@ impl Designer {
                     );
                     let rp = Panel::new(row, vec2(601., 13.));
                     let item = self.fit.specials.get(i);
-                    let name = item.map_or("Empty special station", |id| tech_name(c, id));
+                    let name = item.map_or("Add special system", |id| tech_name(c, id));
                     let hit = manual.then(|| plate(ui, row, ("device", i), name));
-                    if item.is_some()
-                        || (manual
-                            && (i == self.fit.specials.len()
-                                || hit.as_ref().is_some_and(|r| r.hovered() || r.has_focus())))
+                    if item.is_some() || hit.as_ref().is_some_and(|r| r.hovered() || r.has_focus())
                     {
                         text(
                             ui,

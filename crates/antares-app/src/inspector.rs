@@ -14,6 +14,16 @@ pub enum WorldAction {
     Close,
 }
 
+pub(crate) fn mineral_label(richness: MineralRichness) -> &'static str {
+    match richness {
+        MineralRichness::UltraPoor => "Ultra Poor",
+        MineralRichness::Poor => "Poor",
+        MineralRichness::Abundant => "Abundant",
+        MineralRichness::Rich => "Rich",
+        MineralRichness::UltraRich => "Ultra Rich",
+    }
+}
+
 pub fn world_lines(g: &GameState, c: &ContentRegistry, survey: &Survey) -> Vec<String> {
     let p = &survey.planet;
     let viewer = g.player_empire();
@@ -65,9 +75,9 @@ pub fn world_lines(g: &GameState, c: &ContentRegistry, survey: &Survey) -> Vec<S
         lines.push(format!("{pop} Max Population"));
     }
     lines.push(if p.gravity == Gravity::Normal {
-        format!("{:?}", p.richness)
+        mineral_label(p.richness).into()
     } else {
-        format!("{:?}, {:?} G", p.richness, p.gravity)
+        format!("{}, {:?} G", mineral_label(p.richness), p.gravity)
     });
     if let Some(col) = colony {
         for product in [41, 40, 8, 26, 27, 42, 47] {
