@@ -6,6 +6,12 @@ Antares is an open-source, data-driven, widescreen remaster engine for **Master 
 
 We are **not** building a byte-exact DOS emulator or matching x86 register/stack state or 1996 `.GAM` binary layouts.
 
+### Which branch to target
+
+- **`main`** is the default for remaster development. Put deliberate changes to the original rules, balance, or presentation here.
+- **`faithful`** is the long-lived target for matching the original MOO2 player experience. Land parity fixes here using the reference evidence in section 3. Cherry-pick individual fixes onto `main` when they fit the remaster’s design.
+- **`faithful-baseline`** is the fixed tag for the playable build where the branches split. Use it to compare either branch with that build.
+
 ---
 
 ## 1. Architecture & Code Invariants
@@ -40,7 +46,7 @@ Linear (`Corvyd` team, project `Antares`) is the source of truth for roadmap sta
 
 - Implement against `docs/architecture.md` and the current milestone spec in `docs/specs/`.
 - `/home/mauss/Projects/open-moo-2` is a **read-only reference library** (original LBX formats, audio formats, MOO2 gameplay formulas, and captured screens). For presentation work, the [local screenshot gallery](.local/references/moo2/index.html) links each frame to its source in an `open-moo-2` worktree. The saved-play notes in that project’s `docs/` explain how the screens were reached.
-- **Never** modify anything in `/home/mauss/Projects/open-moo-2`, and **never** do open-ended reverse engineering of `Orion2.exe` during an implementation ticket. When the written spec or design is ambiguous, missing a rule, or conflicts with evidence of original behavior, trace the relevant tables, routines, and recorded actions in this reference. Use the recovered original behavior, continue the ticket autonomously, and note the decision and source in the final summary. Preserve deliberate, explicit Antares departures.
+- **Never** modify anything in `/home/mauss/Projects/open-moo-2`, and **never** do open-ended reverse engineering of `Orion2.exe` during an implementation ticket. When the written spec or design is ambiguous, missing a rule, or conflicts with evidence of original behavior, trace the relevant tables, routines, and recorded actions in this reference. Use the recovered original behavior, continue the ticket autonomously, and note the decision and source in the final summary. On `main`, preserve deliberate, explicit Antares departures.
 - For a parity claim, ground the expected result in a reference rule table, turn routine, or recorded game action. A milestone spec can authorize an approximation. Keep the difference visible there. When a rule bug surfaces, check neighboring decisions that share the assumption (for example, idle accrual, rollover, and the UI forecast).
 - Specs are written **just-in-time** before each milestone begins, keeping `docs/` small (~10–15 living docs for all of 1.0). Do not create per-ticket receipt markdown files or sprawling session logs in Git.
 
