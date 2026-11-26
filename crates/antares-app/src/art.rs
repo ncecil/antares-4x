@@ -9,16 +9,7 @@ pub const AMBER: Color32 = Color32::from_rgb(244, 191, 112);
 pub const MUTED: Color32 = Color32::from_rgb(150, 170, 193);
 pub const UV: Rect = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
 
-pub const LIVERIES: [[u8; 3]; 8] = [
-    [210, 45, 40],
-    [225, 200, 50],
-    [48, 179, 73],
-    [215, 215, 214],
-    [65, 137, 211],
-    [114, 79, 53],
-    [141, 81, 178],
-    [215, 133, 72],
-];
+pub use antares_sim::BANNER_COLORS as LIVERIES;
 
 pub struct Art {
     pub surface: std::sync::Arc<antares_assets::SurfaceLibrary>,
@@ -82,6 +73,7 @@ pub struct Art {
     pub station_panels: BTreeMap<usize, TextureHandle>,
     pub refit_keys: Vec<[TextureHandle; 2]>,
     pub research_keys: BTreeMap<usize, [TextureHandle; 2]>,
+    pub discovery_caption: String,
     pub science_machine: antares_assets::ScienceSequence<TextureHandle>,
     pub science_cover: antares_assets::ScienceSequence<(TextureHandle, Rect)>,
     pub scientists: Vec<TextureHandle>,
@@ -96,6 +88,7 @@ pub struct Art {
     pub review_headings: Vec<String>,
     pub help_topics: Vec<String>,
     pub garrison_icons: Vec<TextureHandle>,
+    pub help_frame: Vec<TextureHandle>,
     pub colony_icons: Vec<TextureHandle>,
     pub planet_keys: Vec<[TextureHandle; 2]>,
     pub roster_keys: Vec<[TextureHandle; 2]>,
@@ -281,6 +274,12 @@ impl Art {
                 .iter()
                 .enumerate()
                 .map(|(i, image)| pixel_art(format!("Garrison {i}"), image))
+                .collect(),
+            help_frame: a
+                .help_frame
+                .iter()
+                .enumerate()
+                .map(|(i, v)| pixel_art(format!("Help frame {i}"), v))
                 .collect(),
             colony_icons: a
                 .colony_icons
@@ -529,6 +528,7 @@ impl Art {
             science_machine: a
                 .science_machine
                 .map(|f| pixel_art("Science machine".into(), f)),
+            discovery_caption: a.discovery_caption.clone(),
             science_cover: a
                 .science_cover
                 .map(|f| (pixel_art("Science cover".into(), f), visible_bounds(f))),
@@ -852,12 +852,7 @@ impl Art {
         let (index, _) = LIVERIES
             .iter()
             .enumerate()
-            .min_by_key(|(_, color)| {
-                rgb.iter()
-                    .zip(color.iter())
-                    .map(|(&a, &b)| (i32::from(a) - i32::from(b)).pow(2))
-                    .sum::<i32>()
-            })
+            .min_by_key(|(_, color)| antares_sim::banner_distance(rgb, **color))
             .expect("eight fleet liveries");
         index
     }

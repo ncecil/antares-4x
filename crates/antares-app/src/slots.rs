@@ -101,6 +101,7 @@ pub struct Slots {
     rows: Vec<Row>,
     selected: Option<usize>,
     draft: String,
+    focus_draft: bool,
     overwrite: bool,
     quick: bool,
     pub mismatch: bool,
@@ -123,6 +124,7 @@ impl Slots {
             rows,
             selected,
             draft,
+            focus_draft: false,
             overwrite: false,
             quick: false,
             mismatch: false,
@@ -181,11 +183,10 @@ impl Slots {
             let modal = Modal::new("campaign slots".into())
                 .frame(Frame::NONE)
                 .show(ctx, |ui| {
-                    let scale = ((ctx.screen_rect().height() - 35.) / 400.)
-                        .clamp(0.9, 1.9)
-                        .min((ctx.screen_rect().width() - 24.) / 470.);
-                    let (r, _) = ui.allocate_exact_size(vec2(470., 378.) * scale, Sense::hover());
-                    let p = Panel::new(r, vec2(470., 378.));
+                    let scale = (ctx.screen_rect().height() / 480.)
+                        .min((ctx.screen_rect().width() - 16.) / 279.);
+                    let (r, _) = ui.allocate_exact_size(vec2(279., 378.) * scale, Sense::hover());
+                    let p = Panel::new(r, vec2(279., 378.));
                     picture(
                         ui,
                         &a.panels[&if self.save {
@@ -222,10 +223,26 @@ impl Slots {
                             Color32::WHITE
                         };
                         let head = if i == 9 {
-                            "10  Continue".to_owned()
+                            "Continue".to_owned()
+                        } else if row.occupied {
+                            row.label.clone()
                         } else {
-                            format!("{}  {}", i + 1, row.label)
+                            String::new()
                         };
+                        if chosen && self.save {
+                            let edit = p.area(32., y + 2., 214., 24.);
+                            let mut editor = ui.new_child(UiBuilder::new().max_rect(edit));
+                            let input = editor.add_sized(
+                                edit.size(),
+                                TextEdit::singleline(&mut self.draft)
+                                    .font(FontId::proportional(edit.height() * 0.7))
+                                    .frame(false),
+                            );
+                            if std::mem::take(&mut self.focus_draft) {
+                                input.request_focus();
+                            }
+                            continue;
+                        }
                         for (text, dy, h) in
                             [(head.as_str(), 0., 14.), (row.detail.as_str(), 14., 12.)]
                         {
@@ -241,6 +258,7 @@ impl Slots {
                         }
                         if enabled && hit.activated() {
                             self.selected = Some(i);
+                            self.focus_draft = self.save;
                             self.quick = false;
                             self.error = None;
                             self.draft = if row.occupied {
@@ -252,74 +270,26 @@ impl Slots {
                             };
                         }
                     }
-                    let side = p.area(281., 7., 187., 364.);
-                    ui.painter()
-                        .rect_filled(side, 5., Color32::from_rgb(18, 27, 36));
-                    let mut pane = ui.new_child(UiBuilder::new().max_rect(side.shrink(9.)));
-                    let theme = pane.style_mut();
-                    for (style, size) in [
-                        (TextStyle::Body, 12.),
-                        (TextStyle::Button, 12.),
-                        (TextStyle::Heading, 18.),
-                    ] {
-                        theme
-                            .text_styles
-                            .insert(style, FontId::proportional(size * scale));
-                    }
-                    theme.visuals.override_text_color = Some(Color32::from_gray(231));
-                    pane.heading(if self.save { "Save game" } else { "Load game" });
-                    if let Some(g) = game {
-                        pane.label(format!(
-                            "Current campaign\n{} · {:.1}",
-                            g.empires()[&g.player_empire()].name,
-                            g.stardate()
-                        ));
-                    }
-                    pane.separator();
-                    if let Some(i) = self.selected.filter(|_| !self.quick) {
-                        pane.strong(if i == 9 {
-                            "Continue checkpoint".into()
-                        } else {
-                            format!("Slot {}", i + 1)
-                        });
-                        pane.label(&self.rows[i].label);
-                        if self.save {
-                            pane.label("Save name");
-                            pane.add(
-                                TextEdit::singleline(&mut self.draft)
-                                    .desired_width(pane.available_width()),
-                            );
-                        }
-                    }
-                    if self.quick {
-                        pane.strong("Quicksave");
-                        pane.label(QUICK_SAVE);
-                    }
-                    if let Some(error) = &self.error {
-                        ScrollArea::vertical()
-                            .max_height(side.height() * 0.32)
-                            .show(&mut pane, |ui| ui.colored_label(AMBER, error));
-                        if !self.save
-                            && self.mismatch
-                            && crate::management::action_key(&mut pane, a, "Change packs", true)
-                                .clicked()
-                            && let Some(path) = self.destination()
-                        {
-                            action = Some(Action::Packs(path));
-                        }
-                    }
                     if metal_action(
                         ui,
                         a,
-                        p.area(290., 334., 167., 24.),
+                        p.area(107., 340., 60., 17.),
                         "Quicksave",
                         self.save || Path::new(QUICK_SAVE).is_file(),
                     )
-                    .on_hover_text(QUICK_SAVE)
                     .activated()
                     {
                         self.quick = true;
                         self.error = None;
+                    }
+                    if self.quick {
+                        let rect = p.area(107., 340., 60., 17.);
+                        ui.painter().rect_stroke(
+                            rect,
+                            0.,
+                            Stroke::new(1_f32, AMBER),
+                            StrokeKind::Inside,
+                        );
                     }
                     let ready = self.quick
                         || self.selected.is_some() && (!self.save || !self.draft.trim().is_empty());
@@ -361,7 +331,20 @@ impl Slots {
                         action = Some(Action::Close);
                     }
                 });
-            if modal.should_close() {
+            if let Some(error) = self.error.clone() {
+                if self.mismatch && !self.save {
+                    if let Some(answer) =
+                        crate::management::session_question(ctx, a, "Change content packs?", &error)
+                    {
+                        self.error = None;
+                        if answer && let Some(path) = self.destination() {
+                            return Some(Action::Packs(path));
+                        }
+                    }
+                } else if crate::management::notice(ctx, a, "save error", "Saved game", &error) {
+                    self.error = None;
+                }
+            } else if modal.should_close() {
                 return Some(Action::Close);
             }
             if action.is_some() {

@@ -219,10 +219,21 @@ pub fn frame_dialog<T>(
     base: Vec2,
     body: impl FnOnce(&mut Ui, Panel) -> T,
 ) -> ModalResponse<T> {
+    scaled_frame(ctx, a, id, base, 650., body)
+}
+
+fn scaled_frame<T>(
+    ctx: &Context,
+    a: &Art,
+    id: &str,
+    base: Vec2,
+    design_height: f32,
+    body: impl FnOnce(&mut Ui, Panel) -> T,
+) -> ModalResponse<T> {
     crate::feedback::dialog(ctx, id);
     Modal::new(Id::new(id)).frame(Frame::NONE).show(ctx, |ui| {
         let screen = ctx.screen_rect().size();
-        let scale = (screen.y / 650.)
+        let scale = (screen.y / design_height)
             .max(1.)
             .min((screen.x - 16.) / base.x)
             .min((screen.y - 16.) / base.y);
@@ -341,23 +352,25 @@ pub fn switch(ui: &mut Ui, a: &Art, caption: &str, value: &mut bool) -> Response
 }
 
 pub fn session_question(ctx: &Context, a: &Art, title: &str, detail: &str) -> Option<bool> {
-    let m = frame_dialog(ctx, a, "session confirmation", vec2(430., 275.), |ui, p| {
-        let head = p.area(28., 32., 257., 42.);
-        label(ui, a, head, title, head.height() * 0.67, AMBER);
-        let r = p.area(38., 82., 237., 69.);
-        let mut body = ui.new_child(UiBuilder::new().max_rect(r));
-        ScrollArea::vertical().show(&mut body, |ui| {
-            ui.vertical_centered(|ui| {
-                ui.add(
-                    Label::new(
-                        RichText::new(detail)
-                            .size((r.height() * 0.24).max(15.))
-                            .color(Color32::WHITE),
-                    )
-                    .wrap(),
-                )
-            })
-        });
+    let message = [title, detail]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    confirmation(ctx, a, "session confirmation", &message)
+}
+
+pub fn confirmation(ctx: &Context, a: &Art, id: &str, message: &str) -> Option<bool> {
+    let m = scaled_frame(ctx, a, id, vec2(313., 227.), 480., |ui, p| {
+        let area = p.area(33., 28., 247., 132.);
+        centered_paragraph(
+            ui,
+            a,
+            area,
+            message,
+            p.area(0., 0., 1., 16.).height(),
+            Color32::from_rgb(240, 151, 39),
+        );
         for (i, (x, name, key)) in [(74., "Yes", Key::Y), (184., "No", Key::N)]
             .into_iter()
             .enumerate()
@@ -372,6 +385,54 @@ pub fn session_question(ctx: &Context, a: &Art, title: &str, detail: &str) -> Op
         None
     });
     m.inner.or_else(|| m.should_close().then_some(false))
+}
+
+fn centered_paragraph(ui: &Ui, a: &Art, rect: Rect, message: &str, height: f32, color: Color32) {
+    let lines: Option<Vec<_>> = message
+        .lines()
+        .map(|line| {
+            if line.contains('\t') {
+                Some(vec![line.to_owned()])
+            } else {
+                a.fonts[2].wrap(line, height, rect.width())
+            }
+        })
+        .collect();
+    if let Some(lines) = lines {
+        let lines: Vec<_> = lines.into_iter().flatten().collect();
+        let step = height.min(rect.height() / lines.len().max(1) as f32);
+        let top = rect.center().y - step * lines.len() as f32 / 2.;
+        for (i, line) in lines.iter().enumerate() {
+            let r = Rect::from_min_size(
+                pos2(rect.left(), top + i as f32 * step),
+                vec2(rect.width(), step),
+            );
+            if let Some((label, value)) = line.split_once('\t') {
+                let split = r.left() + r.width() * 0.8;
+                let left = Rect::from_min_max(r.min, pos2(split, r.bottom()));
+                let right = Rect::from_min_max(pos2(split, r.top()), r.max);
+                a.fonts[2].paint_aligned(ui.painter(), left, label.trim(), step, color, Align::Min);
+                a.fonts[2].paint_aligned(
+                    ui.painter(),
+                    right,
+                    value.trim(),
+                    step,
+                    color,
+                    Align::Max,
+                );
+            } else {
+                a.fonts[2].paint(ui.painter(), r, line, step, color);
+            }
+        }
+    } else {
+        ui.painter().with_clip_rect(rect).text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            message,
+            FontId::proportional(height),
+            color,
+        );
+    }
 }
 
 pub fn reading(ui: &mut Ui, a: &Art, text: &str) {
@@ -405,22 +466,60 @@ pub fn reading(ui: &mut Ui, a: &Art, text: &str) {
 }
 
 pub fn notice(ctx: &Context, a: &Art, id: &str, title: &str, body: &str) -> bool {
-    let modal = frame_dialog(ctx, a, id, vec2(445., 275.), |ui, p| {
-        label(
-            ui,
-            a,
-            p.area(35., 30., 243., 32.),
+    crate::feedback::dialog(ctx, id);
+    let modal = Modal::new(Id::new(id)).frame(Frame::NONE).show(ctx, |ui| {
+        let screen = ctx.screen_rect().size();
+        let scale = (screen.y / 480.).min(screen.x / 392.);
+        let font = 13. * scale;
+        let width = 336. * scale;
+        let lines = a.fonts[1].wrap(body, font, width);
+        let body_height = lines
+            .as_ref()
+            .map_or(120., |v| v.len() as f32 * 15.)
+            .clamp(50., 330.);
+        let size = vec2(380., 85. + body_height);
+        let (rect, _) = ui.allocate_exact_size(size * scale, Sense::hover());
+        let p = Panel::new(rect, size);
+        ui.painter().rect_filled(
+            p.area(4., 5., 372., size.y - 11.),
+            0.,
+            Color32::from_rgb(22, 22, 30),
+        );
+        for (i, y, h) in [
+            (0, 0., 42.),
+            (1, 42., body_height),
+            (2, 42. + body_height, 43.),
+        ] {
+            let part = &a.help_frame[i];
+            let r = p.area(0., y, 380., h);
+            let uv = if i == 1 {
+                Rect::from_min_max(Pos2::ZERO, pos2(1., (h / part.size_vec2().y).min(1.)))
+            } else {
+                UV
+            };
+            ui.painter().image(part.id(), r, uv, Color32::WHITE);
+        }
+        a.fonts[2].paint(
+            ui.painter(),
+            p.area(24., 11., 332., 24.),
             title,
-            p.rect.height() * 0.07,
+            17. * scale,
             AMBER,
         );
-        let rect = p.area(38., 66., 237., 96.);
-        let mut child = ui.new_child(UiBuilder::new().max_rect(rect));
-        child.set_clip_rect(rect);
-        ScrollArea::vertical().show(&mut child, |ui| {
-            reading(ui, a, body);
-        });
-        metal_action(ui, a, p.area(117., 184., 78., 26.), "Return", true).clicked()
+        let area = p.area(22., 42., 336., body_height);
+        let mut child = ui.new_child(UiBuilder::new().max_rect(area));
+        child.set_clip_rect(area);
+        child.style_mut().override_font_id = Some(FontId::proportional(font));
+        ScrollArea::vertical().show(&mut child, |ui| reading(ui, a, body));
+        let key = &a.help_frame[3];
+        let key_rect = p.area(
+            158.,
+            58. + body_height,
+            key.size_vec2().x,
+            key.size_vec2().y,
+        );
+        picture(ui, key, key_rect);
+        plate(ui, key_rect, (id, "close"), "Close").activated()
             || ui.input(|i| i.key_pressed(Key::Enter))
     });
     modal.inner || modal.should_close()

@@ -15,7 +15,7 @@ ids!(
 /// SplitMix64, including the complete continuation state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SimRng {
-    state: u64,
+    pub(crate) state: u64,
 }
 
 impl SimRng {
@@ -35,6 +35,43 @@ impl SimRng {
     }
     pub fn gen_f32(&mut self) -> f32 {
         (self.next_u64() >> 40) as f32 / 16_777_216.0
+    }
+}
+
+/// Strategic fleet sprites are indexed by these eight installed banner colors.
+pub const BANNER_COLORS: [[u8; 3]; 8] = [
+    [210, 45, 40],
+    [225, 200, 50],
+    [48, 179, 73],
+    [215, 215, 214],
+    [65, 137, 211],
+    [114, 79, 53],
+    [141, 81, 178],
+    [215, 133, 72],
+];
+pub fn banner_distance(a: [u8; 3], b: [u8; 3]) -> i32 {
+    a.into_iter()
+        .zip(b)
+        .map(|(x, y)| (i32::from(x) - i32::from(y)).pow(2))
+        .sum()
+}
+impl GameState {
+    pub(crate) fn assign_banners(&mut self) {
+        let mut taken = [false; 8];
+        for e in self.empires.values_mut().take(8) {
+            let nearest = |available: bool| {
+                (0..8)
+                    .filter(|&i| !available || !taken[i])
+                    .min_by_key(|&i| banner_distance(e.color_rgb, BANNER_COLORS[i]))
+                    .unwrap()
+            };
+            let preferred = nearest(false);
+            let slot = nearest(true);
+            if preferred != slot {
+                e.color_rgb = BANNER_COLORS[slot];
+            }
+            taken[slot] = true;
+        }
     }
 }
 
@@ -143,7 +180,7 @@ impl PlanetClimate {
         self.food_per_farmer() > 0
     }
 
-    pub(crate) fn building_upkeep(self, base: i64) -> i64 {
+    pub fn building_upkeep(self, base: i64) -> i64 {
         let percent = match self {
             Self::Toxic => 150,
             Self::Radiated | Self::Desert => 125,

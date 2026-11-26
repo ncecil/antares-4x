@@ -18,6 +18,9 @@ impl Lettering {
             spacing: font.spacing as f32,
         }
     }
+    pub fn native_height(&self) -> f32 {
+        self.height
+    }
     pub fn width(&self, text: &str, height: f32) -> Option<f32> {
         let mut units = 0.;
         for ch in text.bytes() {

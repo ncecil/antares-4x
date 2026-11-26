@@ -342,3 +342,35 @@ fn replacement_validates_the_incumbent_before_either_officer_moves() {
         GameState::load_from_json(&g.save_to_json().unwrap()).unwrap()
     );
 }
+
+#[test]
+fn original_offer_checks_preserve_candidate_and_random_state() {
+    // Recovered two-player offers-1, offers-2 and offers-3. At date 35005
+    // the gate is 6% and the candidate pool contains physical IDs 0 through 12.
+    let c = ContentRegistry::vanilla().unwrap();
+    let mut base = campaign(&c, Civilization::Average, "small", 2);
+    for e in base.empires.values_mut() {
+        e.race_id = "alkari".into();
+    }
+    for (turn, seed, expected, end) in [
+        (5, 0, None, 0),
+        (6, 0, Some(LeaderId(10)), 0xa70427df),
+        (6, 1, None, 0x967eb0e7),
+    ] {
+        let mut g = base.clone();
+        g.turn = turn;
+        let mut rng = OfficerRandom::Classic(crate::galaxy::MapRandom(seed));
+        for e in [EmpireId(0), EmpireId(1)] {
+            g.offer_visit(&c, e, &mut rng, &mut Vec::new());
+        }
+        assert_eq!(
+            g.officers
+                .people
+                .values()
+                .find(|o| o.service == Service::Visiting)
+                .map(|o| o.id),
+            expected
+        );
+        assert_eq!(rng, OfficerRandom::Classic(crate::galaxy::MapRandom(end)));
+    }
+}

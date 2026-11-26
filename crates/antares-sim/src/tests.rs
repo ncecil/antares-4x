@@ -4695,3 +4695,61 @@ fn completing_and_selling_an_interdictor_changes_a_foreign_approach() {
     }
     assert_eq!(g.fleets[&foreign].location, FleetLocation::Orbiting(target));
 }
+
+#[test]
+fn a_remote_survey_does_not_supply_a_wormhole_route_or_make_contact() {
+    let c = pack();
+    let mut g = GameState::new_game(c, config("small", 2, 42)).unwrap();
+    let human = g.player_empire();
+    let rival = g.empires.keys().copied().find(|e| *e != human).unwrap();
+    let home = *g.supply_stars(human).first().unwrap();
+    let far = *g.supply_stars(rival).first().unwrap();
+    let exit = g
+        .stars
+        .values()
+        .find(|s| {
+            s.id != home
+                && s.id != far
+                && !s.planets.is_empty()
+                && !g.colonies.values().any(|col| col.star_id == s.id)
+        })
+        .unwrap()
+        .id;
+    // Distinct settlement ranges, with one end of the wormhole near the human home.
+    for star in g.stars.values_mut() {
+        star.position = [4000. + star.id.0 as f32 * 1000., 4000.];
+    }
+    g.stars.get_mut(&home).unwrap().position = [0., 0.];
+    g.stars.get_mut(&exit).unwrap().position = [60., 0.];
+    g.stars.get_mut(&far).unwrap().position = [900., 0.];
+    g.galaxy_events.wormholes.clear();
+    g.galaxy_events.wormholes.insert(exit, far);
+    g.galaxy_events.wormholes.insert(far, exit);
+    let planet = g.stars[&exit].planets[0];
+    let survey = Survey {
+        planet: g.planets[&planet].clone(),
+        owner: None,
+        outpost: false,
+        turn: g.turn,
+    };
+    let e = g.empires.get_mut(&human).unwrap();
+    e.surveys.insert(planet, survey);
+    e.explored_stars.remove(&exit);
+    g.empires
+        .get_mut(&rival)
+        .unwrap()
+        .explored_stars
+        .remove(&exit);
+    assert!(g.charted(human, exit));
+    assert!(!g.in_range(human, far, 6.));
+    g.refresh_contacts(c);
+    assert!(!g.empires[&human].visible_empires.contains(&rival));
+    g.empires
+        .get_mut(&human)
+        .unwrap()
+        .explored_stars
+        .insert(exit);
+    assert!(g.in_range(human, far, 6.));
+    g.refresh_contacts(c);
+    assert!(g.empires[&human].visible_empires.contains(&rival));
+}

@@ -22,7 +22,14 @@ enum Priority {
 }
 
 impl Row {
-    pub fn localize(&mut self, g: &GameState, c: &ContentRegistry, event: &TurnEvent) {
+    pub fn localize(
+        &mut self,
+        g: &GameState,
+        c: &ContentRegistry,
+        event: &TurnEvent,
+        report: &Report,
+    ) {
+        self.text = report.display_message(c).replace(" · ", " - ");
         let colony = |id: &ColonyId| g.colonies().get(id).map(|col| col.name.clone());
         self.installed = (|| {
             Some(match event {
@@ -556,31 +563,46 @@ impl Discovery {
                         // between discoveries, restarting just the new application's scan.
                         let reveal = self.projection_start.max(10. / 12.);
                         let stage = ((now - reveal) * 12.) as usize;
-                        if animations && stage < 5 && self.closing.is_none() {
-                            scanning_text(ui, area, scale, stage, &tech.name, desc);
+                        let stage = if animations && self.closing.is_none() {
+                            stage.min(5)
                         } else {
-                            let mut child = ui.new_child(UiBuilder::new().max_rect(area));
-                            child.set_clip_rect(area);
-                            ScrollArea::vertical()
-                                .id_salt(&tech.id)
-                                .show(&mut child, |ui| {
-                                    ui.vertical_centered(|ui| {
-                                        ui.label(
-                                            RichText::new(&tech.name)
-                                                .strong()
-                                                .size(16. * scale)
-                                                .color(Color32::LIGHT_GREEN),
-                                        );
-                                        if let Some(desc) = desc {
-                                            ui.label(
-                                                RichText::new(desc)
-                                                    .size(13. * scale)
-                                                    .color(Color32::LIGHT_GREEN),
+                            5
+                        };
+                        let mut child = ui.new_child(UiBuilder::new().max_rect(area));
+                        child.set_clip_rect(area);
+                        ScrollArea::vertical()
+                            .id_salt(&tech.id)
+                            .show(&mut child, |ui| {
+                                let green = Color32::from_rgb(82, 224, 53);
+                                for (message, font) in [
+                                    (tech.name.as_str(), &a.fonts[2]),
+                                    (desc.unwrap_or_default(), &a.fonts[1]),
+                                ] {
+                                    let h = font.native_height() * scale;
+                                    if let Some(lines) = font.wrap(message, h, ui.available_width())
+                                    {
+                                        for (i, line) in lines.iter().enumerate() {
+                                            let (r, _) = ui.allocate_exact_size(
+                                                vec2(ui.available_width(), h),
+                                                Sense::hover(),
+                                            );
+                                            let shift = ((i * 7 + stage * 3) % 11) as f32 - 5.;
+                                            font.paint(
+                                                ui.painter(),
+                                                r.translate(vec2(
+                                                    shift * (5 - stage) as f32 * scale,
+                                                    0.,
+                                                )),
+                                                line,
+                                                h,
+                                                green,
                                             );
                                         }
-                                    });
-                                });
-                        }
+                                    } else {
+                                        ui.label(RichText::new(message).size(h).color(green));
+                                    }
+                                }
+                            });
                     }
                 }
                 if self.closing.is_some() {
@@ -593,55 +615,28 @@ impl Discovery {
                     return acknowledge(ui, ui.max_rect(), &tech.id, "Acknowledge discovery");
                 }
                 let title = c.research_field(&tech.id).map_or(&tech.name, |f| &f.name);
-                let caption = format!("Research completed in {title}");
-                a.fonts[3].paint(
-                    ui.painter(),
-                    p.area(110., 414., 420., 45.),
-                    &caption,
-                    p.rect.height() * 0.039,
-                    Color32::LIGHT_GREEN,
-                );
+                let caption = a.discovery_caption.replace('\u{89}', title);
+                let rect = p.area(145., 420., 380., 60.);
+                let h = a.fonts[3].native_height() * p.rect.height() / 480.;
+                if let Some(lines) = a.fonts[3].wrap(&caption, h, rect.width()) {
+                    for (i, line) in lines.iter().enumerate() {
+                        a.fonts[3].paint(
+                            ui.painter(),
+                            Rect::from_min_size(
+                                rect.min + vec2(0., i as f32 * h),
+                                vec2(rect.width(), h),
+                            ),
+                            line,
+                            h,
+                            Color32::from_rgb(82, 224, 53),
+                        );
+                    }
+                } else {
+                    a.fonts[3].paint(ui.painter(), rect, &caption, h, Color32::LIGHT_GREEN);
+                }
                 acknowledge(ui, ui.max_rect(), &tech.id, "Acknowledge discovery")
             })
             .inner
-    }
-}
-
-/// Break the projected text into displaced scan lines which settle over five pages.
-/// Only the displayed lettering moves. The steady readout keeps its scroll controls.
-fn scanning_text(ui: &Ui, area: Rect, scale: f32, stage: usize, title: &str, body: Option<&str>) {
-    let mut job = text::LayoutJob {
-        halign: Align::Center,
-        ..Default::default()
-    };
-    job.wrap.max_width = area.width();
-    let color = Color32::LIGHT_GREEN;
-    job.append(
-        title,
-        0.,
-        TextFormat::simple(FontId::proportional(16. * scale), color),
-    );
-    if let Some(body) = body {
-        job.append(
-            &format!("\n{body}"),
-            0.,
-            TextFormat::simple(FontId::proportional(13. * scale), color),
-        );
-    }
-    let text = ui.fonts(|f| f.layout_job(job));
-    let origin = area.center_top();
-    let line = (3. * scale).max(1.);
-    let rows = (text.size().y.min(area.height()) / line).ceil() as usize;
-    for row in 0..rows {
-        let strip = Rect::from_min_size(
-            area.min + vec2(0., row as f32 * line),
-            vec2(area.width(), line),
-        );
-        let offset = ((row * 7 + stage * 3) % 11) as f32 - 5.;
-        let pos = origin + vec2(offset * (5 - stage) as f32 * scale, 0.);
-        ui.painter()
-            .with_clip_rect(strip.intersect(area))
-            .galley(pos, text.clone(), color);
     }
 }
 

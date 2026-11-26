@@ -244,87 +244,115 @@ impl Founding {
                 let survey = g
                     .planet_survey(owner, target)
                     .ok_or("No survey for selected world")?;
-                let (legal, asset) = match self.source {
-                    SettlementSource::Base(id) => (
-                        g.colony_base_sites(&g.colonies()[&id]).any(|p| p == target),
-                        "Colony Base",
-                    ),
-                    SettlementSource::Ship(id, _) => (
-                        g.settlement_eligible(owner, target, self.outpost),
-                        g.ships()[&id].name.as_str(),
-                    ),
+                let legal = match self.source {
+                    SettlementSource::Base(id) => {
+                        g.colony_base_sites(&g.colonies()[&id]).any(|p| p == target)
+                    }
+                    SettlementSource::Ship(_, _) => {
+                        g.settlement_eligible(owner, target, self.outpost)
+                    }
                 };
-                let title = if self.outpost {
-                    "Establish outpost"
-                } else {
-                    "Found colony"
-                };
-                let mut lines = inspector::world_lines(g, c, &survey);
-                lines.push(if legal {
-                    format!("Deploy {asset}?")
-                } else {
-                    "Orbit claimed. Retain vessel.".into()
-                });
                 let answer = if legal {
-                    let m = management::frame_dialog(
-                        ctx,
-                        a,
-                        "settlement decision",
-                        vec2(352., 238.),
-                        |ui, p| {
-                            let heading =
-                                format!("{title} / {}", g.planet_name(survey.planet.id, false));
-                            let scale = p.rect.height() / 227.;
-                            management::label(
-                                ui,
-                                a,
-                                p.area(24., 20., 265., 28.),
-                                heading,
-                                18. * scale,
-                                AMBER,
+                    let planet = &survey.planet;
+                    let empire = &g.empires()[&owner];
+                    let race = empire.race(c);
+                    let name = g.planet_name(planet.id, false);
+                    let prompt = if self.outpost {
+                        format!("Build an outpost on {name}?")
+                    } else {
+                        let food = planet
+                            .climate
+                            .for_species(race.aquatic)
+                            .food_per_farmer()
+                            .max(i32::from(empire.known_techs.contains("biomorphic_fungi")));
+                        let half = if food > 0 {
+                            (food * 2 + race.rating(c, 2)).max(1)
+                        } else {
+                            0
+                        };
+                        let industry = (planet.richness.production_per_worker()
+                            + race.production_bonus
+                            + i32::from(empire.known_techs.contains("microlite_construction")))
+                        .max(1);
+                        let research = 3
+                            + race.research_bonus
+                            + i32::from(empire.known_techs.contains("heightened_intelligence"))
+                            + match planet.special {
+                                Special::Artifacts => 2,
+                                Special::Orion => 5,
+                                _ => 0,
+                            };
+                        let mut rows = vec![
+                            a.officer_labels[209]
+                                .replace("%s", &name)
+                                .trim_end()
+                                .to_owned(),
+                        ];
+                        let food_id = if half % 2 == 0 { 101 } else { 100 };
+                        let food = a.officer_labels[food_id]
+                            .replacen("%s", "", 1)
+                            .replace("%s", "\t")
+                            .replacen("%d", &(half / 2).to_string(), 1)
+                            .replace("%d", "5");
+                        rows.push(food.trim().to_owned());
+                        let capacity = planet.capacity(
+                            race.aquatic,
+                            race.tolerant,
+                            race.subterranean,
+                            planet.climate,
+                        ) + 5 * u32::from(
+                            empire.known_techs.contains("advanced_city_planning"),
+                        );
+                        let penalty = if planet.gravity == Gravity::High
+                            && race.gravity != Gravity::High
+                        {
+                            -50
+                        } else if (planet.gravity == Gravity::Low) != (race.gravity == Gravity::Low)
+                        {
+                            -25
+                        } else {
+                            0
+                        };
+                        for (index, value) in [
+                            (107, industry),
+                            (115, research),
+                            (
+                                108,
+                                if race.tolerant {
+                                    0
+                                } else {
+                                    planet.climate.building_upkeep(100) as i32 - 100
+                                },
+                            ),
+                            (120, penalty),
+                            (110, capacity as i32),
+                        ] {
+                            rows.push(
+                                a.officer_labels[index]
+                                    .replacen("%s", "", 1)
+                                    .replace("%s", "\t")
+                                    .replace("%+d", &format!("{value:+}"))
+                                    .replace("%d", &value.to_string())
+                                    .replace("%%", "%")
+                                    .trim()
+                                    .to_owned(),
                             );
-                            let mut stats = vec![format!("Use {asset}")];
-                            if !self.outpost {
-                                stats.extend([
-                                    format!(
-                                        "Base food / farmer   {}",
-                                        survey.planet.climate.food_per_farmer()
-                                    ),
-                                    format!(
-                                        "Base PP / worker   {}",
-                                        survey.planet.richness.production_per_worker()
-                                    ),
-                                ]);
-                            }
-                            stats.extend_from_slice(&lines[1..lines.len() - 1]);
-                            let mut child = ui
-                                .new_child(UiBuilder::new().max_rect(p.area(28., 54., 257., 121.)));
-                            ScrollArea::vertical().show(&mut child, |ui| {
-                                for line in stats {
-                                    management::reading(ui, a, &line);
-                                }
-                            });
-                            for (i, (x, key, label)) in [(65., Key::Y, "Yes"), (192., Key::N, "No")]
-                                .into_iter()
-                                .enumerate()
-                            {
-                                let r = p.area(x, 184., 55., 25.);
-                                if console::face(ui, r, r, &a.answer_keys[i], label).clicked()
-                                    || ui.input_mut(|v| v.consume_key(Modifiers::NONE, key))
-                                {
-                                    return Some(i == 0);
-                                }
-                            }
-                            None
-                        },
-                    );
-                    m.inner.or_else(|| m.should_close().then_some(false))
+                        }
+                        rows.join("\n")
+                    };
+                    management::confirmation(ctx, a, "settlement decision", &prompt)
                 } else {
+                    let mut lines = inspector::world_lines(g, c, &survey);
+                    lines.push("Orbit claimed. Retain vessel.".into());
                     let m = management::utility_dialog(
                         ctx,
                         a,
                         "claimed orbit",
-                        title,
+                        if self.outpost {
+                            "Establish outpost"
+                        } else {
+                            "Found colony"
+                        },
                         vec2(430., 230.),
                         |ui| {
                             management::reading(ui, a, &lines.join(" · "));

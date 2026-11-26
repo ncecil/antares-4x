@@ -1,5 +1,6 @@
 mod finalize;
 mod generation;
+pub(crate) use generation::MapRandom;
 pub(crate) mod placement;
 mod starting;
 use crate::*;
@@ -704,6 +705,7 @@ impl GameState {
         let mut greetings = vec![];
         state.register_contacts(false, &mut greetings);
         state.archive_reports(content, &greetings);
+        state.assign_banners();
         state.initialize_officers(content, civilization == Civilization::Advanced);
         state.populate_discoveries(content, &discoveries);
         for (star, planet) in splinters {

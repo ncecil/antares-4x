@@ -347,13 +347,17 @@ impl eframe::App for Client {
                 );
             });
         } else if let Some(mut slots) = self.slots.take() {
-            CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
-                if self.in_setup {
-                    art::picture(ui, &self.art.panels[&art::PanelArt::Title], ui.max_rect());
-                } else {
-                    self.art.backdrop(ui.painter(), ui.max_rect(), Vec2::ZERO);
-                }
-            });
+            if let Some(campaign) = self.campaign.as_mut().filter(|_| !self.in_setup) {
+                campaign.slot_backdrop(ctx, &self.content, &self.art);
+            } else {
+                CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                    art::picture(
+                        ui,
+                        &self.art.panels[&art::PanelArt::Title],
+                        art::Panel::scene(ui).rect,
+                    );
+                });
+            }
             match slots.show(ctx, &self.art, self.campaign.as_ref().map(|c| &c.game)) {
                 Some(slots::Action::Close) => {}
                 Some(slots::Action::Save) => {

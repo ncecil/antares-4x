@@ -194,8 +194,11 @@ impl Info {
                                     ui.weak("No reports yet.");
                                 }
                                 for report in reports.iter().rev() {
-                                    let text =
-                                        format!("{}    {}", date(report.turn), report.message);
+                                    let text = format!(
+                                        "{}    {}",
+                                        date(report.turn),
+                                        report.display_message(c)
+                                    );
                                     if g.actionable(c, actor, report.target) {
                                         if ui.add(Link::new(text)).clicked() {
                                             jump = Some(report.target);

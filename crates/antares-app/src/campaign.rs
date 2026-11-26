@@ -67,6 +67,14 @@ pub struct Campaign {
     feed: VecDeque<Report>,
 }
 impl Campaign {
+    pub fn slot_backdrop(&mut self, ctx: &Context, c: &ContentRegistry, a: &Art) {
+        console::panels(ctx, &self.game, c, a, false);
+        CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+            ui.disable();
+            self.map.show(ui, &self.game, c, a, &mut None, false);
+            console::game_key(ui, a, ui.max_rect());
+        });
+    }
     pub fn feedback_view(&self) -> serde_json::Value {
         let (base, colony) = match &self.screen {
             Screen::Galaxy => ("Galaxy", None),
@@ -304,7 +312,7 @@ impl Campaign {
                     _ => {}
                 }
                 if let Some(mut row) = reports::Row::new(e, &report, player) {
-                    row.localize(&self.game, c, e);
+                    row.localize(&self.game, c, e, &report);
                     summary.rows.push(row);
                 }
                 let yard = match e {
@@ -1218,15 +1226,9 @@ impl Campaign {
                                             super::accounts::command_summary(&self.game, c, a, &s)
                                         )
                                     } else {
-                                        let produced = s.food_produced;
                                         format!(
-                                            "Food balance\n{}   {produced}\n{}   {}\n{}",
-                                            a.economy_labels[22],
-                                            a.economy_labels[25].trim(),
-                                            produced - i64::from(s.food_net),
-                                            a.officer_labels[102]
-                                                .replace("%s", "")
-                                                .replace("%+d", &format!("{:+}", s.food_net)),
+                                            "Food balance\n{}",
+                                            super::accounts::food_summary(&self.game, c, a, &s)
                                         )
                                     });
                                 }

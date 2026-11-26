@@ -119,6 +119,7 @@ impl GameState {
                 available: Box::new(available.packs.clone()),
             });
         }
+        save.state.assign_banners();
         save.state.packs = available.packs.clone();
         let content = Some(available);
         if save

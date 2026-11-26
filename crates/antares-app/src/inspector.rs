@@ -24,9 +24,10 @@ pub fn world_lines(g: &GameState, c: &ContentRegistry, survey: &Survey) -> Vec<S
         .unwrap_or_default();
     let mut lines = vec![format!("{}{owner}", g.planet_name(p.id, false))];
     if survey.outpost {
-        lines.push("Outpost · supply base".into());
+        lines[0].push_str(" Outpost");
     }
     if p.body != Body::Planet {
+        lines.clear();
         lines.push(
             if p.body == Body::GasGiant {
                 "Gas giant"
@@ -51,7 +52,7 @@ pub fn world_lines(g: &GameState, c: &ContentRegistry, survey: &Survey) -> Vec<S
     lines.push(format!("{:?}, {:?}", p.size, climate));
     if let Some(col) = colony {
         if let Ok(y) = g.colony_yields(c, col.id) {
-            lines.push(format!("{} / {} pop", col.population(), y.max_population));
+            lines.push(format!("{}/{} pop", col.population(), y.max_population));
         }
     } else if survey.owner.is_none() || survey.outpost {
         let race = g.empires()[&viewer].race(c);
@@ -61,15 +62,13 @@ pub fn world_lines(g: &GameState, c: &ContentRegistry, survey: &Survey) -> Vec<S
                     .known_techs
                     .contains("advanced_city_planning"),
             );
-        lines.push(format!("Capacity {pop} M"));
+        lines.push(format!("{pop} Max Population"));
     }
-    lines.push(format!("{:?} minerals", p.richness));
-    if p.gravity != Gravity::Normal {
-        lines.push(format!("{:?} gravity", p.gravity));
-    }
-    if p.special != Special::None {
-        lines.push(format!("{:?}", p.special));
-    }
+    lines.push(if p.gravity == Gravity::Normal {
+        format!("{:?}", p.richness)
+    } else {
+        format!("{:?}, {:?} G", p.richness, p.gravity)
+    });
     if let Some(col) = colony {
         for product in [41, 40, 8, 26, 27, 42, 47] {
             if let Some(building) = col
@@ -82,18 +81,18 @@ pub fn world_lines(g: &GameState, c: &ContentRegistry, survey: &Survey) -> Vec<S
             }
         }
     }
-    if survey.turn < g.turn() {
-        lines.push(format!("Observed T{}", survey.turn));
+    if !matches!(p.special, Special::None | Special::Orion) {
+        lines.push(format!("{:?}", p.special));
     }
     lines
 }
 
 pub fn survey_card(ui: &Ui, a: &Art, bounds: Rect, body: Rect, lines: &[String], scale: f32) {
-    let line_height = 14. * scale;
+    let line_height = 12. * scale;
     let width = lines
         .iter()
         .map(|s| {
-            a.fonts[2]
+            a.fonts[0]
                 .width(s, line_height)
                 .unwrap_or(s.chars().count() as f32 * line_height * 0.6)
         })
@@ -103,13 +102,11 @@ pub fn survey_card(ui: &Ui, a: &Art, bounds: Rect, body: Rect, lines: &[String],
         width.min(bounds.width()),
         line_height * lines.len() as f32 + 8. * scale,
     );
-    let x = if body.center().x < bounds.center().x {
-        body.right() + 4. * scale
+    let origin = if Rect::from_min_size(bounds.min, size).intersects(body) {
+        bounds.right_top() - vec2(size.x, 0.)
     } else {
-        body.left() - size.x - 4. * scale
+        bounds.min
     };
-    let origin =
-        pos2(x, body.top() - size.y * 0.5).clamp(bounds.min, (bounds.max - size).max(bounds.min));
     let card = Rect::from_min_size(origin, size);
     ui.painter()
         .rect_filled(card, 0., Color32::from_black_alpha(225));
@@ -124,7 +121,7 @@ pub fn survey_card(ui: &Ui, a: &Art, bounds: Rect, body: Rect, lines: &[String],
             origin + vec2(4. * scale, 4. * scale + line_height * row as f32),
             vec2(size.x - 8. * scale, line_height),
         );
-        a.fonts[2].paint_aligned(
+        a.fonts[0].paint_aligned(
             ui.painter(),
             area,
             line,

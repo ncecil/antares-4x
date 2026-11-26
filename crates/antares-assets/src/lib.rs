@@ -354,6 +354,7 @@ pub struct AssetAtlas {
     pub station_panels: BTreeMap<usize, RgbaImage>,
     pub refit_keys: Vec<[RgbaImage; 2]>,
     pub research_keys: BTreeMap<usize, [RgbaImage; 2]>,
+    pub discovery_caption: String,
     pub science_machine: ScienceSequence<RgbaImage>,
     pub science_cover: ScienceSequence<RgbaImage>,
     pub scientists: Vec<RgbaImage>,
@@ -369,6 +370,7 @@ pub struct AssetAtlas {
     pub review_headings: Vec<String>,
     pub help_topics: Vec<String>,
     pub garrison_icons: Vec<RgbaImage>,
+    pub help_frame: Vec<RgbaImage>,
     pub colony_icons: Vec<RgbaImage>,
     pub planet_keys: Vec<[RgbaImage; 2]>,
     pub roster_keys: Vec<[RgbaImage; 2]>,
@@ -1042,6 +1044,9 @@ impl AssetAtlas {
             station_panels,
             refit_keys,
             research_keys,
+            discovery_caption: install
+                .archive("BILLTEXT.LBX")?
+                .decode(6, lbx::news_script)?,
             science_machine: install.archive("SCIENCE.LBX")?.decode(2, |e| {
                 science_sequence(e, &science_colors, ScienceLayer::Projector)
             })?,
@@ -1091,6 +1096,11 @@ impl AssetAtlas {
                 &colony_palette,
                 (0..13).flat_map(|race| (7..=10).map(move |i| race * 13 + i)),
             )?,
+            help_frame: {
+                let textbox = install.archive("TEXTBOX.LBX")?;
+                let pal = textbox.decode(0, |e| lbx::sprite_palette(e, &colony_palette))?;
+                textbox.sprites(&pal, 0..4)?
+            },
             colony_icons: install
                 .archive("COLONY2.LBX")?
                 .sprites(&colony_palette, 0..27)?,

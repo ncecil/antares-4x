@@ -379,7 +379,7 @@ impl Races {
             .and_then(|i| a.relations_pictures.get(&(46 + i)))
             .or_else(|| a.portrait(&race));
         let held_at_start = self.spies.holding();
-        let mut meter_hint = None;
+
         let mut group_clicked = false;
         let who_at_start = self.target;
         let ctx_spies = spies::Board { g, art: a, icon };
@@ -633,7 +633,8 @@ impl Races {
             let hit2 = plate(ui, portrait_lower, ("portrait", e.id), &e.name);
             let meter = p.area(bar - 6., y, 21., 88.);
             if ui.rect_contains_pointer(meter) {
-                meter_hint = Some(format!("{} · {}", e.name, a.relations_labels[band]));
+                let _ = plate(ui, meter, ("disposition", e.id), &a.relations_labels[band])
+                    .on_hover_text(&a.relations_labels[band]);
             }
             if hit.secondary_clicked() || hit2.secondary_clicked() {
                 self.help = Some(258);
@@ -745,7 +746,7 @@ impl Races {
                 Target::Ignore => "Choose a ruler to toggle messages",
                 Target::War => "Choose the target of the declaration",
             })
-            .unwrap_or_else(|| meter_hint.as_deref().unwrap_or(&self.reply));
+            .unwrap_or(&self.reply);
         if !hint.is_empty() {
             let r = p.area(334., 391., 283., 26.);
             ui.painter()
@@ -854,6 +855,7 @@ impl Races {
                         "a".into()
                     }
                 }
+                '\u{8e}' => format!("{:.1}", g.stardate()),
                 '\r' => " ".into(),
                 _ => ch.to_string(),
             })

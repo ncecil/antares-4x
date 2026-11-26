@@ -398,7 +398,7 @@ impl Personnel {
                     Service::Visiting => "Applicant awaiting a decision".into(),
                     _ => format!("Officer Pool  |  {} XP", o.xp),
                 };
-                line(ui, p, a, [353., 410., 263., 25.], &text, Align::Center);
+                line(ui, p, a, [360., 413., 209., 16.], &text, Align::Center);
             }
             let applicant = selected
                 .is_some_and(|o| matches!(o.service, Service::Visiting | Service::Waiting(_)));

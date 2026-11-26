@@ -295,7 +295,21 @@ pub fn show(
         );
     }
     let info = area(66., footer + 2., width - 77., 24.);
-    if let Some(status) = map.route_hint.as_deref().or(hovered) {
+    let position = match f.location {
+        FleetLocation::Orbiting(star) => g
+            .star_name(c, viewer, star)
+            .map(|name| format!("Orbiting {name}")),
+        FleetLocation::InTransit { destination, .. } => g
+            .known_route(c, viewer, f)
+            .and_then(|_| g.star_name(c, viewer, destination))
+            .map(|name| format!("En route to {name}")),
+    };
+    if let Some(status) = map
+        .route_hint
+        .as_deref()
+        .or(hovered)
+        .or(position.as_deref())
+    {
         ui.painter()
             .rect_filled(info, 0., Color32::from_rgb(17, 19, 31));
         a.fonts[2].paint(ui.painter(), info, status, 12. * unit, ACCENT);

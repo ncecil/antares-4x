@@ -1534,19 +1534,30 @@ impl GameState {
         if star.class == StarClass::BlackHole {
             return false;
         }
-        let dest = star.position;
-        self.supply_stars(empire).iter().any(|id| {
-            distance(self.stars[id].position, dest) <= range * PARSECS_TO_WORLD
-                || self
-                    .galaxy_events
-                    .wormholes
-                    .get(&destination)
-                    .is_some_and(|exit| {
-                        self.charted(empire, *exit)
-                            && distance(self.stars[id].position, self.stars[exit].position)
-                                <= range * PARSECS_TO_WORLD
-                    })
-        })
+        // A mapped or remotely surveyed system is not an explored wormhole exit.
+        // Each allied supplier uses its own exploration with the requesting ship's range.
+        let direct = |port: StarId, target: StarId| {
+            let source = self.stars[&port].position;
+            let dest = self.stars[&target].position;
+            distance(source, dest) <= range * PARSECS_TO_WORLD
+                && !self.black_hole_blocks(source, dest)
+        };
+        let wormhole = self.galaxy_events.wormholes.get(&destination);
+        let supplied = |supplier: EmpireId, port: StarId| {
+            (supplier == empire || self.allied(empire, supplier))
+                && (port == destination
+                    || direct(port, destination)
+                    || wormhole.is_some_and(|exit| {
+                        self.empires[&supplier].explored_stars.contains(exit) && direct(port, *exit)
+                    }))
+        };
+        self.colonies
+            .values()
+            .any(|col| supplied(col.owner, col.star_id))
+            || self
+                .outposts
+                .iter()
+                .any(|(p, owner)| supplied(*owner, self.planets[p].star_id))
     }
     pub fn is_star_in_fuel_range(
         &self,

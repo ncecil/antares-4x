@@ -126,7 +126,6 @@ struct Income {
 impl Income {
     fn add(&mut self, income: i32, yields: &ColonyYields) -> Result<(), CommandError> {
         self.tax = amount(i64::from(self.tax) + i64::from(income) - i64::from(yields.maintenance))?;
-        self.food = sum(self.food, yields.food_net)?;
         self.research = sum(self.research, yields.research)?;
         Ok(())
     }
@@ -147,6 +146,9 @@ impl GameState {
         for (colony, y) in &forecast.colonies {
             income.add(y.gross_income, y)?;
             let col = &self.colonies[colony];
+            if !col.blockaded {
+                income.food = sum(income.food, y.local_net)?;
+            }
             if self.colony_crisis("plague", col) || self.colony_crisis("supernova", col) {
                 income.research -= y.research;
             }

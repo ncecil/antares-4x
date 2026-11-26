@@ -4,8 +4,8 @@ use super::placement::{self, Layout, Site};
 use super::*;
 use crate::content::WorldRules;
 
-#[derive(Clone, Copy)]
-pub(super) struct MapRandom(pub u32);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct MapRandom(pub u32);
 impl MapRandom {
     pub fn roll(&mut self, n: usize) -> usize {
         let n = n as u32;

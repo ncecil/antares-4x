@@ -470,12 +470,6 @@ impl StarMap {
                 hit_star = Some(s.id);
             }
         }
-        if let Some(star) = hit_star {
-            r.clone().on_hover_text(
-                g.star_name(c, human.id, star)
-                    .unwrap_or("Unexplored system"),
-            );
-        }
         let mut hit_fleets = Vec::new();
         let mut stacks: BTreeMap<StarId, Vec<FleetId>> = BTreeMap::new();
         let mut hit_stack = None;
@@ -662,16 +656,17 @@ impl StarMap {
         }
         if let (Some(f), Some(star)) = (friendly, hit_star) {
             let result = g.selected_course(c, human.id, f.id, &self.selected_ships, star);
-            let name = g
-                .star_name(c, human.id, star)
-                .unwrap_or("Unexplored system");
-            self.route_hint = Some(match &result {
-                Ok(0) => format!("{name} / Hold here"),
-                Ok(eta) => format!("{name} - {eta} turn{}", if *eta == 1 { "" } else { "s" }),
-                Err(CommandError::OutOfRange) => format!("{name} / Out of range"),
-                Err(CommandError::AlreadyThere) => format!("{name} / Already in orbit"),
-                Err(err) => err.to_string(),
-            });
+            self.route_hint = result.as_ref().err().map(ToString::to_string);
+            if let Ok(eta) = result.as_ref()
+                && *eta > 0
+            {
+                draw_eta(
+                    project(f.position),
+                    project(g.stars()[&star].position),
+                    *eta,
+                    Color32::LIGHT_GREEN,
+                );
+            }
             p.extend(Shape::dashed_line(
                 &[project(f.position), project(g.stars()[&star].position)],
                 Stroke::new(

@@ -45,6 +45,7 @@ impl Catalog {
 }
 
 pub struct InstalledNames {
+    officers: Vec<String>,
     nebula_masks: Vec<(usize, Vec<bool>)>,
     races: Vec<String>,
     tech: Vec<String>,
@@ -54,6 +55,11 @@ pub struct InstalledNames {
 impl InstalledNames {
     pub fn take(atlas: &mut AssetAtlas) -> Result<Self, String> {
         Ok(Self {
+            officers: atlas
+                .officer_names
+                .iter()
+                .map(|(name, _)| name.clone())
+                .collect(),
             nebula_masks: std::mem::take(&mut atlas.nebula_masks),
             races: atlas
                 .officer_labels
@@ -73,6 +79,11 @@ impl InstalledNames {
             .collect()
     }
     pub fn apply(&self, c: &mut ContentRegistry) {
+        for t in &mut c.officers.roster {
+            if t.name.is_none() {
+                t.name = self.officers.get(t.id.0 as usize).cloned();
+            }
+        }
         c.set_nebula_masks(self.nebula_masks.clone());
         c.set_race_names(&self.races);
         c.set_technology_names(&self.tech[..83], &self.tech[83..295], &self.tech[295..344]);

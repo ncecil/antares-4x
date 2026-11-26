@@ -338,7 +338,7 @@ impl Selector {
                         .and_then(|n| a.help_topics.get(usize::from(n)).map(String::as_str))
                 })
                 .unwrap_or(&fallback);
-            let text = format!("{} / {} RP\n\n{body}", t.field, e.research_cost(c, t));
+            let text = format!("{body}\n\nResearch Cost: {} RP", e.research_cost(c, t));
             if crate::management::notice(ctx, a, "research help", &app_name(c, e, t), &text) {
                 self.help = None;
             }

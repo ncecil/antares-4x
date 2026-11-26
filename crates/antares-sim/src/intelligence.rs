@@ -44,6 +44,19 @@ pub struct Report {
 }
 
 impl Report {
+    /// Resolve the original structured officer label at display time, including archived reports.
+    pub fn display_message<'a>(&'a self, c: &ContentRegistry) -> std::borrow::Cow<'a, str> {
+        if let Destination::Officer(id) = self.target
+            && let Some(template) = c.officers.template(id)
+            && let Some(name) = &template.name
+            && let Some(detail) = self
+                .message
+                .strip_prefix(&format!("{:?} #{} ", template.profession, id.0))
+        {
+            return format!("{:?} {name} {detail}", template.profession).into();
+        }
+        self.message.as_str().into()
+    }
     pub fn from_event(
         g: &GameState,
         c: &ContentRegistry,

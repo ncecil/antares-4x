@@ -21,6 +21,8 @@ pub struct SkillRule {
 
 #[derive(Debug, Deserialize)]
 pub struct OfficerTemplate {
+    #[serde(default)]
+    pub name: Option<String>,
     pub id: LeaderId,
     pub profession: Profession,
     pub portrait: usize,
@@ -105,8 +107,23 @@ pub struct Officers {
     employees: OnceLock<BTreeMap<EmpireId, Vec<LeaderId>>>,
     pub(crate) people: BTreeMap<LeaderId, Officer>,
     last: BTreeMap<EmpireId, u32>,
-    rng: Option<SimRng>,
+    rng: Option<OfficerRandom>,
     pub(crate) lore: BTreeSet<EmpireId>,
+}
+// Older saves retain the exact random stream they started with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+enum OfficerRandom {
+    Classic(crate::galaxy::MapRandom),
+    Legacy(SimRng),
+}
+impl OfficerRandom {
+    fn index(&mut self, limit: usize) -> usize {
+        match self {
+            Self::Classic(rng) => rng.index(limit),
+            Self::Legacy(rng) => rng.index(limit),
+        }
+    }
 }
 // The index is derived from careers. Saving or warming it cannot change campaign equality.
 impl PartialEq for Officers {
@@ -210,7 +227,11 @@ impl GameState {
         if !self.officers.people.is_empty() {
             return;
         }
-        let mut rng = self.rng;
+        let mut rng = if self.galaxy_age == GalaxyAge::Legacy {
+            OfficerRandom::Legacy(self.rng)
+        } else {
+            OfficerRandom::Classic(crate::galaxy::MapRandom(self.rng.state as u32))
+        };
         for t in &c.officers.roster {
             let mut o = Officer {
                 id: t.id,
@@ -853,7 +874,7 @@ impl GameState {
         &mut self,
         c: &ContentRegistry,
         a: EmpireId,
-        rng: &mut SimRng,
+        rng: &mut OfficerRandom,
         events: &mut Vec<TurnEvent>,
     ) {
         let elapsed = self.turn.saturating_sub(1);
@@ -875,10 +896,10 @@ impl GameState {
         let charming = traits[20] > 0;
         let repulsive = traits[19] > 0;
         let since = elapsed.saturating_sub(*self.officers.last.get(&a).unwrap_or(&0));
-        let chance = (since.min(10000) as i32 + 1 + 5 * i32::from(charming)
-            - 10 * i32::from(repulsive)
-            + fame)
-            / (1 + counts.iter().sum::<usize>() as i32);
+        let chance = i32::from(
+            (since.wrapping_add(1) as i64 + 5 * i64::from(charming) - 10 * i64::from(repulsive)
+                + i64::from(fame)) as i16,
+        ) / (1 + counts.iter().sum::<usize>() as i32);
         if chance <= 0
             || counts
                 .iter()
@@ -1092,7 +1113,7 @@ impl GameState {
     ) -> Result<(), CommandError> {
         self.initialize_officers(c, false);
         self.reconcile_officers();
-        let mut rng = self.officers.rng.unwrap_or(self.rng);
+        let mut rng = self.officers.rng.unwrap_or(OfficerRandom::Legacy(self.rng));
         for o in self.officers.people.values_mut() {
             let Some(a) = o.owner else { continue };
             if o.service.hired() {

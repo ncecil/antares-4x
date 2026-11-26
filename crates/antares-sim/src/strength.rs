@@ -32,53 +32,35 @@ impl GameState {
                 let radius = if fuel == 255 {
                     f32::INFINITY
                 } else {
-                    (fuel * 3 / 2) as f32 * PARSECS_TO_WORLD
+                    (fuel * 3 / 2) as f32
                 };
-                let sites = self
-                    .supply_stars(e.id)
-                    .into_iter()
-                    .map(|s| self.stars[&s].position)
-                    .collect::<Vec<_>>();
                 let owned = self
                     .colonies
                     .values()
                     .filter(|v| v.owner == e.id)
-                    .map(|v| self.stars[&v.star_id].position)
+                    .map(|v| v.star_id)
                     .chain(
                         self.outposts
                             .iter()
                             .filter(|(_, id)| **id == e.id)
-                            .map(|(p, _)| self.stars[&self.planets[p].star_id].position),
+                            .map(|(p, _)| self.planets[p].star_id),
                     )
                     .collect::<Vec<_>>();
-                (e.id, radius, sites, owned)
+                (e.id, radius, owned)
             })
             .collect();
         let mut contacts: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
-        let reaches = |ports: &[[f32; 2]], colony: &[[f32; 2]], range: f32| {
-            ports
-                .iter()
-                .any(|p| colony.iter().any(|q| distance(*p, *q) <= range))
-        };
-        for (i, (a, range_a, sites_a, owned_a)) in sources.iter().enumerate() {
-            for (b, range_b, sites_b, owned_b) in &sources[..i] {
-                if reaches(sites_a, owned_b, *range_a) || reaches(sites_b, owned_a, *range_b) {
+        for (i, (a, range_a, owned_a)) in sources.iter().enumerate() {
+            for (b, range_b, owned_b) in &sources[..i] {
+                if owned_b
+                    .iter()
+                    .any(|dest| self.in_range(*a, *dest, *range_a))
+                    || owned_a
+                        .iter()
+                        .any(|dest| self.in_range(*b, *dest, *range_b))
+                {
                     contacts.entry(*a).or_default().insert(*b);
                     contacts.entry(*b).or_default().insert(*a);
-                }
-            }
-        }
-        // Meeting a fleet or settlement at the same system opens communication.
-        for fleet in self.fleets.values() {
-            if let FleetLocation::Orbiting(star) = fleet.location {
-                for e in self.empires.values().filter(|e| {
-                    e.id != fleet.owner
-                        && !e.eliminated
-                        && self.observes_system(e.id, star)
-                        && !self.detected_ships(c, e.id, fleet).is_empty()
-                }) {
-                    contacts.entry(e.id).or_default().insert(fleet.owner);
-                    contacts.entry(fleet.owner).or_default().insert(e.id);
                 }
             }
         }

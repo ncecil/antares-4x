@@ -229,16 +229,9 @@ pub fn rail(
         line(106., format!("{:+} BC", s.net_income), s.net_income < 0);
         let cp = s.command_capacity - s.command_used;
         line(179., format!("{cp:+} ({})", s.command_capacity), cp < 0);
-        line(
-            253.,
-            format!("{:+}", s.food_net),
-            s.unmet_food > 0 || s.food_net < 0,
-        );
-        line(
-            328.,
-            format!("{} ({})", s.freight_free, e.freight),
-            s.unmet_food > 0 && s.freight_free == 0,
-        );
+        line(253., format!("{:+}", s.food_net), s.food_net < 0);
+        let free = i64::from(e.freight) - i64::from(s.freight_reserved) - i64::from(s.freight_used);
+        line(328., format!("{free:+} ({})", e.freight), free < 0);
         if let Some(tech) = e.active_research.as_ref().and_then(|id| c.techs().get(id)) {
             let chance = breakthrough_chance(
                 e.research_cost(c, tech),
@@ -322,10 +315,7 @@ impl GameMenu {
                     "Your current map stays available until launch.",
                 )
             } else {
-                (
-                    "Save and quit Antares?",
-                    "Continue will reopen this campaign.",
-                )
+                ("Save the current game and quit?", "")
             };
             let answer = super::management::session_question(ctx, a, title, detail);
             if answer == Some(true) {

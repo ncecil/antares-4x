@@ -23,41 +23,51 @@ impl Account {
         if let Account::Buy(id) = self {
             let col = &g.colonies()[id];
             let funds = g.empires()[&owner].treasury;
-            let mut lines = vec![
-                col.build_queue
-                    .first()
-                    .map_or("Idle", |item| item.label(c))
-                    .to_owned(),
-            ];
-            let order = match g.buy_quote(c, *id) {
-                Ok((head, price)) => {
-                    let remaining =
-                        g.project_cost(c, col, &head).unwrap_or_default() - col.production_stored;
-                    lines.push(format!("Buy {remaining} PP for {price} BC?"));
-                    lines.push(format!("Treasury {funds} BC"));
-                    if price > funds {
-                        lines.push("Insufficient treasury".into());
-                    }
-                    (price <= funds).then_some(PlayerCommand::Buy {
-                        colony_id: *id,
-                        head,
-                        price,
-                    })
-                }
+            let (head, price) = match g.buy_quote(c, *id) {
+                Ok(quote) => quote,
                 Err(e) => {
-                    lines.push(if col.paid_work > 0 {
-                        format!("Paid · {} PP purchased", col.paid_work)
+                    let text = if col.paid_work > 0 {
+                        &art.officer_labels[586]
+                    } else if col.blockaded {
+                        &art.officer_labels[569]
+                    } else if col.build_queue.is_empty() {
+                        &art.officer_labels[587]
                     } else {
-                        e.to_string()
-                    });
-                    None
+                        &e.to_string()
+                    };
+                    return crate::management::notice(
+                        ctx,
+                        art,
+                        "order confirmation",
+                        "Production",
+                        text,
+                    );
                 }
             };
-            let (answer, dismissed) = quote(ctx, art, &lines, order.is_some());
-            if answer == Some(true) {
-                *command = order;
+            if funds < price {
+                let text = art.officer_labels[564].replace("%d", &(price - funds).to_string());
+                return crate::management::notice(
+                    ctx,
+                    art,
+                    "order confirmation",
+                    "Production",
+                    &text,
+                );
             }
-            return dismissed || answer.is_some();
+            let remaining =
+                g.project_cost(c, col, &head).unwrap_or_default() - col.production_stored;
+            let text = art.officer_labels[269]
+                .replacen("%d", &price.to_string(), 1)
+                .replacen("%d", &remaining.to_string(), 1);
+            let answer = crate::management::confirmation(ctx, art, "order confirmation", &text);
+            if answer == Some(true) {
+                *command = Some(PlayerCommand::Buy {
+                    colony_id: *id,
+                    head,
+                    price,
+                });
+            }
+            return answer.is_some();
         }
         if let Account::Sale(id, key) = self {
             let col = &g.colonies()[id];
@@ -339,6 +349,41 @@ fn budget(ui: &mut Ui, g: &GameState, art: &Art, command: &mut Option<PlayerComm
     let accept = p.area(105., 109., 73., 19.);
     let ok = super::console::face(ui, accept, accept, &art.tax_keys[6], "Accept");
     ok.clicked_by(PointerButton::Primary) || (enter && ok.contains_pointer())
+}
+
+pub fn food_summary(
+    g: &GameState,
+    c: &ContentRegistry,
+    a: &Art,
+    summary: &EmpireSummary,
+) -> String {
+    let forecast = match g.forecast(c, g.player_empire()) {
+        Ok(forecast) => forecast,
+        Err(error) => return error.to_string(),
+    };
+    let demand: i64 = forecast
+        .colonies
+        .values()
+        .map(|y| i64::from(y.food_demand))
+        .sum();
+    let mut lines = vec![
+        format!("{}   {}", a.economy_labels[22], summary.food_produced),
+        format!("{}   {demand}", a.economy_labels[25].trim()),
+        a.officer_labels[102]
+            .replace("%s", "")
+            .replace("%+d", &format!("{:+}", summary.food_net)),
+        format!("Available freighters: {}", summary.freight_free),
+        String::new(),
+    ];
+    for (id, yields) in &forecast.colonies {
+        let colony = &g.colonies()[id];
+        let status = if colony.blockaded { " (blockaded)" } else { "" };
+        lines.push(format!(
+            "{}   {} produced, {} needed, {} imported, {} exported{status}",
+            colony.name, yields.food_produced, yields.food_demand, yields.imports, yields.exports
+        ));
+    }
+    lines.join("\n")
 }
 
 /// Shared installed confirmation. The caller owns the colony and the quoted command.

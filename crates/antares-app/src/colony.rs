@@ -476,15 +476,10 @@ pub fn surface(
         }
         let name = item.label(c);
 
-        let title = if colony.paid_work > 0 {
-            format!("Paid · {name}")
-        } else {
-            name.to_owned()
-        };
         a.fonts[1].paint(
             ui.painter(),
             p.area(524., 75., 105., 15.),
-            &title,
+            name,
             p.area(0., 0., 1., 12.).height(),
             AMBER,
         );
@@ -492,8 +487,10 @@ pub fn surface(
         {
             "Ongoing".into()
         } else {
-            y.turns_to_build_front
-                .map_or_else(|| "-- turns".into(), |n| format!("{n} turns"))
+            y.turns_to_build_front.map_or_else(
+                || "-- turns".into(),
+                |n| format!("{n} turn{}", if n == 1 { "" } else { "s" }),
+            )
         };
         let eta_area = p.area(525., 94., 104., 16.);
         a.fonts[1].paint_aligned(
@@ -660,7 +657,7 @@ pub fn resource_icons(ui: &Ui, a: &Art, rect: Rect, kind: usize, y: &ColonyYield
             flow.unsigned_abs(),
             false,
         ),
-        (kind + 8, shortage as u32, true),
+        (kind + 8, if flow > 0 { shortage as u32 } else { 0 }, true),
     ];
     let count = groups.iter().map(|(_, n, _)| n / 10 + n % 10).sum::<u32>();
     let side = rect.height() * 0.83;
@@ -678,13 +675,18 @@ pub fn resource_icons(ui: &Ui, a: &Art, rect: Rect, kind: usize, y: &ColonyYield
             }
             let picture = &a.colony_icons[entry + if n < value / 10 { 4 } else { 0 }];
             let dest = Rect::from_min_size(pos2(x, rect.top()), Vec2::splat(side));
-            fitted(ui, picture, dest);
             if short {
-                ui.painter().line_segment(
-                    [dest.left_bottom(), dest.right_top()],
-                    Stroke::new(2_f32, Color32::LIGHT_RED),
-                );
+                let ink = Color32::from_rgb(210, 50, 30);
+                for offset in [Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y] {
+                    ui.painter().image(
+                        picture.id(),
+                        dest.translate(offset * (side / 20.).max(1.)),
+                        UV,
+                        ink,
+                    );
+                }
             }
+            fitted(ui, picture, dest);
             x += step;
         }
         if i == 1 && extra > 0 {
