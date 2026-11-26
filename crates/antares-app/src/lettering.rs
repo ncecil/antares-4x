@@ -7,10 +7,6 @@ pub struct ResearchInk {
 }
 
 pub struct StockFonts {
-    pub hud: Lettering,
-    pub hud_warning: [Lettering; 5],
-    pub hud_outline: Color32,
-    pub warning_outline: Color32,
     pub research: [[ResearchInk; 3]; 2],
     pub news: Lettering,
 }
@@ -33,10 +29,6 @@ impl StockFonts {
                 ),
             )
         };
-        let color = |index: usize| {
-            let [r, g, b, _] = palettes.galaxy[index];
-            Color32::from_rgb(r, g, b)
-        };
         // The stock selectors assign separate normal, hovered and current-project banks.
         let manual = [
             [225, 228, 228, 228, 227, 227, 228, 229],
@@ -49,21 +41,6 @@ impl StockFonts {
             [241, 248, 248, 248, 247, 248, 248, 249],
         ];
         Self {
-            hud: sheet(
-                2,
-                &palettes.galaxy,
-                [14, 23, 15, 23, 23, 23, 23, 23],
-                "Galaxy lettering",
-            ),
-            hud_warning: std::array::from_fn(|pulse| {
-                let mut ramp = [75, 77, 76, 77, 77, 77, 77, 77];
-                for value in &mut ramp[1..] {
-                    *value += pulse as u8;
-                }
-                sheet(2, &palettes.galaxy, ramp, "Galaxy warning lettering")
-            }),
-            hud_outline: color(2),
-            warning_outline: color(73),
             research: [
                 (&palettes.research_manual, manual),
                 (&palettes.research_mandatory, mandatory),

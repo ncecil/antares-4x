@@ -1,4 +1,7 @@
 //! Authored hardware uses fixed hit areas while the painted cap moves within its socket.
+mod console_frame;
+pub use console_frame::readout;
+
 use crate::{art::AMBER, lettering::Lettering};
 use eframe::egui::*;
 
@@ -11,6 +14,7 @@ const PHASES: usize = 4;
 
 pub struct Chrome {
     pages: [TextureHandle; 2],
+    frame: console_frame::FrameArt,
     /// First solid row of the low sill, sampled from its actual rendered silhouette.
     low_edge: Vec<u8>,
 }
@@ -40,7 +44,11 @@ impl Chrome {
                 TextureOptions::LINEAR,
             )
         });
-        Self { pages, low_edge }
+        Self {
+            pages,
+            low_edge,
+            frame: console_frame::FrameArt::new(ctx),
+        }
     }
 
     fn paint(&self, painter: &Painter, dest: Rect, source: Rect, tint: Color32) {
@@ -280,6 +288,7 @@ impl DeckLayout {
             screen_x,
         }
     }
+
     pub fn field(&self) -> Rect {
         self.field
     }
@@ -290,6 +299,9 @@ impl DeckLayout {
     }
 
     pub fn covers(&self, chrome: &Chrome, pos: Pos2) -> bool {
+        if self.perimeter_covers(pos) {
+            return true;
+        }
         if !self.strip.contains(pos) {
             return false;
         }
@@ -413,9 +425,29 @@ mod tests {
     #[test]
     fn remaster_atlas_fits_startup_gpu_and_only_solid_sill_blocks_the_map() {
         let chrome = Chrome::new(&Context::default());
+        for size in [vec2(103., 420.), vec2(132., 1123.)] {
+            let ctx = Context::default();
+            let bounds = Rect::from_min_size(Pos2::ZERO, size);
+            let _ = ctx.run(RawInput::default(), |ctx| {
+                CentralPanel::default().show(ctx, |ui| {
+                    let tower = chrome.instrument_tower(ui, bounds);
+                    let mut previous = tower.date();
+                    for i in 0..5 {
+                        let bay = tower.monitor(i);
+                        assert!(bounds.contains_rect(bay));
+                        assert!((bay.width() - bay.height()).abs() < 0.001);
+                        assert!(bay.top() >= previous.bottom() - 0.001);
+                        previous = bay;
+                    }
+                });
+            });
+        }
         let area = Rect::from_min_size(Pos2::ZERO, vec2(3131., 1440.));
         let layout = DeckLayout::new(area);
         assert!(layout.low);
+        assert!(layout.covers(&chrome, layout.field().center_top() + vec2(0., 54.)));
+        assert!(layout.covers(&chrome, pos2(10., 480.)));
+        assert!(!layout.covers(&chrome, layout.field().center_top() + vec2(0., 75.)));
         let wing = pos2(245., 1330.);
         assert!(layout.field().contains(wing));
         assert!(!layout.covers(&chrome, wing));

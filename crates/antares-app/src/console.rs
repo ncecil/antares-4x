@@ -67,7 +67,7 @@ pub fn status_rail(
     ctx: &Context,
     g: &GameState,
     c: &ContentRegistry,
-    a: &Art,
+    chrome: &crate::chrome::Chrome,
     active: bool,
 ) -> Option<(Control, Response)> {
     SidePanel::right("command rail")
@@ -75,7 +75,7 @@ pub fn status_rail(
         .resizable(false)
         .frame(Frame::NONE)
         .show(ctx, |ui| {
-            ui.add_enabled_ui(active, |ui| rail(ui, g, c, a)).inner
+            ui.add_enabled_ui(active, |ui| rail(ui, g, c, chrome)).inner
         })
         .inner
 }
@@ -91,8 +91,9 @@ pub fn galaxy(
     use Control::*;
     let deck = crate::chrome::DeckLayout::new(ui.max_rect());
     let cue = map.show(ui, game, content, a, command, &deck);
-    let game = game_key(ui, a, deck.field());
-    let mut result = (game.clicked() || game.secondary_clicked()).then_some((Game, game));
+    let game = a.chrome.map_frame(ui, &deck, Game.help());
+    let mut result =
+        (crate::chrome::released(&game) || game.secondary_clicked()).then_some((Game, game));
     deck.housing(ui, &a.chrome);
     for (i, control) in [Colonies, Planets, Fleets, Leaders, Races, Info]
         .into_iter()
@@ -106,157 +107,107 @@ pub fn galaxy(
     (cue, result)
 }
 
-fn game_key(ui: &mut Ui, a: &Art, r: Rect) -> Response {
-    // Stretch only the plain top rail on either side of the installed Game key.
-    let unit = (r.height() / 420.).min(r.width() / 200.);
-    let size = a.game_tab[0].size_vec2() * unit;
-    let face_rect = Rect::from_center_size(r.center_top() + vec2(0., size.y * 0.5), size);
-    for (area, uv) in [
-        (
-            Rect::from_min_max(r.min, pos2(face_rect.left(), r.top() + 20. * unit)),
-            [0., 0., 244., 20.],
-        ),
-        (
-            Rect::from_min_max(
-                pos2(face_rect.right(), r.top()),
-                pos2(r.right(), r.top() + 20. * unit),
-            ),
-            [310., 0., 537., 20.],
-        ),
-        (
-            Rect::from_min_max(
-                r.min + vec2(0., 20. * unit),
-                pos2(r.left() + 18. * unit, r.bottom()),
-            ),
-            [0., 20., 18., 420.],
-        ),
-        (
-            Rect::from_min_max(pos2(r.right() - 9. * unit, r.top() + 20. * unit), r.max),
-            [528., 20., 537., 420.],
-        ),
-    ] {
-        ui.painter()
-            .image(a.console.id(), area, console_uv(uv), Color32::WHITE);
-    }
-    face(ui, face_rect, face_rect, &a.game_tab, Control::Game.help())
-}
-
-fn rail(ui: &mut Ui, g: &GameState, c: &ContentRegistry, a: &Art) -> Option<(Control, Response)> {
+fn rail(
+    ui: &mut Ui,
+    g: &GameState,
+    c: &ContentRegistry,
+    chrome: &crate::chrome::Chrome,
+) -> Option<(Control, Response)> {
     use Control::*;
     let bounds = ui.max_rect();
     let foot = Rect::from_min_max(
         pos2(bounds.left(), bounds.bottom() - bounds.width() * 60. / 103.),
         bounds.max,
     );
-    let p = Panel::new(
-        Rect::from_min_max(bounds.min, foot.right_top()),
-        vec2(103., 420.),
-    );
+    let tower = chrome.instrument_tower(ui, Rect::from_min_max(bounds.min, foot.right_top()));
     let mut result = None;
-    ui.painter().image(
-        a.console.id(),
-        p.rect,
-        console_uv([537., 0., 640., 420.]),
-        Color32::WHITE,
-    );
-    let fonts = &a.stock_fonts;
-    let pulse = (ui.input(|i| i.time) * 12.) as usize % 9;
-    let ink = |warn| {
-        if warn {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(84));
-            (&fonts.hud_warning[4 * pulse / 7], fonts.warning_outline)
-        } else {
-            (&fonts.hud, fonts.hud_outline)
-        }
+    crate::chrome::readout(ui, tower.date(), &format!("{:.1}", g.stardate()), "", false);
+    // Keep the readouts inside the glass. Rows are numbered upward from the bottom.
+    let line = |monitor, row: usize, value: String, suffix: String, warning| {
+        let bay = tower.monitor(monitor);
+        let base = 0.915 - 0.144 * row as f32;
+        let rect = Rect::from_min_max(
+            bay.lerp_inside(vec2(0.085, base - 0.15)),
+            bay.lerp_inside(vec2(0.915, base)),
+        );
+        crate::chrome::readout(ui, rect, &value, &suffix, warning);
     };
-    let line = |y, value: String, warn| {
-        let rect = p.area(9., y, 67., 13.);
-        let (font, outline) = ink(warn);
-        font.paint_stock(
-            ui.painter(),
-            rect,
-            &value,
-            rect.height(),
-            Some(outline),
-            Align::Center,
-        );
-    };
-    let split_count = |y, remaining: i64, total, outlined: bool| {
-        let (font, outline) = ink(remaining < 0);
-        let free = format!("{remaining:+}");
-        let total = format!("({total})");
-        let rect = p.area(9., y, 67., 13.);
-        let width = font.width(&free, 1.).unwrap_or(1.);
-        let rest = fonts.hud.width(&total, 1.).unwrap_or(1.);
-        let gap = rect.height() * 4. / font.native_height();
-        let height = rect.height().min((rect.width() - gap) / (width + rest));
-        let x = rect.center().x - ((width + rest) * height + gap) / 2.;
-        let free_rect =
-            Rect::from_min_size(pos2(x, rect.top()), vec2(width * height, rect.height()));
-        let total_rect = Rect::from_min_max(
-            pos2(free_rect.right() + gap, rect.top()),
-            rect.right_bottom(),
-        );
-        font.paint_stock(
-            ui.painter(),
-            free_rect,
-            &free,
-            height,
-            outlined.then_some(outline),
-            Align::Min,
-        );
-        fonts.hud.paint_stock(
-            ui.painter(),
-            total_rect,
-            &total,
-            height,
-            outlined.then_some(fonts.hud_outline),
-            Align::Min,
-        );
-    };
-    line(27., format!("{:.1}", g.stardate()), false);
     let e = &g.empires()[&g.player_empire()];
     if let Ok(s) = g.empire_summary(c, e.id) {
-        line(94., format!("{} BC", s.treasury), s.treasury < 0);
-        line(106., format!("{:+} BC", s.net_income), s.net_income < 0);
+        line(
+            0,
+            1,
+            format!("{} BC", s.treasury),
+            String::new(),
+            s.treasury < 0,
+        );
+        line(
+            0,
+            0,
+            format!("{:+} BC", s.net_income),
+            String::new(),
+            s.net_income < 0,
+        );
         let cp = s.command_capacity - s.command_used;
-        split_count(179., i64::from(cp), i64::from(s.command_capacity), false);
-        line(253., format!("{:+}", s.food_net), s.food_net < 0);
+        line(
+            1,
+            0,
+            format!("{cp:+}"),
+            format!(" ({})", s.command_capacity),
+            cp < 0,
+        );
+        line(
+            2,
+            0,
+            format!("{:+}", s.food_net),
+            String::new(),
+            s.food_net < 0,
+        );
         let free = i64::from(e.freight) - i64::from(s.freight_reserved) - i64::from(s.freight_used);
-        split_count(328., free, i64::from(e.freight), true);
+        line(
+            3,
+            0,
+            format!("{free:+}"),
+            format!(" ({})", e.freight),
+            free < 0,
+        );
         if let Some(tech) = e.active_research.as_ref().and_then(|id| c.techs().get(id)) {
+            let turns = s.active_research_turns;
             let chance = breakthrough_chance(
                 e.research_cost(c, tech),
                 e.research_progress,
                 s.research_per_turn,
             );
             if chance > 0 {
-                line(374., format!("{chance}%"), false);
-            }
-            if let Some(turns) = s.active_research_turns {
                 line(
-                    388.,
-                    a.system_labels[if turns == 1 { 225 } else { 226 }]
-                        .replace("%d", &turns.to_string()),
+                    4,
+                    1 + usize::from(turns.is_some()),
+                    format!("{chance}%"),
+                    String::new(),
                     false,
                 );
             }
+            if let Some(n) = turns {
+                let unit = if n == 1 { "turn" } else { "turns" };
+                line(4, 1, format!("{n} {unit}"), String::new(), false);
+            }
         }
         line(
-            401.,
+            4,
+            0,
             if e.active_research.is_some() {
                 format!("{} RP", s.research_per_turn)
             } else {
                 "None".into()
             },
+            String::new(),
             false,
         );
         for (i, key) in [Treasury, Command, Food, Freighters, Research]
             .into_iter()
             .enumerate()
         {
-            let hit = p.area(6., 47. + 74. * i as f32, 72., 72.);
+            let hit = tower.monitor(i);
             let help = if key == Research {
                 e.active_research
                     .as_ref()
@@ -273,7 +224,7 @@ fn rail(ui: &mut Ui, g: &GameState, c: &ContentRegistry, a: &Art) -> Option<(Con
     }
     ui.painter()
         .rect_filled(foot, 0., Color32::from_rgb(20, 20, 24));
-    let resp = a.chrome.turn_key(ui, foot, Turn.help());
+    let resp = chrome.turn_key(ui, foot, Turn.help());
     (crate::chrome::released(&resp) || resp.secondary_clicked())
         .then_some((Turn, resp))
         .or(result)

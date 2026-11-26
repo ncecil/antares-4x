@@ -6,6 +6,8 @@ This file tracks what is currently playable in Antares and how to launch and tes
 
 Run `cargo run -p antares-app` from the repository and load or start a campaign. Hold **Fleets** until the cap is down and its lettering lights. Drag off before releasing, then click it normally. Try right-click help, Tab and Enter, and Space to advance a turn from the galaxy. Resize between compact, widescreen and ultrawide windows. The gaps between the six keys should stay even, and stars beside the lowered sill should respond to the wheel and selection.
 
+Hold Game, drag off, then press it again and release inside to open the menu. Right-click a monitor for its help and left-click Treasury, Freighters or Research to open the corresponding view. Compare the displayed values before and after Turn. Check the date and readouts at the smallest window size.
+
 Visit an owned colony and open its production queue. Add an offer, toggle Repeat Build and cancel. Reopen the queue and confirm the draft was discarded. Try again with Accept and verify the queue and latched option persist.
 
 ## Tactical combat matches the original

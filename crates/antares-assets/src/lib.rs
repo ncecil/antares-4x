@@ -290,7 +290,6 @@ pub struct AssetAtlas {
     pub fleet_keys: BTreeMap<usize, [RgbaImage; 2]>,
     pub system_close: [RgbaImage; 2],
     pub gas_giant: RgbaImage,
-    pub console_keys: Vec<[RgbaImage; 2]>,
     pub race_buttons: Vec<[RgbaImage; 2]>,
     pub custom_keys: Vec<[RgbaImage; 2]>,
     pub banner_faces: Vec<RgbaImage>,
@@ -456,7 +455,6 @@ impl AssetAtlas {
                 })
                 .collect::<Result<Vec<_>, _>>()
         };
-        let console_keys = keys(&buffer, 1..=10, &palette)?;
         let game = install.archive("GAME.LBX")?;
         let game_menu = game.decode(0, |e| decode_sprite(e, &palette))?;
         let game_keys = keys(&game, 1..=6, &palette)?;
@@ -1273,7 +1271,6 @@ impl AssetAtlas {
                 buffer.decode(82, |e| lbx::decode_keyframe(e, &palette, 1))?,
             ],
             gas_giant: buffer.decode(142, |e| decode_sprite(e, &palette))?,
-            console_keys,
             game_menu,
             volume_bar: game.decode(7, |e| decode_sprite(e, &palette))?,
             game_keys,

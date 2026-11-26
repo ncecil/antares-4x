@@ -175,7 +175,6 @@ pub struct Art {
     pub fleet_keys: BTreeMap<usize, [TextureHandle; 2]>,
     pub system_close: [TextureHandle; 2],
     pub gas_giant: TextureHandle,
-    pub game_tab: [TextureHandle; 2],
     pub race_buttons: Vec<[TextureHandle; 2]>,
     pub custom_keys: Vec<[TextureHandle; 2]>,
     pub banner_faces: Vec<TextureHandle>,
@@ -760,9 +759,6 @@ impl Art {
                 .collect(),
             setup_keys: button_textures("Setup key", &a.setup_keys),
             game_menu: pixel_art("Game menu".into(), &a.game_menu),
-            game_tab: std::array::from_fn(|i| {
-                pixel_art(format!("Game tab {i}"), &a.console_keys[0][i])
-            }),
             game_keys: a
                 .game_keys
                 .iter()
