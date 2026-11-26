@@ -25,6 +25,9 @@ pub enum ContentError {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GalaxyPreset {
+    /// Classic count, grid columns, rows and map scale. Larger campaigns use the extended dimensions.
+    #[serde(default)]
+    pub classic_layout: Option<[u32; 4]>,
     pub id: String,
     pub width: f32,
     pub height: f32,
@@ -216,6 +219,8 @@ pub(crate) struct WorldRules {
     pub orbit_weight: [[usize; 3]; 5],
     pub satellite_type: [[usize; 5]; 10],
     pub planet_group: [[usize; 5]; 6],
+    pub black_hole_weights: [usize; 3],
+    pub placement_name_widths: Vec<u8>,
     pub stellar_weights: [[usize; 3]; 6],
     pub old_climate: [[usize; 4]; 10],
     pub normal_climate: [[usize; 4]; 10],
@@ -279,6 +284,7 @@ pub struct ContentRegistry {
     pub(crate) techs: BTreeMap<String, Tech>,
     pub(crate) hulls: BTreeMap<String, Hull>,
     pub(crate) star_names: Vec<String>,
+    pub(crate) nebula_masks: Vec<(usize, Vec<bool>)>,
     pub(crate) original_names: Vec<String>,
     pub(crate) home_names: Vec<String>,
     pub(crate) starting_buildings: BTreeSet<String>,
@@ -405,6 +411,9 @@ impl ContentRegistry {
             .get(race.original_index?)
             .map(String::as_str)
     }
+    pub fn set_nebula_masks(&mut self, masks: Vec<(usize, Vec<bool>)>) {
+        self.nebula_masks = masks;
+    }
     pub fn set_system_names(&mut self, homes: Vec<String>, systems: Vec<String>) {
         self.home_names = homes;
         self.original_names = systems;
@@ -500,6 +509,7 @@ impl ContentRegistry {
             worlds: parse(&dir.join("worlds.toml"), &read("worlds.toml")?)?,
             sizes: index("galaxy.toml", galaxy.sizes, |s| &s.id)?,
             star_names: galaxy.star_names,
+            nebula_masks: Vec::new(),
             original_names: Vec::new(),
             home_names: Vec::new(),
             starting_buildings: galaxy.starting_buildings.into_iter().collect(),
@@ -591,7 +601,9 @@ impl ContentRegistry {
             }
         }
         let w = &self.worlds;
-        if w.size_threshold[4] != 10
+        if w.placement_name_widths.is_empty()
+            || w.black_hole_weights.iter().any(|&weight| weight > 255)
+            || w.size_threshold[4] != 10
             || !w.size_threshold.is_sorted()
             || w.gravity.iter().flatten().any(|v| *v > 2)
             || w.minerals.iter().flatten().any(|v| *v > 4)
@@ -617,7 +629,18 @@ impl ContentRegistry {
             return Err(Invalid("worlds.toml: invalid generation table".into()));
         }
         for size in self.sizes.values() {
-            if size.score_rank == Some(0)
+            if size
+                .classic_layout
+                .is_some_and(|[count, cols, rows, scale]| {
+                    count < 2
+                        || count > size.star_count
+                        || cols == 0
+                        || rows == 0
+                        || cols > count
+                        || rows > count
+                        || !matches!(scale, 10 | 15 | 20 | 30)
+                })
+                || size.score_rank == Some(0)
                 || !size.width.is_finite()
                 || !size.height.is_finite()
                 || size.width <= 2.0 * super::galaxy::MARGIN

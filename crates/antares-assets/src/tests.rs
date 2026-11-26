@@ -31,6 +31,18 @@ fn archive_checks_header_and_all_offsets() {
 }
 
 #[test]
+fn nebula_collision_reads_the_original_pixel_offset_and_threshold() {
+    let mut bytes = vec![0; 24];
+    bytes[..4].copy_from_slice(&[2, 0, 2, 0]);
+    bytes[16..20].copy_from_slice(&[0, 5, 6, 255]);
+    assert_eq!(
+        lbx::nebula_mask(&bytes).unwrap(),
+        (2, vec![false, false, true, true])
+    );
+    assert!(lbx::nebula_mask(&bytes[..19]).is_err());
+}
+
+#[test]
 fn raw_transparency_and_local_palette() {
     let mut bytes = vec![0; 1024];
     bytes[5] = 31;

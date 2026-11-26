@@ -144,25 +144,12 @@ impl GameState {
         let fleet = self
             .fleet_of(ship)
             .ok_or(CommandError::Order("Ship has no fleet"))?;
-        let mut id = fleet.id;
-        if fleet.ships.len() > 1 {
-            let ev = self.apply_command(
-                c,
-                owner,
-                PlayerCommand::SplitFleet {
-                    fleet: id,
-                    ships: BTreeSet::from([ship]),
-                },
-            )?;
-            if let Some(TurnEvent::FleetDetached { fleet }) = ev.first() {
-                id = *fleet;
-            }
-        }
         self.apply_command(
             c,
             owner,
-            PlayerCommand::MoveFleet {
-                fleet_id: id,
+            PlayerCommand::MoveShips {
+                fleet: fleet.id,
+                ships: BTreeSet::from([ship]),
                 destination: to,
             },
         )?;
@@ -219,9 +206,7 @@ impl GameState {
                                     .as_ref()
                                     .is_some_and(|fit| !fit.fit.banks.is_empty())
                                     && self.ships[s].ai_mission == 0
-                                    && self
-                                        .ship_movement(c, *s)
-                                        .is_ok_and(|(_, r)| self.in_range(owner, to, r))
+                                    && self.ship_course(c, owner, *s, to).is_ok()
                             })
                     });
                     let contested = self.empires[&owner]
@@ -251,7 +236,7 @@ impl GameState {
                     .find(|s| {
                         !e.explored_stars.contains(s)
                             && !scouting.contains(s)
-                            && self.in_range(owner, *s, range)
+                            && self.ship_course(c, owner, ship, *s).is_ok()
                             && !self
                                 .colonies
                                 .values()

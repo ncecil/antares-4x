@@ -595,10 +595,26 @@ impl GameState {
         let inside = |[x, y]: [f32; 2]| {
             (0.0..=self.galaxy_width).contains(&x) && (0.0..=self.galaxy_height).contains(&y)
         };
+        if self.generated_nebulae.as_ref().is_some_and(|clouds| {
+            clouds
+                .iter()
+                .any(|&(point, kind)| kind >= 12 || !inside(point))
+        }) || self
+            .nebular_stars
+            .iter()
+            .any(|id| !self.stars.contains_key(id))
+        {
+            return Err(InvalidState(
+                "invalid nebula position, picture or star".into(),
+            ));
+        }
         let mut seen_planets = BTreeSet::new();
         for star in self.stars.values() {
             let mut orbits = BTreeSet::new();
             if !inside(star.position)
+                || star
+                    .appearance
+                    .is_some_and(|v| v.into_iter().any(|n| n > 2))
                 || !star.planets.iter().all(|id| {
                     self.planets.get(id).is_some_and(|p| {
                         p.star_id == star.id

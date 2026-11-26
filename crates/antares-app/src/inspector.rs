@@ -359,10 +359,14 @@ pub fn orbital_view(
         }
     }
     let center = ring.center();
+    let sun = a
+        .suns
+        .get(star.class as usize)
+        .unwrap_or_else(|| &a.stars[star.class as usize][0]);
     fitted(
         ui,
-        &a.suns[star.class as usize],
-        Rect::from_center_size(center, a.suns[star.class as usize].size_vec2() * scale),
+        sun,
+        Rect::from_center_size(center, sun.size_vec2() * scale),
     );
     let radii = [
         (46.4, 24.2),

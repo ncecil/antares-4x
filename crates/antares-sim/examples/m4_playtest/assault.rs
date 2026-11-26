@@ -120,7 +120,7 @@ fn shipyard(
 pub(super) fn campaign(c: &ContentRegistry, out: &Path) -> Result<()> {
     // The setup, financing, research and every move below use campaign commands.
     for seed in 1..=100 {
-        let mut g = GameState::new_campaign(
+        let mut g = GameState::found_empire(
             c,
             GalaxyConfig {
                 seed,
@@ -130,6 +130,9 @@ pub(super) fn campaign(c: &ContentRegistry, out: &Path) -> Result<()> {
             },
             Civilization::Advanced,
             ShipRules::Tactical,
+            Difficulty::Average,
+            CampaignOptions::default(),
+            &Founding::historical(),
         )?;
         let owner = g.player_empire();
         let home = g.colonies().values().find(|c| c.owner == owner).unwrap().id;

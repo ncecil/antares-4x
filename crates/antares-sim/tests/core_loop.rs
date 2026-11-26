@@ -58,13 +58,24 @@ fn play_to_checkpoint(content: &ContentRegistry, game: &mut GameState) {
         .find(|f| f.ships.len() == 1)
         .unwrap()
         .id;
-    let reachable =
-        |f, star| star != home_star && game.is_star_in_fuel_range(content, player, f, star);
+    let reachable = |f, star| {
+        star != home_star
+            && game
+                .selected_course(
+                    content,
+                    player,
+                    f,
+                    &game.fleets()[&f].ships.iter().copied().collect(),
+                    star,
+                )
+                .is_ok()
+    };
     let colony_star = game
         .stars()
         .values()
         .find(|s| {
             reachable(transport, s.id)
+                && game.guarded_by(s.id).is_none()
                 && s.planets
                     .iter()
                     .any(|id| game.planets()[id].body == Body::Planet)
@@ -174,8 +185,14 @@ fn play_to_checkpoint(content: &ContentRegistry, game: &mut GameState) {
                 .stars()
                 .keys()
                 .find(|&&s| {
-                    game.is_star_in_fuel_range(content, player, scout, s)
-                        && game.fleet_eta_turns(content, scout, s).unwrap() > 1
+                    game.selected_course(
+                        content,
+                        player,
+                        scout,
+                        &game.fleets()[&scout].ships.iter().copied().collect(),
+                        s,
+                    )
+                    .is_ok_and(|turns| turns > 1)
                 })
                 .unwrap();
             game.apply_command(
@@ -270,7 +287,7 @@ fn fresh_survey_settlement_and_first_turn_by_species() {
         ("meklar", 1, 5, 0, 1, 1, 1, 1),
         ("trilarian", 13, 17, 3, 1, 0, 20, 1),
     ] {
-        let mut g = GameState::new_game(
+        let mut g = GameState::found_empire(
             &c,
             GalaxyConfig {
                 seed,
@@ -278,6 +295,11 @@ fn fresh_survey_settlement_and_first_turn_by_species() {
                 empire_count: 4,
                 player_race_id: race.into(),
             },
+            Civilization::Average,
+            ShipRules::Tactical,
+            Difficulty::Average,
+            CampaignOptions::default(),
+            &Founding::historical(),
         )
         .unwrap();
         let owner = g.player_empire();

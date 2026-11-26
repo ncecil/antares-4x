@@ -98,7 +98,15 @@ fn frontier(c: &ContentRegistry, out: &Path, seed: u64) -> Result<()> {
         player_race_id: "human".into(),
         empire_count: 1,
     };
-    let mut g = GameState::new_campaign(c, config, Civilization::PreWarp, ShipRules::Tactical)?;
+    let mut g = GameState::found_empire(
+        c,
+        config,
+        Civilization::PreWarp,
+        ShipRules::Tactical,
+        Difficulty::Average,
+        CampaignOptions::default(),
+        &Founding::historical(),
+    )?;
     let home = g.colonies()[&ColonyId(0)].star_id;
     let pc = |a: StarId, b: StarId| {
         let [x, y] = g.stars()[&a].position;
@@ -248,7 +256,7 @@ fn modernization(c: &ContentRegistry, out: &Path) -> Result<()> {
     // Select an Advanced opening where an actual research choice improves a frigate.
     let mut start = None;
     for seed in 1..=96 {
-        let g = GameState::new_campaign(
+        let g = GameState::found_empire(
             c,
             GalaxyConfig {
                 seed,
@@ -258,6 +266,9 @@ fn modernization(c: &ContentRegistry, out: &Path) -> Result<()> {
             },
             Civilization::Advanced,
             ShipRules::Tactical,
+            Difficulty::Average,
+            CampaignOptions::default(),
+            &Founding::historical(),
         )?;
         let e = &g.empires()[&g.player_empire()];
         let yards: Vec<_> = g

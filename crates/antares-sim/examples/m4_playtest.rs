@@ -11,7 +11,7 @@ fn order(g: &mut GameState, c: &ContentRegistry, cmd: PlayerCommand) -> Result<V
 
 fn strategic(c: &ContentRegistry, out: &Path) -> Result<()> {
     for seed in 1..=200 {
-        let mut g = GameState::new_campaign(
+        let mut g = GameState::found_empire(
             c,
             GalaxyConfig {
                 seed,
@@ -21,6 +21,9 @@ fn strategic(c: &ContentRegistry, out: &Path) -> Result<()> {
             },
             Civilization::Advanced,
             ShipRules::Strategic,
+            Difficulty::Average,
+            CampaignOptions::default(),
+            &Founding::historical(),
         )?;
         let player = g.player_empire();
         let destination = g
@@ -104,7 +107,7 @@ fn strategic(c: &ContentRegistry, out: &Path) -> Result<()> {
 }
 fn tactical(c: &ContentRegistry, out: &Path) -> Result<()> {
     for seed in 1..=100 {
-        let mut g = GameState::new_campaign(
+        let mut g = GameState::found_empire(
             c,
             GalaxyConfig {
                 seed,
@@ -114,6 +117,9 @@ fn tactical(c: &ContentRegistry, out: &Path) -> Result<()> {
             },
             Civilization::Advanced,
             ShipRules::Tactical,
+            Difficulty::Average,
+            CampaignOptions::default(),
+            &Founding::historical(),
         )?;
         let player = g.player_empire();
         let enemy = g.fleets().values().find(|f| f.owner != player).unwrap();

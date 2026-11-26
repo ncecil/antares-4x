@@ -1418,7 +1418,7 @@ impl GameState {
         Ok(group)
     }
 
-    fn course(
+    pub(crate) fn course(
         &self,
         c: &ContentRegistry,
         group: &Fleet,
@@ -1431,6 +1431,11 @@ impl GameState {
             .stars
             .get(&destination)
             .ok_or(CommandError::UnknownStar(destination))?;
+        if star.class == StarClass::BlackHole {
+            return Err(CommandError::Order(
+                "A black hole is not a fleet destination",
+            ));
+        }
         self.fleet_order_permission(group)?;
         let origin = match group.location {
             FleetLocation::Orbiting(at) if at == destination => {
@@ -1449,6 +1454,12 @@ impl GameState {
                 "Hyperspace flux prevents departure until the disturbance clears",
             ));
         }
+        if self.route_drive(group, destination) == crate::travel::RouteDrive::Ordinary
+            && self.navigator(c, group) == 0
+            && self.black_hole_blocks(group.position, star.position)
+        {
+            return Err(CommandError::Order("A black hole blocks this course"));
+        }
         let (speed, range) = self.fleet_stats(c, group)?;
         if !self.in_range(group.owner, destination, range) {
             return Err(CommandError::OutOfRange);
@@ -1465,6 +1476,24 @@ impl GameState {
         ))
     }
 
+    pub(crate) fn black_hole_blocks(&self, from: [f32; 2], to: [f32; 2]) -> bool {
+        self.stars.values().any(|s| {
+            s.class == StarClass::BlackHole
+                && crate::galaxy::placement::blocked(from, to, s.position, 1.5 * PARSECS_TO_WORLD)
+        })
+    }
+    pub(crate) fn ship_course(
+        &self,
+        c: &ContentRegistry,
+        owner: EmpireId,
+        ship: ShipId,
+        to: StarId,
+    ) -> Result<u32, CommandError> {
+        let fleet = self
+            .fleet_of(ship)
+            .ok_or(CommandError::Order("Ship has no fleet"))?;
+        self.selected_course(c, owner, fleet.id, &BTreeSet::from([ship]), to)
+    }
     pub fn selected_course(
         &self,
         c: &ContentRegistry,
@@ -1502,6 +1531,9 @@ impl GameState {
         let Some(star) = self.stars.get(&destination) else {
             return false;
         };
+        if star.class == StarClass::BlackHole {
+            return false;
+        }
         let dest = star.position;
         self.supply_stars(empire).iter().any(|id| {
             distance(self.stars[id].position, dest) <= range * PARSECS_TO_WORLD

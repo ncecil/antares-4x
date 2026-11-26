@@ -58,7 +58,7 @@ fn resolve(g: &mut GameState, c: &ContentRegistry, target: BattleTarget) -> Resu
 }
 fn roaming(c: &ContentRegistry, out: &Path, first: u64) -> Result<()> {
     for seed in first..first + 100 {
-        let mut g = GameState::new_campaign_with_options(
+        let mut g = GameState::found_empire(
             c,
             GalaxyConfig {
                 seed,
@@ -73,6 +73,7 @@ fn roaming(c: &ContentRegistry, out: &Path, first: u64) -> Result<()> {
                 random_events: true,
                 antaran_attacks: false,
             },
+            &Founding::historical(),
         )?;
         for _ in 0..1600 {
             act(&mut g, c, PlayerCommand::EndTurn)?;
@@ -148,7 +149,7 @@ fn main() -> Result<()> {
         return roaming(&c, out, first);
     }
     for seed in first..first + 100 {
-        let mut g = GameState::new_campaign_with_options(
+        let mut g = GameState::found_empire(
             &c,
             GalaxyConfig {
                 seed,
@@ -163,6 +164,7 @@ fn main() -> Result<()> {
                 random_events: false,
                 antaran_attacks: false,
             },
+            &Founding::historical(),
         )?;
         let a = g.player_empire();
         let orion = g.monsters().orion.ok_or("Missing Orion")?;

@@ -55,7 +55,8 @@ categories!(StarClass {
     Yellow,
     Orange,
     Red,
-    Brown
+    Brown,
+    BlackHole
 });
 categories!(PlanetClimate {
     Toxic,
@@ -169,6 +170,8 @@ pub struct Star {
     pub id: StarId,
     pub name: String,
     pub class: StarClass,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<[u8; 2]>,
     pub position: [f32; 2],
     pub planets: Vec<PlanetId>,
 }
@@ -472,6 +475,10 @@ pub struct GameState {
     pub(crate) turn: u32,
     #[serde(default)]
     pub(crate) settlers: Vec<Settler>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) generated_nebulae: Option<Vec<([f32; 2], usize)>>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) nebular_stars: BTreeSet<StarId>,
     pub(crate) galaxy_width: f32,
     pub(crate) galaxy_height: f32,
     pub(crate) rng: SimRng,

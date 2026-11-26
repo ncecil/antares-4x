@@ -35,7 +35,7 @@ fn main() -> Result<()> {
     let seed = args.get(1).map_or(Ok(2), |s| s.parse::<u64>())?;
     let players = args.get(2).map_or(Ok(3), |s| s.parse::<usize>())?;
     let c = ContentRegistry::load("data/vanilla")?;
-    let mut game = GameState::new_campaign_with_options(
+    let mut game = GameState::found_empire(
         &c,
         GalaxyConfig {
             seed,
@@ -50,6 +50,7 @@ fn main() -> Result<()> {
             random_events: false,
             antaran_attacks: false,
         },
+        &Founding::historical(),
     )?;
     let human = game.player_empire();
     let human_victory = args.get(3).is_some_and(|arg| arg == "human");

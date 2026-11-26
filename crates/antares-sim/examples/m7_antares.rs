@@ -122,7 +122,7 @@ fn main() -> Result<()> {
     let seed = args.get(1).map_or(Ok(2), |s| s.parse())?;
     let c =
         ContentRegistry::load(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"))?;
-    let mut g = GameState::new_campaign_with_options(
+    let mut g = GameState::found_empire(
         &c,
         GalaxyConfig {
             seed,
@@ -141,6 +141,7 @@ fn main() -> Result<()> {
             random_events: false,
             antaran_attacks: true,
         },
+        &Founding::historical(),
     )?;
     if let Some(id) = args
         .iter()

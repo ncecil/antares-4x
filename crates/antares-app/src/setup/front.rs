@@ -177,7 +177,8 @@ impl Setup {
                 picture(ui, &a.panels[&PanelArt::GalaxySetup], p.rect);
                 let sizes = {
                     let mut values: Vec<_> = c.sizes().values().collect();
-                    values.sort_by_key(|s| s.star_count);
+                    values
+                        .sort_by_key(|s| s.classic_layout.map_or(s.star_count, |layout| layout[0]));
                     values
                 };
                 let size_index = sizes.iter().position(|s| s.id == self.size).unwrap_or(0);
@@ -278,7 +279,7 @@ impl Setup {
                             1 => {
                                 let next = sizes[step(size_index, sizes.len())];
                                 self.size.clone_from(&next.id);
-                                self.empires = next.default_empires;
+                                self.empires = self.empires.min(next.max_empires);
                             }
                             2 => self.founding.age = ages[step(age, ages.len())],
                             3 => {

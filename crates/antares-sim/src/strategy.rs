@@ -126,7 +126,6 @@ impl GameState {
             }
             if f.location != FleetLocation::Orbiting(mission.rally)
                 || self.missions.contains_key(&ship)
-                || !self.in_range(owner, star, self.ship_movement(c, ship)?.1)
             {
                 return Err(CommandError::Order("Ship cannot join this approach"));
             }
@@ -138,6 +137,11 @@ impl GameState {
             return Err(CommandError::Order(
                 "An invasion needs armed escorts and embarked troops",
             ));
+        }
+        if star != mission.rally {
+            let mut assault = self.fleets[groups.first_key_value().unwrap().0].clone();
+            assault.ships = ships.iter().copied().collect();
+            self.course(c, &assault, star)?;
         }
         let fleet = self.orbiting_fleet(owner, mission.rally)?;
         for (old, selected) in groups {
@@ -297,10 +301,13 @@ impl GameState {
                 continue;
             }
             if loc == FleetLocation::Orbiting(m.rally) {
+                if self.ship_course(c, owner, s, target).is_err() {
+                    continue;
+                }
                 ready.insert(s);
                 power += strength;
                 troops += carried;
-            } else if self.in_range(owner, m.rally, self.ship_movement(c, s)?.1) {
+            } else if self.ship_course(c, owner, s, m.rally).is_ok() {
                 self.send_ship(c, owner, s, m.rally)?;
             }
         }
@@ -418,7 +425,7 @@ impl GameState {
             || self.missions.contains_key(&ship)
             || self.ships[&ship].fitted.is_none()
             || !self.supply_stars(owner).contains(&star)
-            || !self.in_range(owner, star, self.ship_movement(c, ship)?.1)
+            || self.ship_course(c, owner, ship, star).is_err()
         {
             return Err(CommandError::Order("Cannot intercept at this system"));
         }
@@ -505,7 +512,10 @@ impl GameState {
                         continue;
                     }
                     let (speed, range) = self.ship_movement(c, s)?;
-                    if !self.in_range(owner, star, range) {
+                    if !self.in_range(owner, star, range)
+                        || (matches!(f.location,FleetLocation::Orbiting(origin) if origin!=star)
+                            && self.ship_course(c, owner, s, star).is_err())
+                    {
                         continue;
                     }
                     let eta = (distance(f.position, self.stars[&star].position)

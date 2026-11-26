@@ -1,3 +1,7 @@
+mod finalize;
+mod generation;
+pub(crate) mod placement;
+mod starting;
 use crate::*;
 use std::collections::{BTreeMap, BTreeSet};
 use thiserror::Error;
@@ -158,10 +162,7 @@ impl GameState {
             ship_rules,
             difficulty,
             options,
-            &Founding {
-                age: GalaxyAge::Legacy,
-                ..Founding::default()
-            },
+            &Founding::default(),
         )
     }
 
@@ -177,11 +178,11 @@ impl GameState {
         let size = content
             .sizes
             .get(&config.size_id)
-            .ok_or(GalaxyError::UnknownSize(config.size_id))?;
+            .ok_or_else(|| GalaxyError::UnknownSize(config.size_id.clone()))?;
         let player = content
             .races
             .get(&config.player_race_id)
-            .ok_or(GalaxyError::UnknownRace(config.player_race_id))?;
+            .ok_or_else(|| GalaxyError::UnknownRace(config.player_race_id.clone()))?;
         if !(1..=size.max_empires).contains(&config.empire_count) {
             return Err(GalaxyError::EmpireCount {
                 requested: config.empire_count,
@@ -199,173 +200,203 @@ impl GameState {
         } else {
             player
         };
-        let mut rng = SimRng::new(config.seed);
-        let mut name_draws = Vec::new();
-        let mut discoveries = Vec::new();
-        let mut wormholes = 0;
         let size_rank =
             size.score_rank
                 .unwrap_or_else(|| content.score_rank(size.star_count)) as usize;
-        let mut stars = BTreeMap::new();
-        let mut planets = BTreeMap::new();
-        for index in 0..size.star_count {
-            let id = StarId(index);
-            let position = place_star(&mut rng, size, &stars)?;
-            // One name draw per star keeps placement independent of the size of the name pool.
-            name_draws.push(rng.next_u64());
-            let mut star = Star {
-                id,
-                name: String::new(),
-                position,
-                class: StarClass::ALL[if founding.age == GalaxyAge::Legacy {
-                    rng.index(StarClass::ALL.len())
-                } else {
-                    weighted(
-                        &mut rng,
-                        content
-                            .worlds
-                            .stellar_weights
-                            .map(|row| row[founding.age as usize]),
-                    )
-                    .unwrap()
-                }],
-                planets: vec![],
-            };
-            let legacy = founding.age == GalaxyAge::Legacy;
-            let mut orbit_weights = content
-                .worlds
-                .orbit_weight
-                .map(|r| r[(founding.age as usize).min(2)]);
-            let count = if legacy {
-                1 + rng.index(5)
+        let races = std::iter::once(player)
+            .chain(content.races.values().filter(|race| race.id != player.id))
+            .collect::<Vec<_>>();
+        let race_for = |i: usize| {
+            if founding.custom.is_some() && i >= races.len() && races.len() > 1 {
+                races[1 + (i - 1) % (races.len() - 1)]
             } else {
-                content.worlds.satellite_count[rng.index(10)][star.class as usize]
-            };
-            let mut companion = false;
-            for attempt in 0..count {
-                let slot = if legacy {
-                    attempt
-                } else {
-                    weighted(&mut rng, orbit_weights).expect("validated orbit weights")
+                races[i % races.len()]
+            }
+        };
+        let mut generated_nebulae = None;
+        let mut nebular_stars = BTreeSet::new();
+        let mut home_planets = Vec::new();
+        let mut map_guards = None;
+        let mut map_wormholes = BTreeMap::new();
+        let mut splinters = BTreeMap::new();
+        let (
+            stars,
+            planets,
+            homes,
+            name_draws,
+            discoveries,
+            wormholes,
+            rng,
+            next_planet_id,
+            dimensions,
+        ) = if founding.age == GalaxyAge::Legacy {
+            let mut rng = SimRng::new(config.seed);
+            let mut name_draws = Vec::new();
+            let mut discoveries = Vec::new();
+            let mut wormholes = 0;
+            let mut stars = BTreeMap::new();
+            let mut planets = BTreeMap::new();
+            for index in 0..size.star_count {
+                let id = StarId(index);
+                let position = place_star(&mut rng, size, &stars)?;
+                // One name draw per star keeps placement independent of the size of the name pool.
+                name_draws.push(rng.next_u64());
+                let mut star = Star {
+                    id,
+                    name: String::new(),
+                    position,
+                    appearance: None,
+                    class: StarClass::ALL[rng.index(6)],
+                    planets: vec![],
                 };
-                let orbit = slot as u8;
-                let body_type = if legacy {
-                    None
-                } else {
-                    let allowed = (0..10)
-                        .filter(|&draw| slot != 0 || content.worlds.satellite_type[draw][slot] != 2)
-                        .collect::<Vec<_>>();
-                    let draw = allowed[rng.index(allowed.len())];
-                    let kind = content.worlds.satellite_type[draw][slot];
-                    if kind == 4 && rng.index(100) < 10 && draw == 1 && slot == 0 {
-                        companion = true;
-                        continue;
-                    }
-                    orbit_weights[slot] = 0;
-                    Some(kind)
-                };
-                let planet_id = PlanetId(planets.len() as u32);
-                let w = &content.worlds;
-                let spectral = star.class as usize;
+                let count = 1 + rng.index(5);
+                for slot in 0..count {
+                    let orbit = slot as u8;
+                    let planet_id = PlanetId(planets.len() as u32);
+                    let w = &content.worlds;
+                    let spectral = star.class as usize;
 
-                let draw = rng.index(10) + 1;
-                let size = w.size_threshold.partition_point(|&n| n < draw);
-                let mineral = w.minerals[rng.index(10)][spectral];
-                let group = if companion {
-                    slot.checked_sub(2)
-                        .map_or(0, |i| w.planet_group[spectral][i])
-                } else {
-                    w.planet_group[spectral][slot]
-                };
-                let climates = if founding.age == GalaxyAge::Old {
-                    &w.old_climate
-                } else {
-                    &w.normal_climate
-                };
-                let climate = weighted(&mut rng, climates.map(|row| row[group])).unwrap();
-                let body = match body_type.unwrap_or_else(|| w.satellite_type[rng.index(10)][slot])
-                {
-                    1 | 4 => Body::AsteroidBelt,
-                    2 => Body::GasGiant,
-                    _ => Body::Planet,
-                };
-                planets.insert(
-                    planet_id,
-                    Planet {
-                        id: planet_id,
-                        star_id: id,
-                        orbit,
-                        climate: PlanetClimate::ALL[climate],
-                        size: PlanetSize::ALL[size],
-                        richness: MineralRichness::ALL[mineral],
-                        gravity: [Gravity::Low, Gravity::Normal, Gravity::High]
-                            [w.gravity[mineral][size]],
-                        body,
-                        special: Special::None,
-                        soil_enriched: false,
-                        terraform_count: 0,
-                        variant: rng.index(3) as u8,
-                        colony_id: None,
-                    },
-                );
-                star.planets.push(planet_id);
-            }
-            star.planets.sort_by_key(|id| planets[id].orbit);
-            if index > 0
-                && !star.planets.is_empty()
-                && rng.index(100) >= content.worlds.no_special_percent
-            {
-                let eligible = |kind: usize, p: &Planet| {
-                    p.body == Body::Planet
-                        && match kind {
-                            6 | 7 => {
-                                p.climate.supports_farming()
-                                    && p.size as usize >= PlanetSize::Medium as usize
-                            }
-                            10 => p.climate.supports_farming(),
-                            _ => true,
-                        }
-                };
-                let mut weights = content.worlds.special_weights;
-                weights[0] = 0;
-                if !legacy && wormholes >= 4 * size_rank {
-                    weights[1] = 0;
-                }
-                for k in [4, 5, 6, 7, 10] {
-                    if !star.planets.iter().any(|id| eligible(k, &planets[id])) {
-                        weights[k] = 0;
-                    }
-                }
-                if let Some(k) = weighted(&mut rng, weights) {
-                    match k {
-                        1 => wormholes += 1,
-                        2 | 3 | 7 | 8 => discoveries.push((id, k)),
-                        _ => {}
-                    }
-                    let special = match k {
-                        4 => Special::Gold,
-                        5 => Special::Gems,
-                        6 => Special::Natives,
-                        10 => Special::Artifacts,
-                        _ => Special::None,
+                    let draw = rng.index(10) + 1;
+                    let size = w.size_threshold.partition_point(|&n| n < draw);
+                    let mineral = w.minerals[rng.index(10)][spectral];
+                    let group = w.planet_group[spectral][slot];
+                    let climates = &w.normal_climate;
+                    let climate = weighted(&mut rng, climates.map(|row| row[group])).unwrap();
+                    let body = match w.satellite_type[rng.index(10)][slot] {
+                        1 | 4 => Body::AsteroidBelt,
+                        2 => Body::GasGiant,
+                        _ => Body::Planet,
                     };
-                    if special != Special::None {
-                        let sites: Vec<_> = star
-                            .planets
-                            .iter()
-                            .filter(|id| eligible(k, &planets[id]))
-                            .collect();
-                        planets
-                            .get_mut(sites[rng.index(sites.len())])
-                            .unwrap()
-                            .special = special;
+                    planets.insert(
+                        planet_id,
+                        Planet {
+                            id: planet_id,
+                            star_id: id,
+                            orbit,
+                            climate: PlanetClimate::ALL[climate],
+                            size: PlanetSize::ALL[size],
+                            richness: MineralRichness::ALL[mineral],
+                            gravity: [Gravity::Low, Gravity::Normal, Gravity::High]
+                                [w.gravity[mineral][size]],
+                            body,
+                            special: Special::None,
+                            soil_enriched: false,
+                            terraform_count: 0,
+                            variant: rng.index(3) as u8,
+                            colony_id: None,
+                        },
+                    );
+                    star.planets.push(planet_id);
+                }
+                star.planets.sort_by_key(|id| planets[id].orbit);
+                if index > 0
+                    && !star.planets.is_empty()
+                    && rng.index(100) >= content.worlds.no_special_percent
+                {
+                    let eligible = |kind: usize, p: &Planet| {
+                        p.body == Body::Planet
+                            && match kind {
+                                6 | 7 => {
+                                    p.climate.supports_farming()
+                                        && p.size as usize >= PlanetSize::Medium as usize
+                                }
+                                10 => p.climate.supports_farming(),
+                                _ => true,
+                            }
+                    };
+                    let mut weights = content.worlds.special_weights;
+                    weights[0] = 0;
+                    for k in [4, 5, 6, 7, 10] {
+                        if !star.planets.iter().any(|id| eligible(k, &planets[id])) {
+                            weights[k] = 0;
+                        }
+                    }
+                    if let Some(k) = weighted(&mut rng, weights) {
+                        match k {
+                            1 => wormholes += 1,
+                            2 | 3 | 7 | 8 => discoveries.push((id, k)),
+                            _ => {}
+                        }
+                        let special = match k {
+                            4 => Special::Gold,
+                            5 => Special::Gems,
+                            6 => Special::Natives,
+                            10 => Special::Artifacts,
+                            _ => Special::None,
+                        };
+                        if special != Special::None {
+                            let sites: Vec<_> = star
+                                .planets
+                                .iter()
+                                .filter(|id| eligible(k, &planets[id]))
+                                .collect();
+                            planets
+                                .get_mut(sites[rng.index(sites.len())])
+                                .unwrap()
+                                .special = special;
+                        }
                     }
                 }
+                stars.insert(id, star);
             }
-            stars.insert(id, star);
-        }
-        let first = StarId(rng.index(stars.len()) as u32);
-        let homes = home_stars(&stars, first, config.empire_count);
+            let first = StarId(rng.index(stars.len()) as u32);
+            let homes = home_stars(&stars, first, config.empire_count);
+            let next = planets.len() as u32;
+            (
+                stars,
+                planets,
+                homes,
+                name_draws,
+                discoveries,
+                wormholes,
+                rng,
+                next,
+                [size.width, size.height],
+            )
+        } else {
+            let layout = placement::Layout::new(size, config.empire_count, size_rank);
+            let owners: Vec<_> = (0..config.empire_count).map(race_for).collect();
+            let (mut map, homes, pids) = starting::generate(
+                content,
+                &config,
+                layout,
+                founding.age as usize,
+                difficulty,
+                &owners,
+            )?;
+            home_planets = pids;
+            map.prepare_orion(layout, &homes)?;
+            map_guards = Some(map.guards(layout, &homes, &content.worlds));
+            map_wormholes = map.routes(layout, &homes);
+            generated_nebulae = Some(
+                map.clouds
+                    .iter()
+                    .map(|&(p, k)| (p.map(|v| v as f32 * 2.), k))
+                    .collect(),
+            );
+            for (i, s) in map.sites.iter().enumerate() {
+                if map.nebular(content, s.xy) {
+                    nebular_stars.insert(StarId(i as u32));
+                }
+            }
+            let draws = map
+                .sites
+                .iter()
+                .map(|s| (s.name as u64).wrapping_mul(0x9e3779b97f4a7c15))
+                .collect();
+            splinters = map.splinters;
+            (
+                map.stars,
+                map.planets,
+                homes,
+                draws,
+                map.discoveries,
+                map.wormholes,
+                SimRng::new(u64::from(map.rng.0)),
+                map.next_planet,
+                [layout.width as f32 * 2., layout.height as f32 * 2.],
+            )
+        };
         let mut state = Self {
             packs: content.packs.clone(),
             galaxy_age: founding.age,
@@ -394,12 +425,14 @@ impl GameState {
             civilization,
             claimed_artifacts: BTreeSet::new(),
             settlers: vec![],
-            galaxy_width: size.width,
-            galaxy_height: size.height,
+            generated_nebulae,
+            nebular_stars,
+            galaxy_width: dimensions[0],
+            galaxy_height: dimensions[1],
             rng,
             player_empire: EmpireId(0),
-            next_star_id: size.star_count,
-            next_planet_id: planets.len() as u32,
+            next_star_id: stars.len() as u32,
+            next_planet_id,
             next_empire_id: config.empire_count as u32,
             next_colony_id: 0,
             next_fleet_id: 0,
@@ -412,16 +445,6 @@ impl GameState {
             fleets: BTreeMap::new(),
             ships: BTreeMap::new(),
             event_log: vec![],
-        };
-        let races = std::iter::once(player)
-            .chain(content.races.values().filter(|race| race.id != player.id))
-            .collect::<Vec<_>>();
-        let race_for = |i: usize| {
-            if founding.custom.is_some() && i >= races.len() && races.len() > 1 {
-                races[1 + (i - 1) % (races.len() - 1)]
-            } else {
-                races[i % races.len()]
-            }
         };
         let mut used = BTreeSet::new();
         for (index, home) in homes.iter().enumerate() {
@@ -436,6 +459,11 @@ impl GameState {
                 && used.insert(name.to_lowercase())
             {
                 state.stars.get_mut(home).unwrap().name = name.to_owned();
+            }
+        }
+        for s in state.stars.values_mut().filter(|s| !homes.contains(&s.id)) {
+            if !s.name.is_empty() && !used.insert(s.name.to_lowercase()) {
+                s.name.clear();
             }
         }
         used.extend(content.home_names.iter().map(|s| s.to_lowercase()));
@@ -473,7 +501,9 @@ impl GameState {
         for (i, home) in homes.iter().copied().enumerate() {
             let race = race_for(i);
             let owner = EmpireId(i as u32);
-            let planet_id = if let Some(&id) = state.stars[&home].planets.first() {
+            let planet_id = if let Some(&id) = home_planets.get(i) {
+                id
+            } else if let Some(&id) = state.stars[&home].planets.first() {
                 id
             } else {
                 let id = PlanetId(state.next_planet_id);
@@ -621,7 +651,17 @@ impl GameState {
                 }
             }
         }
-        let (guard_sites, encounter_rng) = state.reserve_orion(&homes, config.seed)?;
+        let historical_guards = if let Some(guards) = map_guards {
+            state.monsters.orion = Some(StarId(0));
+            for (star, kind) in guards {
+                state.spawn_monster(content, kind, star, false, 0)?;
+            }
+            state.spawn_monster(content, "guardian", StarId(0), false, 0)?;
+            state.galaxy_events.wormholes = map_wormholes;
+            None
+        } else {
+            Some(state.reserve_orion(&homes, config.seed)?)
+        };
         if civilization == Civilization::Advanced {
             state.advanced_colonies(content, size)?;
             state.advanced_fleets(content)?;
@@ -649,6 +689,15 @@ impl GameState {
                 });
             }
         }
+        for e in state.empires.values_mut() {
+            e.explored_stars.extend(
+                state
+                    .stars
+                    .values()
+                    .filter(|s| s.class == StarClass::BlackHole)
+                    .map(|s| s.id),
+            );
+        }
         state.record_surveys(content);
         state.initialize_governments(content)?;
         state.refresh_contacts(content);
@@ -657,12 +706,16 @@ impl GameState {
         state.archive_reports(content, &greetings);
         state.initialize_officers(content, civilization == Civilization::Advanced);
         state.populate_discoveries(content, &discoveries);
-        if founding.age == GalaxyAge::Legacy {
-            state.place_legacy_wormholes(wormholes, size_rank);
+        for (star, planet) in splinters {
+            if let Some(site @ Discovery::Splinter(_)) =
+                state.galaxy_events.discoveries.get_mut(&star)
+            {
+                *site = Discovery::Splinter(planet);
+            }
         }
-        state.populate_monsters(content, guard_sites, encounter_rng)?;
-        if founding.age != GalaxyAge::Legacy {
-            state.place_wormholes(wormholes, size_rank);
+        if let Some((guard_sites, encounter_rng)) = historical_guards {
+            state.place_legacy_wormholes(wormholes, size_rank);
+            state.populate_monsters(content, guard_sites, encounter_rng)?;
         }
         state.record_surveys(content);
         state.encounters.initiative = founding.initiative;
@@ -1054,6 +1107,7 @@ impl GameState {
                     p.body == Body::Planet
                         && p.colony_id.is_none()
                         && Some(p.star_id) != self.monsters.orion
+                        && self.guarded_by(p.star_id).is_none()
                         && !sites.contains_key(&p.id)
                 }) {
                     let star = &self.stars[&p.star_id];

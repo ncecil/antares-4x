@@ -27,7 +27,7 @@ fn main() -> Result<()> {
         ContentRegistry::load(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"))?;
     std::fs::create_dir_all(&dir)?;
     for seed in first..first + count {
-        let mut g = GameState::new_campaign_with_options(
+        let mut g = GameState::found_empire(
             &c,
             GalaxyConfig {
                 seed,
@@ -42,6 +42,7 @@ fn main() -> Result<()> {
                 random_events: true,
                 antaran_attacks: false,
             },
+            &Founding::historical(),
         )?;
         let a = g.player_empire();
         // Fund local research before a warning. All starting colonies remain in normal play.

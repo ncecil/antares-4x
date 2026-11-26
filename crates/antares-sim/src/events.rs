@@ -1309,49 +1309,6 @@ impl GameState {
             }
         }
     }
-    pub(crate) fn place_wormholes(&mut self, requests: usize, size_rank: usize) {
-        let settled: BTreeSet<_> = self.colonies.values().map(|c| c.star_id).collect();
-        let mut pool: BTreeSet<_> = self
-            .stars
-            .values()
-            .filter(|s| {
-                !settled.contains(&s.id)
-                    && !self.galaxy_events.discoveries.contains_key(&s.id)
-                    && s.planets
-                        .iter()
-                        .all(|p| self.planets[p].special == Special::None)
-                    && self.guarded_by(s.id).is_none()
-            })
-            .map(|s| s.id)
-            .collect();
-        for _ in 0..requests {
-            let starts: Vec<_> = pool
-                .iter()
-                .copied()
-                .filter(|id| id.0 != 0 && !self.stars[id].planets.is_empty())
-                .collect();
-            let Some(a) = self.galaxy_events.pick(&starts) else {
-                break;
-            };
-            let ends: Vec<_> = pool
-                .iter()
-                .copied()
-                .filter(|s| {
-                    *s != a
-                        && distance(self.stars[&a].position, self.stars[s].position)
-                            > (size_rank + 2) as f32 * PARSECS_TO_WORLD
-                })
-                .take(19)
-                .filter(|s| !self.stars[s].planets.is_empty())
-                .collect();
-            if let Some(b) = self.galaxy_events.pick(&ends) {
-                self.galaxy_events.wormholes.insert(a, b);
-                self.galaxy_events.wormholes.insert(b, a);
-                pool.remove(&a);
-                pool.remove(&b);
-            }
-        }
-    }
     pub(crate) fn discover_site(
         &mut self,
         c: &ContentRegistry,

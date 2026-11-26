@@ -84,7 +84,7 @@ impl Campaign<'_> {
 fn developed(c: &ContentRegistry, out: &Path) {
     let mut a = Campaign {
         c,
-        g: GameState::new_campaign_with_options(
+        g: GameState::found_empire(
             c,
             GalaxyConfig {
                 seed: 24,
@@ -99,6 +99,7 @@ fn developed(c: &ContentRegistry, out: &Path) {
                 random_events: false,
                 antaran_attacks: false,
             },
+            &Founding::historical(),
         )
         .unwrap(),
     };
@@ -291,7 +292,7 @@ fn developed(c: &ContentRegistry, out: &Path) {
 fn frontier(c: &ContentRegistry, out: &Path) {
     let seed = 4;
 
-    let mut g = GameState::new_game(
+    let mut g = GameState::found_empire(
         c,
         GalaxyConfig {
             seed,
@@ -299,6 +300,11 @@ fn frontier(c: &ContentRegistry, out: &Path) {
             empire_count: 4,
             player_race_id: "human".into(),
         },
+        Civilization::Average,
+        ShipRules::Tactical,
+        Difficulty::Average,
+        CampaignOptions::default(),
+        &Founding::historical(),
     )
     .unwrap();
     let home = g.colonies()[&ColonyId(0)].star_id;

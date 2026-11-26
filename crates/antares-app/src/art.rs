@@ -87,7 +87,7 @@ pub struct Art {
     pub scientists: Vec<TextureHandle>,
     pub panels: BTreeMap<PanelArt, TextureHandle>,
     pub landscapes: Vec<TextureHandle>,
-    pub nebulae: Vec<TextureHandle>,
+    pub nebulae: Vec<[TextureHandle; 4]>,
     pub help_titles: Vec<String>,
     pub reference_index: Vec<Vec<(String, usize)>>,
     pub info_chart: Vec<TextureHandle>,
@@ -112,7 +112,7 @@ pub struct Art {
     pub citizens: Vec<TextureHandle>,
     pub housing: Vec<TextureHandle>,
     pub structures: BTreeMap<usize, TextureHandle>,
-    pub stars: Vec<TextureHandle>,
+    pub stars: Vec<Vec<TextureHandle>>,
     pub suns: Vec<TextureHandle>,
     pub colony_planets: Vec<TextureHandle>,
     pub planets: Vec<TextureHandle>,
@@ -547,7 +547,11 @@ impl Art {
                 .map(|i| upload(format!("landscape {i}"), a.planet_thumb(i / 3, i % 3)))
                 .collect(),
             nebulae: (0..12)
-                .map(|i| upload(format!("nebula {i}"), a.nebula(i, 0)))
+                .map(|i| {
+                    std::array::from_fn(|zoom| {
+                        upload(format!("nebula {i} at zoom {zoom}"), a.nebula(i, zoom))
+                    })
+                })
                 .collect(),
             citizens: a
                 .workers
@@ -566,8 +570,8 @@ impl Art {
                 .iter()
                 .map(|(&i, b)| (i, cropped(format!("structure {i}"), b)))
                 .collect(),
-            stars: (0..6)
-                .map(|i| upload(format!("star {i}"), a.galaxy_star(i)))
+            stars: (0..7)
+                .map(|i| textures(&format!("star {i}"), a.galaxy_star_frames(i)))
                 .collect(),
             suns: (0..6)
                 .map(|i| upload(format!("sun {i}"), a.system_sun(i)))

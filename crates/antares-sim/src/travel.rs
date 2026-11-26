@@ -127,7 +127,7 @@ impl GameState {
         })
     }
 
-    fn route_drive(&self, fleet: &Fleet, destination: StarId) -> RouteDrive {
+    pub(crate) fn route_drive(&self, fleet: &Fleet, destination: StarId) -> RouteDrive {
         let origin = match fleet.location {
             FleetLocation::Orbiting(at) => at,
             FleetLocation::InTransit {

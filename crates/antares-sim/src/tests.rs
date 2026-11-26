@@ -22,7 +22,16 @@ fn config(size: &str, count: usize, seed: u64) -> GalaxyConfig {
     }
 }
 fn game() -> GameState {
-    GameState::new_game(pack(), config("small", 1, 42)).unwrap()
+    GameState::found_empire(
+        pack(),
+        config("small", 1, 42),
+        Civilization::Average,
+        ShipRules::Tactical,
+        Difficulty::Average,
+        CampaignOptions::default(),
+        &Founding::historical(),
+    )
+    .unwrap()
 }
 fn run(g: &mut GameState, cmd: PlayerCommand) -> Vec<TurnEvent> {
     g.apply_command(pack(), g.player_empire, cmd).unwrap()
@@ -36,7 +45,7 @@ fn rejected(g: &mut GameState, actor: EmpireId, cmd: PlayerCommand, err: Command
 #[test]
 fn pack_loads_and_reports_source_of_bad_data() {
     let content = pack();
-    assert_eq!(content.sizes.len(), 4);
+    assert_eq!(content.sizes.len(), 5);
     assert!(content.races.len() >= 4 && content.star_names.len() >= 140);
     assert_eq!(
         content.techs["fusion_drives"].effects.fleet_speed_bonus,
@@ -92,8 +101,29 @@ fn presets_produce_spaced_galaxies_and_farthest_point_homes() {
     let p = pack();
     for size in p.sizes.values() {
         let opts = config(&size.id, size.max_empires, 1545);
-        let g = GameState::new_game(p, opts.clone()).unwrap();
-        assert_eq!(GameState::new_game(p, opts).unwrap(), g);
+        let g = GameState::found_empire(
+            p,
+            opts.clone(),
+            Civilization::Average,
+            ShipRules::Tactical,
+            Difficulty::Average,
+            CampaignOptions::default(),
+            &Founding::historical(),
+        )
+        .unwrap();
+        assert_eq!(
+            GameState::found_empire(
+                p,
+                opts,
+                Civilization::Average,
+                ShipRules::Tactical,
+                Difficulty::Average,
+                CampaignOptions::default(),
+                &Founding::historical()
+            )
+            .unwrap(),
+            g
+        );
         assert_eq!(g.stars.len(), size.star_count as usize);
         assert_eq!(g.empires.len(), size.max_empires);
         assert_eq!(g.fleets.len(), 2 * size.max_empires);
@@ -183,7 +213,7 @@ fn presets_produce_spaced_galaxies_and_farthest_point_homes() {
 #[test]
 fn generation_rejects_bad_settings_and_uses_unique_fallback_names() {
     let p = pack();
-    for count in [0, 7] {
+    for count in [0, 9] {
         assert!(matches!(
             GameState::new_game(p, config("small", count, 42)),
             Err(GalaxyError::EmpireCount { .. })
@@ -208,12 +238,13 @@ fn generation_rejects_bad_settings_and_uses_unique_fallback_names() {
             .map(|s| &s.name)
             .collect::<BTreeSet<_>>()
             .len(),
-        24
+        20
     );
     assert_ne!(
         g.stars[&StarId(0)].position,
         game().stars[&StarId(0)].position
     );
+    custom.sizes.get_mut("small").unwrap().classic_layout = None;
     custom.sizes.get_mut("small").unwrap().min_star_spacing = 1_000_000.0;
     assert!(matches!(
         GameState::new_game(&custom, config("small", 1, 42)),
@@ -2205,7 +2236,16 @@ fn prewarp_foundations_open_the_yard_and_survive_reload() {
 fn survey_claim_grants_an_application_only_once() {
     let c = pack();
     let seed = 70;
-    let mut g = GameState::new_game(c, config("small", 1, seed)).unwrap();
+    let mut g = GameState::found_empire(
+        c,
+        config("small", 1, seed),
+        Civilization::Average,
+        ShipRules::Tactical,
+        Difficulty::Average,
+        CampaignOptions::default(),
+        &Founding::historical(),
+    )
+    .unwrap();
     let owner = g.player_empire;
     let fleet = FleetId(0);
     let target = g.stars.keys().copied().find(|id| {
@@ -3503,11 +3543,14 @@ fn strategic_escorts_retreat_with_civilians_or_are_stranded() {
 #[test]
 fn earned_strategic_encounter_saves_each_pause_and_commits_one_turn() {
     let c = pack();
-    let mut g = GameState::new_campaign(
+    let mut g = GameState::found_empire(
         c,
         config("small", 2, 6),
         Civilization::Advanced,
         ShipRules::Strategic,
+        Difficulty::Average,
+        CampaignOptions::default(),
+        &Founding::historical(),
     )
     .unwrap();
     let fleet = FleetId(1);
@@ -3573,11 +3616,14 @@ fn earned_strategic_encounter_saves_each_pause_and_commits_one_turn() {
 #[test]
 fn another_attacker_can_engage_after_a_decline_and_an_ai_fight_stays_private() {
     let c = pack();
-    let mut g = GameState::new_campaign(
+    let mut g = GameState::found_empire(
         c,
         config("small", 3, 6),
         Civilization::Advanced,
         ShipRules::Strategic,
+        Difficulty::Average,
+        CampaignOptions::default(),
+        &Founding::historical(),
     )
     .unwrap();
     let place = g
@@ -3610,11 +3656,14 @@ fn another_attacker_can_engage_after_a_decline_and_an_ai_fight_stays_private() {
     assert!(g.encounter().is_none());
     assert!(g.at_war(EmpireId(1), EmpireId(2)));
     assert!(!events.iter().any(|e| matches!(e, TurnEvent::Battle(_))));
-    let mut g = GameState::new_campaign(
+    let mut g = GameState::found_empire(
         c,
         config("small", 2, 6),
         Civilization::Advanced,
         ShipRules::Strategic,
+        Difficulty::Average,
+        CampaignOptions::default(),
+        &Founding::historical(),
     )
     .unwrap();
     let first = FleetId(1);
@@ -3661,11 +3710,14 @@ fn another_attacker_can_engage_after_a_decline_and_an_ai_fight_stays_private() {
 #[test]
 fn battle_target_choice_keeps_individual_planets_and_peaceful_legacy_saves() {
     let c = pack();
-    let mut g = GameState::new_campaign(
+    let mut g = GameState::found_empire(
         c,
         config("small", 2, 6),
         Civilization::Advanced,
         ShipRules::Strategic,
+        Difficulty::Average,
+        CampaignOptions::default(),
+        &Founding::historical(),
     )
     .unwrap();
     let star = StarId(13);
@@ -3841,11 +3893,14 @@ fn rival_difficulty_adds_before_rounding_and_blockade_reassigns_free_people() {
 fn rival_settlers_replay_departure_arrival_and_the_losing_order() {
     let c = pack();
     for seed in [6, 209] {
-        let mut g = GameState::new_campaign(
+        let mut g = GameState::found_empire(
             c,
             config("small", 2, seed),
             Civilization::Average,
             ShipRules::Strategic,
+            Difficulty::Average,
+            CampaignOptions::default(),
+            &Founding::historical(),
         )
         .unwrap();
         let rival = EmpireId(1);
@@ -3927,7 +3982,16 @@ fn rival_settlers_replay_departure_arrival_and_the_losing_order() {
 #[test]
 fn competing_local_yards_cannot_overwrite_a_new_colony() {
     let c = pack();
-    let mut g = GameState::new_game(c, config("small", 2, 209)).unwrap();
+    let mut g = GameState::found_empire(
+        c,
+        config("small", 2, 209),
+        Civilization::Average,
+        ShipRules::Tactical,
+        Difficulty::Average,
+        CampaignOptions::default(),
+        &Founding::historical(),
+    )
+    .unwrap();
     let star = StarId(21);
     let ids = g.stars[&star]
         .planets
@@ -3972,11 +4036,14 @@ fn competing_local_yards_cannot_overwrite_a_new_colony() {
 #[test]
 fn selected_course_moves_exactly_the_quoted_group_and_resumes() {
     let c = pack();
-    let base = GameState::new_campaign(
+    let base = GameState::found_empire(
         c,
         config("small", 3, 7),
         Civilization::Advanced,
         ShipRules::Strategic,
+        Difficulty::Average,
+        CampaignOptions::default(),
+        &Founding::historical(),
     )
     .unwrap();
     let owner = base.player_empire();
@@ -4316,11 +4383,14 @@ fn private_refit_validates_the_offer_and_keeps_the_library_and_sister() {
 
 #[test]
 fn named_landing_preserves_the_other_ships_and_the_first_visit_on_reload() {
-    let mut g = GameState::new_campaign(
+    let mut g = GameState::found_empire(
         pack(),
         config("small", 2, 209),
         Civilization::Average,
         ShipRules::Strategic,
+        Difficulty::Average,
+        CampaignOptions::default(),
+        &Founding::historical(),
     )
     .unwrap();
     let star = StarId(21);

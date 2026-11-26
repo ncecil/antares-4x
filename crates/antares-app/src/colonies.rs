@@ -840,7 +840,7 @@ mod tests {
         let content =
             ContentRegistry::load(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/vanilla"))
                 .unwrap();
-        let mut g = GameState::new_game(
+        let mut g = GameState::found_empire(
             &content,
             GalaxyConfig {
                 seed: 4,
@@ -848,6 +848,11 @@ mod tests {
                 empire_count: 4,
                 player_race_id: "human".into(),
             },
+            Civilization::Average,
+            ShipRules::Tactical,
+            Difficulty::Average,
+            CampaignOptions::default(),
+            &Founding::historical(),
         )
         .unwrap();
         let owner = g.player_empire();

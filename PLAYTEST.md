@@ -10,6 +10,18 @@ Each launch groups its notes under `~/.local/share/antares/feedback/session-…/
 
 Capture is enabled by default. To turn it off, open **Game → Settings → Playtest feedback**, clear the checkbox, choose **Accept**, then **Return**. Recording starts only when you press F12. On Linux, voice uses `parec` on the default microphone and Voxtype with a local Whisper model. The typed route also works when microphone capture is unavailable.
 
+## Replay a generated galaxy
+
+Run `cargo run -p antares-app` and choose **New Game**. Keep four players, Average difficulty and Average tech. Press **F2** on the setup screen, enter the seed and accept. Choose Humans and finish founding the empire. Click Sol to inspect its occupied orbits. **Home** fits the galaxy to the map.
+
+| Size and age | Seed | What to look for |
+| --- | ---: | --- |
+| Small, Average | 12 | A 20-star map with black holes and no nebulae. Sol has three occupied orbits. |
+| Medium, Average | 42 | A 36-star map with one nebula. Sol has two occupied orbits. |
+| Large, Old | 77 | A 54-star map with two nebulae. Zoom out to compare their positions with the stars. |
+
+For the headless reference check, run `cargo test -p antares-sim recovered_galaxies_across_sizes_and_ages`.
+
 ## Milestone Status
 
 | Milestone | Status | Playable Summary |

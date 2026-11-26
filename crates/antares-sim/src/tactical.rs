@@ -1642,6 +1642,9 @@ fn roll(rng: &mut SimRng, n: usize) -> i32 {
 
 impl GameState {
     pub fn nebulae(&self) -> Vec<([f32; 2], usize)> {
+        if let Some(fields) = &self.generated_nebulae {
+            return fields.clone();
+        }
         let [w, h] = self.galaxy_dimensions();
         let center = self
             .colonies
@@ -1662,7 +1665,13 @@ impl GameState {
         }
         fields
     }
+    pub fn has_generated_nebulae(&self) -> bool {
+        self.generated_nebulae.is_some()
+    }
     pub fn in_nebula(&self, id: StarId) -> bool {
+        if self.has_generated_nebulae() {
+            return self.nebular_stars.contains(&id);
+        }
         self.stars.get(&id).is_some_and(|s| {
             self.nebulae()
                 .iter()
@@ -1883,7 +1892,7 @@ mod tests {
         let c =
             ContentRegistry::load(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"))
                 .unwrap();
-        let mut g = GameState::new_campaign(
+        let mut g = GameState::found_empire(
             &c,
             GalaxyConfig {
                 seed: 6,
@@ -1893,6 +1902,9 @@ mod tests {
             },
             Civilization::Advanced,
             ShipRules::Tactical,
+            Difficulty::Average,
+            CampaignOptions::default(),
+            &Founding::historical(),
         )
         .unwrap();
         let f = FleetId(1);

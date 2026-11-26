@@ -105,10 +105,8 @@ impl GameState {
                 CommandError::Uninhabitable
             });
         }
-        if fleet.location != FleetLocation::Orbiting(p.star_id)
-            && !self.in_range(owner, p.star_id, self.ship_movement(c, ship)?.1)
-        {
-            return Err(CommandError::OutOfRange);
+        if fleet.location != FleetLocation::Orbiting(p.star_id) {
+            self.ship_course(c, owner, ship, p.star_id)?;
         }
         Ok((fleet.id, p.star_id))
     }

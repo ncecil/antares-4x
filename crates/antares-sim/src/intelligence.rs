@@ -546,7 +546,7 @@ impl GameState {
 mod tests {
     use super::*;
     fn galaxy(c: &ContentRegistry) -> GameState {
-        GameState::new_campaign(
+        GameState::found_empire(
             c,
             GalaxyConfig {
                 seed: 10,
@@ -556,6 +556,9 @@ mod tests {
             },
             Civilization::Advanced,
             ShipRules::Strategic,
+            Difficulty::Average,
+            CampaignOptions::default(),
+            &Founding::historical(),
         )
         .unwrap()
     }

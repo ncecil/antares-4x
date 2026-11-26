@@ -48,7 +48,7 @@ fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let out = args.next().unwrap_or_else(|| "saves/m6".into());
     let seed = args.next().map(|s| s.parse()).transpose()?.unwrap_or(209);
-    let mut g = GameState::new_campaign(
+    let mut g = GameState::found_empire(
         &c,
         GalaxyConfig {
             size_id: "small".into(),
@@ -58,6 +58,9 @@ fn main() -> Result<()> {
         },
         Civilization::Average,
         ShipRules::Strategic,
+        Difficulty::Average,
+        CampaignOptions::default(),
+        &Founding::historical(),
     )?;
     let a = g.player_empire();
     // Survey the nearest unvisited system reachable by a mobile scout.

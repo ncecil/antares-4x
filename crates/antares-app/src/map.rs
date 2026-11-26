@@ -64,7 +64,11 @@ impl StarMap {
             initial_view: true,
             center,
             clouds,
-            zoom: (w / 800.).clamp(1., 3.),
+            zoom: if g.has_generated_nebulae() {
+                1.
+            } else {
+                (w / 800.).clamp(1., 3.)
+            },
             max_zoom: (w / 800.).clamp(1.5, 4.),
             preview: None,
             target: None,
@@ -283,10 +287,29 @@ impl StarMap {
         let center = self.center;
         let project = |point: [f32; 2]| rect.center() + (Vec2::from(point) - center) * scale;
         a.backdrop(&p, rect, self.center * scale);
+        // Pick the closest native scale as the widescreen map zooms continuously.
+        let relative_scale = w / (1012. * self.zoom);
+        let native_scales = [1., 1.5, 2., 3.];
+        let zoom = native_scales
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| {
+                (relative_scale - **a)
+                    .abs()
+                    .total_cmp(&(relative_scale - **b).abs())
+            })
+            .unwrap()
+            .0;
         for &(position, kind) in &self.clouds {
-            let image = &a.nebulae[kind];
-            let area =
-                Rect::from_center_size(project(position.into()), image.size_vec2() * (1.4 * scale));
+            let image = &a.nebulae[kind][if g.has_generated_nebulae() { zoom } else { 0 }];
+            let area = if g.has_generated_nebulae() {
+                Rect::from_min_size(
+                    project(position.into()),
+                    image.size_vec2() * (2. * native_scales[zoom] * scale),
+                )
+            } else {
+                Rect::from_center_size(project(position.into()), image.size_vec2() * (1.4 * scale))
+            };
             p.image(image.id(), area, UV, Color32::from_gray(220));
         }
         let human = &g.empires()[&g.player_empire()];
@@ -349,7 +372,18 @@ impl StarMap {
             let known = g.charted(human.id, s.id);
             let in_range = selected_range.is_none_or(|range| g.in_range(human.id, s.id, range));
             let unit = rect.height() / 420.;
-            let diameter = 13. * unit * self.zoom.sqrt();
+            let frames = &a.stars[s.class as usize];
+            let (frame, diameter) = if let Some([offset, _]) = s.appearance {
+                let index = if s.class == StarClass::BlackHole {
+                    zoom
+                } else {
+                    zoom + usize::from(offset)
+                };
+                let frame = &frames[index.min(frames.len() - 1)];
+                (frame, frame.size_vec2().x * unit)
+            } else {
+                (&frames[0], 13. * unit * self.zoom.sqrt())
+            };
             let tint = if !in_range {
                 Color32::from_gray(80)
             } else if known {
@@ -358,12 +392,14 @@ impl StarMap {
                 Color32::from_gray(168)
             };
             p.image(
-                a.stars[s.class as usize].id(),
+                frame.id(),
                 Rect::from_center_size(at, Vec2::splat(diameter)),
                 UV,
                 tint,
             );
-            if let Some(name) = g.star_name(c, human.id, s.id) {
+            if s.class != StarClass::BlackHole
+                && let Some(name) = g.star_name(c, human.id, s.id)
+            {
                 let height = (rect.height() * 0.023).max(10.);
                 let mut owners = BTreeMap::<EmpireId, usize>::new();
                 let mut outposts_only = true;

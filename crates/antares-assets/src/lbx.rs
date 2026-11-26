@@ -136,6 +136,23 @@ pub(crate) fn technology_names(data: &[u8]) -> Result<Vec<String>> {
     Ok(names)
 }
 
+pub(crate) fn nebula_mask(mut data: &[u8]) -> Result<(usize, Vec<bool>)> {
+    let width = word(&mut data)?;
+    let height = word(&mut data)?;
+    if width == 0 || height == 0 {
+        return Err(DecodeError("empty nebula collision shape"));
+    }
+    // Collision uses the original raw+16 alias, four bytes before the displayed bitmap.
+    take(&mut data, 12)?;
+    Ok((
+        width,
+        take(&mut data, width * height)?
+            .iter()
+            .map(|&v| v > 5)
+            .collect(),
+    ))
+}
+
 pub fn read_names(mut data: &[u8]) -> Result<Vec<String>> {
     let count = word(&mut data)?;
     let width = word(&mut data)?;

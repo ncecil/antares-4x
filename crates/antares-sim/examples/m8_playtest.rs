@@ -265,7 +265,7 @@ fn main() -> ResultOf<()> {
     let game = if let Some(path) = args.next() {
         GameState::load_campaign_json(&std::fs::read_to_string(path)?, Some(&c))?
     } else {
-        GameState::new_campaign_with_options(
+        GameState::found_empire(
             &c,
             GalaxyConfig {
                 seed: if modded { 24 } else { 7 },
@@ -288,6 +288,7 @@ fn main() -> ResultOf<()> {
                 random_events: false,
                 antaran_attacks: false,
             },
+            &Founding::historical(),
         )?
         .with_campaign_id(if modded { 24 } else { 7 })
     };

@@ -534,7 +534,7 @@ mod tests {
             .stars
             .values()
             .filter(|s| !claimed.contains(&s.id))
-            .map(|s| (s.id, s.planets[0]))
+            .filter_map(|s| Some((s.id, *s.planets.first()?)))
             .collect();
         for (star, planet) in empty {
             g.outposts.insert(planet, human);

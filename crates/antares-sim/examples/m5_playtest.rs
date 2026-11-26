@@ -7,7 +7,7 @@ fn order(g: &mut GameState, c: &ContentRegistry, cmd: PlayerCommand) -> Result<V
     Ok(g.apply_command(c, g.player_empire(), cmd)?)
 }
 fn new_game(c: &ContentRegistry, seed: u64, size: &str, count: usize) -> Result<GameState> {
-    Ok(GameState::new_campaign(
+    Ok(GameState::found_empire(
         c,
         GalaxyConfig {
             seed,
@@ -17,6 +17,9 @@ fn new_game(c: &ContentRegistry, seed: u64, size: &str, count: usize) -> Result<
         },
         Civilization::Average,
         ShipRules::Strategic,
+        Difficulty::Average,
+        CampaignOptions::default(),
+        &Founding::historical(),
     )?)
 }
 fn main() -> Result<()> {
@@ -125,7 +128,7 @@ fn frontier(c: &ContentRegistry, out: &Path) -> Result<()> {
 }
 
 fn advanced(c: &ContentRegistry, seed: u64, size: &str, count: usize) -> Result<GameState> {
-    Ok(GameState::new_campaign(
+    Ok(GameState::found_empire(
         c,
         GalaxyConfig {
             seed,
@@ -135,6 +138,9 @@ fn advanced(c: &ContentRegistry, seed: u64, size: &str, count: usize) -> Result<
         },
         Civilization::Advanced,
         ShipRules::Strategic,
+        Difficulty::Average,
+        CampaignOptions::default(),
+        &Founding::historical(),
     )?)
 }
 fn strategic_turn(g: &mut GameState, c: &ContentRegistry) -> Result<Vec<TurnEvent>> {
@@ -312,7 +318,7 @@ fn benchmark(c: &ContentRegistry, extra: Option<String>) -> Result<()> {
         cases.push((id, 1, preset.default_empires, "human"));
     }
     for (size, seed, count, race) in cases {
-        let mut game = GameState::new_campaign(
+        let mut game = GameState::found_empire(
             c,
             GalaxyConfig {
                 seed,
@@ -322,6 +328,9 @@ fn benchmark(c: &ContentRegistry, extra: Option<String>) -> Result<()> {
             },
             Civilization::Advanced,
             ShipRules::Strategic,
+            Difficulty::Average,
+            CampaignOptions::default(),
+            &Founding::historical(),
         )?;
         let mut timings = Vec::new();
         while game.turn() < 61 {

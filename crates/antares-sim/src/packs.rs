@@ -292,7 +292,12 @@ impl ContentRegistry {
         let stock_worlds: toml::Value =
             toml::from_str(include_str!("../../../data/vanilla/worlds.toml"))
                 .map_err(|e| invalid(e.to_string()))?;
-        let new_tables = ["satellite_count", "orbit_weight"];
+        let new_tables = [
+            "satellite_count",
+            "orbit_weight",
+            "placement_name_widths",
+            "black_hole_weights",
+        ];
         for key in new_tables {
             docs.get_mut("worlds.toml")
                 .unwrap()
@@ -328,6 +333,28 @@ impl ContentRegistry {
         for key in new_tables {
             if worlds[key] == stock_worlds[key] {
                 worlds.remove(key);
+            }
+        }
+        let stock: toml::Value = toml::from_str(include_str!("../../../data/vanilla/galaxy.toml"))
+            .map_err(|e| invalid(e.to_string()))?;
+        let stock_sizes = stock["sizes"].as_array().unwrap();
+        let sizes = docs.get_mut("galaxy.toml").unwrap()["sizes"]
+            .as_array_mut()
+            .unwrap();
+        sizes.retain(|s| !(s["id"].as_str() == Some("expanded") && stock_sizes.contains(s)));
+        for size in sizes {
+            // The stock Small setup previously offered at most six players.
+            // The setup control does not change the rules used to load that save.
+            if size["id"].as_str() == Some("small")
+                && stock_sizes.contains(size)
+                && !sources.contains_key(&("galaxy.toml".into(), "small".into()))
+            {
+                size["max_empires"] = toml::Value::Integer(6);
+            }
+            if let Some(default) = stock_sizes.iter().find(|s| s["id"] == size["id"])
+                && default.get("classic_layout") == size.get("classic_layout")
+            {
+                size.as_table_mut().unwrap().remove("classic_layout");
             }
         }
         rules.legacy_review_fingerprint = fingerprint(&docs)?;

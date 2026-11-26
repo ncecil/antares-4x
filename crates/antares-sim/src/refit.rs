@@ -234,6 +234,12 @@ impl GameState {
         {
             return Err(CommandError::Order("Select a surveyed destination"));
         }
+        if let Some(star) = target
+            && (self.stars[&star].class == StarClass::BlackHole
+                || self.black_hole_blocks(self.stars[&source].position, self.stars[&star].position))
+        {
+            return Err(CommandError::Order("A black hole blocks this course"));
+        }
         for col in self
             .colonies
             .values_mut()

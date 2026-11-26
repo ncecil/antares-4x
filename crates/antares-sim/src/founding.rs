@@ -148,6 +148,16 @@ pub struct Founding {
     pub banner: Option<[u8; 3]>,
 }
 
+impl Founding {
+    /// Replays published campaign scenarios whose orders refer to historical star IDs.
+    pub fn historical() -> Self {
+        Self {
+            age: GalaxyAge::Legacy,
+            ..Self::default()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

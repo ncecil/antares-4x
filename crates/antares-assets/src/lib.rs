@@ -394,6 +394,7 @@ pub struct AssetAtlas {
     fleet_markers: Vec<RgbaImage>,
     console: RgbaImage,
     backgrounds: Vec<RgbaImage>,
+    pub nebula_masks: Vec<(usize, Vec<bool>)>,
     nebulae: Vec<RgbaImage>,
 }
 impl AssetAtlas {
@@ -1141,7 +1142,7 @@ impl AssetAtlas {
             volume_bar: game.decode(7, |e| decode_sprite(e, &palette))?,
             game_keys,
             // The main map uses a bank of six sizes per spectral class.
-            stars: buffer.sprites(&palette, (148..184).step_by(6))?,
+            stars: buffer.sprites(&palette, 148..188)?,
             colony_planets: install
                 .archive("COLSYSDI.LBX")?
                 .sprites(&colony_palette, (11..61).chain([62, 63]))?,
@@ -1153,6 +1154,10 @@ impl AssetAtlas {
                 .sprites(&colony_palette, 0..30)?,
             ships: ships.sprites(&ship_palette, [200, 245, 201, 206, 248].into_iter())?,
             backgrounds: starbg.sprites(&palette, 0..3)?,
+            nebula_masks: (9..54)
+                .step_by(4)
+                .map(|i| starbg.decode(i, lbx::nebula_mask))
+                .collect::<Result<_, _>>()?,
             nebulae: starbg.sprites(&palette, 6..54)?,
             data_dir: install.dir,
         })
@@ -1243,7 +1248,11 @@ impl AssetAtlas {
         &self.data_dir
     }
     pub fn galaxy_star(&self, class_idx: usize) -> &RgbaImage {
-        &self.stars[class_idx % 6]
+        &self.galaxy_star_frames(class_idx)[0]
+    }
+    pub fn galaxy_star_frames(&self, class: usize) -> &[RgbaImage] {
+        let start = class.min(6) * 6;
+        &self.stars[start..(start + 6).min(self.stars.len())]
     }
     pub fn system_sun(&self, class_idx: usize) -> &RgbaImage {
         &self.suns[class_idx % 6]
