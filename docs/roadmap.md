@@ -10,6 +10,10 @@ The [presentation and release audit](presentation-audit.md) tracks individual co
 
 The [whole-game design](game-design.md) describes the original campaign and its evidence. The M1–M8 subsystem specs are linked below. For presentation milestones, the screen inventory and original references supply the brief. The implementing agent fills in control-level acceptance checks while working on the assigned screens.
 
+## Tactical combat matches the original
+
+This milestone covers manual and automatic fleet battles, carriers and boarding, defended colonies, special equipment, monsters and Antarans, through the return to the campaign. Completion requires the full encounter comparisons and Nick's judgment that the running battles feel faithful to MOO2. The specification includes original-game recordings, worked rules and the human playtest. [Tactical combat specification](specs/tactical-experience.md)
+
 ---
 
 ## M1 — Playable Widescreen Core Loop
