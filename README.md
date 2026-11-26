@@ -53,4 +53,10 @@ The **Packs…** picker in New Game reads `./mods` or `ANTARES_MOD_DIR` and also
 - [Architecture](docs/architecture.md) for the simulation, asset reader, and desktop client.
 - [Roadmap](docs/roadmap.md) for the work toward 1.0.
 
-Antares 4X is an unofficial project, developed independently of the creators and rights holders of *Master of Orion II*. The Rust crates declare `MIT OR Apache-2.0`. The original game and its assets remain the property of their respective rights holders.
+## Licensing
+
+- **Code and rules.** You may use the project’s source code, tools, and project-authored rule and pack definitions under either the MIT License or the Apache License, Version 2.0. [MIT](LICENSE-MIT) · [Apache 2.0](LICENSE-APACHE)
+- **Documentation and artwork.** The project licenses the rights it holds in its documentation and artwork under Creative Commons Attribution 4.0 International. When reusing these materials, credit the Antares 4X contributors, link to the project and license, retain any supplied credits, and indicate any changes. [CC BY 4.0](LICENSE-CC-BY-4.0)
+- **Third-party materials.** Individual notices govern third-party components such as dependencies and bundled fonts. The original *Master of Orion II* game, including the art, text, and audio loaded from your installation, remains the property of its respective rights holders.
+
+Antares 4X is an unofficial fan project developed independently of the creators and rights holders of *Master of Orion II*.
