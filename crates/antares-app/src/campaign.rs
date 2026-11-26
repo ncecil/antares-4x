@@ -68,11 +68,10 @@ pub struct Campaign {
 }
 impl Campaign {
     pub fn slot_backdrop(&mut self, ctx: &Context, c: &ContentRegistry, a: &Art) {
-        console::panels(ctx, &self.game, c, a, false);
+        console::status_rail(ctx, &self.game, c, a, false);
         CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
             ui.disable();
-            self.map.show(ui, &self.game, c, a, &mut None, false);
-            console::game_key(ui, a, ui.max_rect());
+            console::galaxy(ui, &mut self.map, &self.game, c, a, &mut None);
         });
     }
     pub fn feedback_view(&self) -> serde_json::Value {
@@ -553,11 +552,10 @@ impl Campaign {
                     || super::news::installed_story(a, &self.game, first).is_none()))
                 || first.scene == Some(NewsScene::RaidMovie);
             if on_map {
-                console::panels(ctx, &self.game, c, a, false);
+                console::status_rail(ctx, &self.game, c, a, false);
                 CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
                     ui.add_enabled_ui(false, |ui| {
-                        self.map.show(ui, &self.game, c, a, &mut None, false);
-                        console::game_key(ui, a, ui.max_rect());
+                        console::galaxy(ui, &mut self.map, &self.game, c, a, &mut None);
                     });
                 });
             }
@@ -800,11 +798,10 @@ impl Campaign {
             if let Some(founding) = &mut self.founding {
                 self.quiet_since = None;
                 if !founding.has_landing() {
-                    console::panels(ctx, &self.game, c, a, false);
+                    console::status_rail(ctx, &self.game, c, a, false);
                     CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
                         ui.add_enabled_ui(false, |ui| {
-                            self.map.show(ui, &self.game, c, a, &mut None, false);
-                            console::game_key(ui, a, ui.max_rect());
+                            console::galaxy(ui, &mut self.map, &self.game, c, a, &mut None);
                         });
                     });
                 }
@@ -988,7 +985,6 @@ impl Campaign {
         {
             if key(Key::Escape) {
                 if (matches!(self.screen, Screen::Colonies) && self.colonies.cancel_hand())
-                    || self.map.preview.take().is_some()
                     || !std::mem::take(&mut self.surface.residents).is_empty()
                 {
                     return None;
@@ -1130,23 +1126,21 @@ impl Campaign {
                         ctx.request_repaint_after(std::time::Duration::from_millis(50));
                     }
                 }
-                let mut control = console::panels(ctx, &self.game, c, a, active);
+                let mut control = console::status_rail(ctx, &self.game, c, a, active);
                 CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
                     ui.add_enabled_ui(active, |ui| {
-                        if let Some(cue) = self.map.show(ui, &self.game, c, a, &mut command, active)
-                        {
+                        let (cue, deck_action) =
+                            console::galaxy(ui, &mut self.map, &self.game, c, a, &mut command);
+                        if let Some(cue) = cue {
                             audio.cue(cue);
                         }
                         if let Some(id) = self.map.enter_colony.take() {
                             visit = Some(Destination::Colony(id));
                         }
-                        let game_key = console::game_key(ui, a, ui.max_rect());
-                        if game_key.clicked() || game_key.secondary_clicked() {
-                            control = Some((Control::Game, game_key));
+                        if let Some(hit) = deck_action {
+                            control = Some(hit);
                         }
-                        if self.map.preview.is_some() {
-                            return;
-                        }
+                        let ui = &mut ui.new_child(UiBuilder::new().max_rect(self.map.viewport));
                         if self
                             .map
                             .fleet
@@ -1258,7 +1252,6 @@ impl Campaign {
                                 ops.roster.filters = self.fleet_filters;
                                 self.ops = Some(ops);
                             }
-                            ZoomIn | ZoomOut => self.map.start_zoom(ctrl == ZoomIn),
                             Leaders => self.officers = Some(Default::default()),
                             Races => self.diplomacy = Some(Default::default()),
                             Info => self.info.enter(),

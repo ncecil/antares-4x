@@ -56,6 +56,7 @@ fn hull_textures(ctx: &Context, name: &str, frames: &[RgbaImage]) -> Vec<Texture
 }
 
 pub struct Art {
+    pub chrome: crate::chrome::Chrome,
     context: Context,
     captured_hulls: std::cell::RefCell<BTreeMap<(usize, usize, usize), Vec<TextureHandle>>>,
     pub surface: std::sync::Arc<antares_assets::SurfaceLibrary>,
@@ -149,7 +150,7 @@ pub struct Art {
     pub prospect_bodies: Vec<TextureHandle>,
     pub order_markers: Vec<TextureHandle>,
     pub summary_keys: Vec<[TextureHandle; 2]>,
-    pub yard_keys: Vec<[TextureHandle; 2]>,
+    pub yard_key_sizes: Vec<Vec2>,
     pub name_key: [TextureHandle; 2],
     pub surface_keys: Vec<[TextureHandle; 2]>,
     pub freighter_keys: Vec<[TextureHandle; 2]>,
@@ -174,7 +175,7 @@ pub struct Art {
     pub fleet_keys: BTreeMap<usize, [TextureHandle; 2]>,
     pub system_close: [TextureHandle; 2],
     pub gas_giant: TextureHandle,
-    pub console_keys: Vec<[TextureHandle; 2]>,
+    pub game_tab: [TextureHandle; 2],
     pub race_buttons: Vec<[TextureHandle; 2]>,
     pub custom_keys: Vec<[TextureHandle; 2]>,
     pub banner_faces: Vec<TextureHandle>,
@@ -279,6 +280,7 @@ impl Art {
                 .collect()
         };
         Self {
+            chrome: crate::chrome::Chrome::new(ctx),
             context: ctx.clone(),
             captured_hulls: Default::default(),
             surface: a.surface.clone(),
@@ -350,7 +352,11 @@ impl Art {
                 .map(|(i, t)| pixel_art(format!("Planet survey {i}"), t))
                 .collect(),
             summary_keys: button_textures("Colony summary", &a.summary_keys),
-            yard_keys: button_textures("Yard", &a.yard_keys),
+            yard_key_sizes: a
+                .yard_keys
+                .iter()
+                .map(|k| vec2(k[0].width as f32, k[0].height as f32))
+                .collect(),
             name_key: std::array::from_fn(|i| {
                 pixel_art(format!("System name accept {i}"), &a.name_key[i])
             }),
@@ -754,14 +760,9 @@ impl Art {
                 .collect(),
             setup_keys: button_textures("Setup key", &a.setup_keys),
             game_menu: pixel_art("Game menu".into(), &a.game_menu),
-            console_keys: a
-                .console_keys
-                .iter()
-                .enumerate()
-                .map(|(i, pair)| {
-                    std::array::from_fn(|j| pixel_art(format!("Console {i}/{j}"), &pair[j]))
-                })
-                .collect(),
+            game_tab: std::array::from_fn(|i| {
+                pixel_art(format!("Game tab {i}"), &a.console_keys[0][i])
+            }),
             game_keys: a
                 .game_keys
                 .iter()

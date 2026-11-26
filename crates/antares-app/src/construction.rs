@@ -5,6 +5,73 @@ use super::{
 use antares_sim::*;
 use eframe::egui::*;
 
+/// Extra width goes into the two offer columns. The center instruments, outer
+/// bevels, and right-hand switch bank retain their authored scale.
+struct Workstation {
+    panel: Panel,
+    extra: f32,
+}
+impl Workstation {
+    const CUTS: [(f32, f32); 6] = [
+        (0., -1.),
+        (15., -1.),
+        (170., 0.),
+        (485., 0.),
+        (624., 1.),
+        (640., 1.),
+    ];
+
+    fn new(available: Rect) -> Self {
+        let panel = Panel::scene_rect(available);
+        let unit = panel.rect.width() / 640.;
+        let extra = ((available.width() - panel.rect.width()) * 0.5).clamp(0., 110. * unit);
+        Self { panel, extra }
+    }
+
+    fn screen_x(&self, x: f32) -> f32 {
+        let right = Self::CUTS[1..]
+            .partition_point(|cut| cut.0 < x)
+            .min(Self::CUTS.len() - 2)
+            + 1;
+        let (a, b) = (Self::CUTS[right - 1], Self::CUTS[right]);
+        self.panel.rect.left()
+            + self.panel.rect.width() * x / 640.
+            + self.extra * remap_clamp(x, a.0..=b.0, a.1..=b.1)
+    }
+    fn area(&self, x: f32, y: f32, w: f32, h: f32) -> Rect {
+        let row = self.panel.area(x, y, w, h);
+        Rect::from_x_y_ranges(self.screen_x(x)..=self.screen_x(x + w), row.y_range())
+    }
+
+    fn draw(&self, ui: &Ui, a: &Art, terrain: usize) {
+        let bounds = self.panel.rect.expand2(vec2(self.extra, 0.));
+        let painter = ui
+            .painter()
+            .with_clip_rect(bounds.intersect(ui.clip_rect()));
+        let landscape =
+            Rect::from_center_size(bounds.center(), vec2(bounds.width(), bounds.width() * 0.75));
+        for texture in [&a.panels[&PanelArt::ColonySky], &a.landscapes[terrain]] {
+            painter.image(texture.id(), landscape, UV, Color32::WHITE);
+        }
+        painter.rect_filled(bounds, 0., Color32::from_rgba_unmultiplied(12, 14, 31, 227));
+        for pair in Self::CUTS.windows(2) {
+            let dest = self.area(pair[0].0, 0., pair[1].0 - pair[0].0, 480.);
+            let uv = Rect::from_x_y_ranges(pair[0].0 / 640.0..=pair[1].0 / 640., 0.0..=1.);
+            painter.image(
+                a.panels[&PanelArt::Construction].id(),
+                dest,
+                uv,
+                Color32::WHITE,
+            );
+        }
+        a.chrome
+            .workstation_plate(&painter, self.area(481., 319., 153., 154.));
+    }
+    fn switch(&self, rect: Rect) -> Rect {
+        rect.translate(vec2(self.extra * 0.5, 0.))
+    }
+}
+
 pub struct Construction {
     pub colony: ColonyId,
     pub show_fleet_ops: bool,
@@ -216,16 +283,13 @@ impl Construction {
         }
         let ui = &mut parent;
         let planet = &g.planets()[&colony.planet_id];
-        let p = Panel::scene(ui);
-        picture(ui, &a.panels[&PanelArt::ColonySky], p.rect);
-        picture(
+        let station = Workstation::new(ui.max_rect());
+        station.draw(
             ui,
-            &a.landscapes[planet.climate as usize * 3 + planet.variant as usize % 3],
-            p.rect,
+            a,
+            planet.climate as usize * 3 + planet.variant as usize % 3,
         );
-        ui.painter()
-            .rect_filled(p.rect, 0., Color32::from_rgba_unmultiplied(12, 14, 31, 227));
-        picture(ui, &a.panels[&PanelArt::Construction], p.rect);
+        let p = &station.panel;
         let (ships, mut buildings): (Vec<_>, Vec<_>) =
             g.offers(c, colony)
                 .into_iter()
@@ -249,7 +313,7 @@ impl Construction {
             (12., 173., 449., "Buildings", buildings),
             (485., 139., 303., "Ships", ships),
         ] {
-            let area = p.area(x, 18., width, height);
+            let area = station.area(x, 18., width, height);
             ui.scope_builder(UiBuilder::new().id_salt(title).max_rect(area), |ui| {
                 ScrollArea::vertical()
                     .auto_shrink([false, true])
@@ -546,22 +610,16 @@ impl Construction {
         .into_iter()
         .enumerate()
         {
-            let frames = &a.yard_keys[i];
-            let size = frames[0].size_vec2();
-            let rect = p.area(x, y, size.x, size.y);
+            let size = a.yard_key_sizes[i];
+            let rect = station.switch(p.area(x, y, size.x, size.y));
             if i == 3 && e.ship_rules == ShipRules::Strategic {
-                ui.painter()
-                    .rect_filled(rect, 0., Color32::from_rgb(19, 20, 29));
                 continue;
             }
             let active = (i == 1 && self.auto_build) || (i == 5 && self.repeat);
-            let resp = super::console::face(ui, rect, rect, frames, label);
-            if active {
-                picture(ui, &frames[1], rect);
-                ui.painter()
-                    .rect_stroke(rect, 1., Stroke::new(2_f32, AMBER), StrokeKind::Inside);
-            }
-            if resp.clicked() {
+            let resp = a
+                .chrome
+                .workstation_key(ui, rect, label, active, &a.fonts[2]);
+            if crate::chrome::released(&resp) {
                 match i {
                     0 => return self.cancel(),
                     1 => self.auto_build = !self.auto_build,
@@ -634,6 +692,25 @@ fn ongoing(c: &ContentRegistry, item: &BuildItem) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn widescreen_adds_offer_space_without_widening_switches_or_queue() {
+        let station = Workstation::new(Rect::from_min_size(Pos2::ZERO, vec2(1600., 900.)));
+        for (x, w) in [(12., 173.), (485., 139.)] {
+            let native = station.panel.area(x, 18., w, 200.);
+            assert!(
+                (station.area(x, 18., w, 200.).width() - native.width() - station.extra).abs()
+                    < 0.01
+            );
+        }
+        let queue = station.panel.area(207., 329., 251., 140.);
+        assert_eq!(station.area(207., 329., 251., 140.), queue);
+        let accept = station.panel.area(560., 447., 60., 24.);
+        assert_eq!(
+            station.switch(accept).center().x - accept.center().x,
+            station.extra * 0.5
+        );
+        assert_eq!(station.switch(accept).size(), accept.size());
+    }
     #[test]
     fn destination_and_paid_head_survive_real_queue_gestures() {
         let c = ContentRegistry::load(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/vanilla"))

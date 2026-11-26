@@ -30,7 +30,6 @@ pub struct StarMap {
     center: Vec2,
     zoom: f32,
     max_zoom: f32,
-    pub preview: Option<f32>,
     target: Option<Vec2>,
 }
 impl StarMap {
@@ -70,7 +69,6 @@ impl StarMap {
                 (w / 800.).clamp(1., 3.)
             },
             max_zoom: (w / 800.).clamp(1.5, 4.),
-            preview: None,
             target: None,
         }
     }
@@ -91,12 +89,6 @@ impl StarMap {
     }
     pub fn zoom_by(&mut self, factor: f32) {
         self.zoom = (self.zoom * factor).clamp(1., self.max_zoom);
-    }
-    pub fn start_zoom(&mut self, inward: bool) {
-        self.preview = Some(
-            (self.preview.unwrap_or(self.zoom) * if inward { 1.5 } else { 1. / 1.5 })
-                .clamp(1., self.max_zoom),
-        );
     }
     fn cycle(&mut self, g: &GameState, c: &ContentRegistry, fleets: bool, forward: bool) {
         if fleets {
@@ -178,10 +170,11 @@ impl StarMap {
         c: &ContentRegistry,
         a: &Art,
         cmd: &mut Option<PlayerCommand>,
-        keyboard: bool,
+        layout: &crate::chrome::DeckLayout,
     ) -> Option<usize> {
         let mut cue = None;
-        if keyboard && self.fleet_list.is_none() && self.preview.is_none() {
+        let keyboard = ui.is_enabled();
+        if keyboard && self.fleet_list.is_none() {
             for (key, fleets, forward) in [
                 (Key::F1, true, false),
                 (Key::F2, true, true),
@@ -193,8 +186,11 @@ impl StarMap {
                 }
             }
         }
-        let (r, p) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
-        let rect = r.rect;
+        let (r, p) = ui.allocate_painter(layout.field().size(), Sense::click_and_drag());
+        let over_map = |pos: Pos2| !layout.covers(&a.chrome, pos);
+        let pointer_on_map = ui.input(|i| i.pointer.interact_pos().is_some_and(over_map));
+        let drag_from_map = ui.input(|i| i.pointer.press_origin().is_some_and(over_map));
+        let rect = layout.camera_rect();
         self.viewport = rect;
         self.popup_rect = None;
         let [w, h] = g.galaxy_dimensions();
@@ -213,7 +209,7 @@ impl StarMap {
                 .ok()
         });
         self.route_hint = None;
-        let input = if keyboard && self.fleet_list.is_none() && self.preview.is_none() {
+        let input = if keyboard && self.fleet_list.is_none() {
             ui.input(|i| {
                 let axis = |neg: Key, alt_neg: Key, pos: Key, alt_pos: Key| {
                     i32::from(i.key_down(pos) || i.key_down(alt_pos)) as f32
@@ -225,8 +221,9 @@ impl StarMap {
                         axis(Key::W, Key::ArrowUp, Key::S, Key::ArrowDown),
                     ) * i.stable_dt.min(0.05)
                         * 580.,
-                    i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals),
-                    i.key_pressed(Key::Minus),
+                    !i.modifiers.command
+                        && (i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals)),
+                    !i.modifiers.command && i.key_pressed(Key::Minus),
                     i.key_pressed(Key::Home),
                 )
             })
@@ -237,8 +234,9 @@ impl StarMap {
             self.fit(g);
         }
         let mut pan = input.0;
-        if r.dragged_by(PointerButton::Middle)
-            || (friendly.is_none() && r.dragged_by(PointerButton::Secondary))
+        if drag_from_map
+            && (r.dragged_by(PointerButton::Middle)
+                || (friendly.is_none() && r.dragged_by(PointerButton::Secondary)))
         {
             pan -= r.drag_delta();
         }
@@ -255,7 +253,7 @@ impl StarMap {
             1.
         };
         let mut anchor = rect.center();
-        if r.hovered() && self.preview.is_none() {
+        if r.hovered() && pointer_on_map {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
             if scroll != 0. {
                 factor *= (scroll * 0.004).exp();
@@ -286,7 +284,7 @@ impl StarMap {
         self.center = self.center.clamp(half, world - half);
         let center = self.center;
         let project = |point: [f32; 2]| rect.center() + (Vec2::from(point) - center) * scale;
-        a.backdrop(&p, rect, self.center * scale);
+        a.backdrop(&p, r.rect, self.center * scale);
         // Pick the closest native scale as the widescreen map zooms continuously.
         let relative_scale = w / (1012. * self.zoom);
         let native_scales = [1., 1.5, 2., 3.];
@@ -353,7 +351,10 @@ impl StarMap {
                 }
             }
         }
-        let cursor = r.interact_pointer_pos().or(r.hover_pos());
+        let cursor = r
+            .interact_pointer_pos()
+            .or(r.hover_pos())
+            .filter(|&pos| over_map(pos));
         for (a, b) in g.visible_wormholes(c, human.id) {
             p.line_segment(
                 [
@@ -367,7 +368,7 @@ impl StarMap {
         let mut star_radii = BTreeMap::new();
         for s in g.stars().values() {
             let at = project(s.position);
-            if !rect.expand(45.).contains(at) {
+            if !r.rect.expand(45.).contains(at) {
                 continue;
             }
             let known = g.charted(human.id, s.id);
@@ -648,29 +649,6 @@ impl StarMap {
         if let Some(id) = self.star {
             self.star_screen = project(g.stars()[&id].position);
         }
-        if let Some(level) = self.preview {
-            if let Some(pos) = r.hover_pos() {
-                let preview =
-                    Rect::from_center_size(pos, rect.size() * (self.zoom / level).min(0.95));
-                p.rect_stroke(
-                    preview,
-                    0.,
-                    Stroke::new(1_f32, Color32::LIGHT_GRAY),
-                    StrokeKind::Inside,
-                );
-                if r.clicked() {
-                    self.center += (pos - rect.center()) / scale;
-                    self.zoom = level;
-                    self.target = None;
-                    self.preview = None;
-                    cue = Some(41);
-                } else if r.secondary_clicked() {
-                    self.preview = None;
-                }
-            }
-
-            return cue;
-        }
         if let (Some(f), Some(star)) = (friendly, hit_star) {
             let result = g.selected_course(c, human.id, f.id, &self.selected_ships, star);
             self.route_hint = result.as_ref().err().map(ToString::to_string);
@@ -698,7 +676,7 @@ impl StarMap {
                 4.,
             ));
         }
-        if r.clicked() {
+        if r.clicked() && pointer_on_map {
             if let Some(id) = cycle_id(&hit_fleets, self.fleet, true) {
                 self.open_fleet(id, None);
             } else if let (Some(f), Some(star)) = (friendly, hit_star) {
@@ -728,7 +706,7 @@ impl StarMap {
                 cue = Some(41);
             }
         }
-        if r.secondary_clicked() && !self.selected_ships.is_empty() {
+        if r.secondary_clicked() && pointer_on_map && !self.selected_ships.is_empty() {
             self.selected_ships.clear();
             cue = Some(40);
         }

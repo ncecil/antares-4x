@@ -2,6 +2,12 @@
 
 This file tracks what is currently playable in Antares and how to launch and test the latest milestone.
 
+## Remastered command deck and production switches (main)
+
+Run `cargo run -p antares-app` from the repository and load or start a campaign. Hold **Fleets** until the cap is down and its lettering lights. Drag off before releasing, then click it normally. Try right-click help, Tab and Enter, and Space to advance a turn from the galaxy. Resize between compact, widescreen and ultrawide windows. The gaps between the six keys should stay even, and stars beside the lowered sill should respond to the wheel and selection.
+
+Visit an owned colony and open its production queue. Add an offer, toggle Repeat Build and cancel. Reopen the queue and confirm the draft was discarded. Try again with Accept and verify the queue and latched option persist.
+
 ## Tactical combat matches the original
 
 Allow ten minutes for the Scout, mixed fleet and colony. Play with sound and ordinary animation speed. The milestone stays open for the side-by-side playtest. The original comparison clips, exact Scout maneuver and acceptance cases are in the [tactical specification](docs/specs/tactical-experience.md).
@@ -416,8 +422,8 @@ cd .local/playtests/m9-human
 
 On another machine, the [M8 Turn 1 route](#full-routes-from-turn-1) produces the same opening. Spend about ten minutes across **1600×900** and **820×560**. Repeat the launch command above to reset a trial.
 
-1. Open Colonies, Planets, Fleets, Leaders, Races and Info from their illustrated keys. Open Game on the upper bezel and try Save, Load and Audio. Try pressing a key, moving off it and releasing. Use the rail to inspect BC, command points, food, freighters and research. Check that even a long loaded-save notice leaves Zoom and Turn visible.
-2. Click either half of Zoom, then right-click to cancel. Repeat and left-click a star to center. Home fits the galaxy. H visits the home colony. F1/F2 cycle fleets and F5/F6 cycle owned systems. Wheel and middle-drag still zoom and pan.
+1. Open Colonies, Planets, Fleets, Leaders, Races and Info from their illustrated keys. Open Game on the upper bezel and try Save, Load and Audio. Try pressing a key, moving off it and releasing. Use the rail to inspect BC, command points, food, freighters and research. Check that even a long loaded-save notice leaves the deck and Turn visible.
+2. Use the wheel over a star, then try the + and − keys. On ultrawide, zoom over the exposed starfield beside the low sill and verify that scrolling over a key holds the view steady. Home fits the galaxy. H visits the home colony. F1/F2 cycle fleets and F5/F6 cycle owned systems. Wheel and middle-drag still zoom and pan.
 3. Click Sol. Hover its inhabited and empty worlds, then left-click **Sol 1** to enter. Switch to **Sol 3** using the system strip, open Change and cancel. Return to the map and check the system, last orbit and camera. Repeat from Colonies and check that Return goes to the list. Right-click an orbit for inspection.
 4. Hover and open the ship silhouette in Sol's dock. Drag the fleet title out of the way. Left-click a portrait to select it. Right-click it for details, then return. Hover **Steinbok** for the two-turn estimate. Hover a distant star for a refusal. Right-click the map or press Esc to clear the selection. The dock's Close returns to Sol.
 5. Select the first battleship and left-click Steinbok. Game → Save records ship **8** en route and **9, 10, 11** at Sol. Advance twice and inspect the arrival at Steinbok. From fresh starts, try the first two ships and then All. Clicking All a second time clears the selection. Save after each order to check the exact ships under `state.fleets` in `saves/quicksave.json`.
@@ -824,7 +830,7 @@ The developed recipe uses **Small · 2 empires · Psilon · seed 24**. Settle th
 | Left-click a star or fleet marker | Open the orbital window or fleet panel over the map. Click a planet to select it or a ship portrait to inspect it. |
 | Right-click a star with a friendly fleet selected | Set course. You can also left-click the destination and choose **Move fleet here**. The dashed fuel boundary extends from your colonies. |
 | Middle-drag, WASD or arrow keys | Pan. Right-drag also pans when a friendly fleet is unselected. |
-| Wheel, +, −, or the deck’s zoom buttons | Zoom. The wheel keeps the point under the cursor in place. |
+| Wheel, +, or − | Zoom. The wheel keeps the point under the cursor in place. |
 | Home or Fit | Fit the galaxy to the viewport. |
 | R or Research | Choose research. |
 | Space, Enter or Turn | End the turn from the map. |

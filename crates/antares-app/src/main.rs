@@ -8,6 +8,7 @@ mod art;
 mod audio;
 mod battlefield;
 mod campaign;
+mod chrome;
 mod colonies;
 mod colony;
 mod console;

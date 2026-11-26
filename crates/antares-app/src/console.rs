@@ -9,8 +9,6 @@ pub enum Control {
     Colonies,
     Planets,
     Fleets,
-    ZoomIn,
-    ZoomOut,
     Leaders,
     Races,
     Info,
@@ -28,10 +26,6 @@ impl Control {
             Self::Colonies => "Colonies (C) · Visit a colony or manage its production",
             Self::Planets => "Planets (P) · Survey worlds and send civilian ships",
             Self::Fleets => "Fleets (F) · Inspect ships and manage refits",
-            Self::ZoomIn => "Zoom in · Click the map to center the preview, right-click to cancel",
-            Self::ZoomOut => {
-                "Zoom out · Click the map to center the preview, right-click to cancel"
-            }
             Self::Leaders => "Leaders · Hire and assign officers",
             Self::Races => "Races · Diplomacy and espionage",
             Self::Info => "Empire information (I)",
@@ -69,99 +63,53 @@ pub fn face(
     response.on_hover_text(label)
 }
 
-pub fn panels(
+pub fn status_rail(
     ctx: &Context,
     g: &GameState,
     c: &ContentRegistry,
     a: &Art,
     active: bool,
 ) -> Option<(Control, Response)> {
-    let w = ctx.screen_rect().width();
-    let h = ctx.screen_rect().height();
-    let mut control = None;
     SidePanel::right("command rail")
-        .exact_width((h * 103. / 480.).clamp(110., w * 0.19))
+        .exact_width(crate::chrome::rail_width(ctx.screen_rect()))
         .resizable(false)
         .frame(Frame::NONE)
         .show(ctx, |ui| {
-            control = ui.add_enabled_ui(active, |ui| rail(ui, g, c, a)).inner;
-        });
-    TopBottomPanel::bottom("command deck")
-        .exact_height(h / 8.)
-        .frame(Frame::NONE)
-        .show(ctx, |ui| {
-            if let Some(key) = ui.add_enabled_ui(active, |ui| deck(ui, a)).inner {
-                control = Some(key);
-            }
-        });
-    control
+            ui.add_enabled_ui(active, |ui| rail(ui, g, c, a)).inner
+        })
+        .inner
 }
 
-pub fn deck(ui: &mut Ui, a: &Art) -> Option<(Control, Response)> {
+pub fn galaxy(
+    ui: &mut Ui,
+    map: &mut crate::map::StarMap,
+    game: &GameState,
+    content: &ContentRegistry,
+    a: &Art,
+    command: &mut Option<PlayerCommand>,
+) -> (Option<usize>, Option<(Control, Response)>) {
     use Control::*;
-    let r = ui.max_rect();
-    let p = Panel::new(r, vec2(537., 60.));
-    ui.painter().image(
-        a.console.id(),
-        p.rect,
-        console_uv([0., 420., 537., 480.]),
-        Color32::WHITE,
-    );
-    let mut result = None;
-    for (ctrl, entry, x, y, w, h, anchor) in [
-        (Colonies, 3, 17., 14., 63., 38., 0.),
-        (Planets, 4, 91., 14., 64., 38., 0.),
-        (Fleets, 5, 167., 14., 64., 38., 0.),
-        (ZoomIn, 6, 244., 8., 55., 16., 244.),
-        (ZoomOut, 7, 244., 35., 55., 19., 244.),
-        (Leaders, 8, 312., 15., 68., 37., 306.),
-        (Races, 9, 386., 15., 68., 37., 306.),
-        (Info, 10, 462., 15., 65., 37., 306.),
-    ] {
-        let hit = p.area(x, y, w, h);
-        let frames = &a.console_keys[entry - 1];
-        let size = frames[0].size_vec2();
-        // Each irregular key's held picture spans its complete three-key group.
-        let resp = ui
-            .interact(hit, ui.id().with(entry), Sense::click())
-            .on_hover_text(ctrl.help());
-        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), ctrl.help()));
-        let held = resp.is_pointer_button_down_on() && resp.contains_pointer();
-        if held || matches!(ctrl, ZoomIn | ZoomOut) {
-            picture(
-                ui,
-                &frames[usize::from(held)],
-                p.area(
-                    anchor,
-                    if matches!(ctrl, ZoomIn | ZoomOut) {
-                        y
-                    } else {
-                        5.
-                    },
-                    size.x,
-                    size.y,
-                ),
-            );
-        }
-        if resp.has_focus() {
-            ui.painter()
-                .rect_stroke(hit, 1., Stroke::new(1_f32, AMBER), StrokeKind::Inside);
-        }
-        if resp.clicked() || resp.secondary_clicked() {
-            result = Some((ctrl, resp));
+    let deck = crate::chrome::DeckLayout::new(ui.max_rect());
+    let cue = map.show(ui, game, content, a, command, &deck);
+    let game = game_key(ui, a, deck.field());
+    let mut result = (game.clicked() || game.secondary_clicked()).then_some((Game, game));
+    deck.housing(ui, &a.chrome);
+    for (i, control) in [Colonies, Planets, Fleets, Leaders, Races, Info]
+        .into_iter()
+        .enumerate()
+    {
+        let response = deck.key(ui, &a.chrome, i, control.help());
+        if crate::chrome::released(&response) || response.secondary_clicked() {
+            result = Some((control, response));
         }
     }
-    if !ui.is_enabled() {
-        ui.painter()
-            .rect_filled(p.rect, 0., Color32::from_black_alpha(115));
-    }
-    result
+    (cue, result)
 }
 
-pub fn game_key(ui: &mut Ui, a: &Art, r: Rect) -> Response {
+fn game_key(ui: &mut Ui, a: &Art, r: Rect) -> Response {
     // Stretch only the plain top rail on either side of the installed Game key.
     let unit = (r.height() / 420.).min(r.width() / 200.);
-    let size = a.console_keys[0][0].size_vec2() * unit;
+    let size = a.game_tab[0].size_vec2() * unit;
     let face_rect = Rect::from_center_size(r.center_top() + vec2(0., size.y * 0.5), size);
     for (area, uv) in [
         (
@@ -190,27 +138,25 @@ pub fn game_key(ui: &mut Ui, a: &Art, r: Rect) -> Response {
         ui.painter()
             .image(a.console.id(), area, console_uv(uv), Color32::WHITE);
     }
-    face(
-        ui,
-        face_rect,
-        face_rect,
-        &a.console_keys[0],
-        Control::Game.help(),
-    )
+    face(ui, face_rect, face_rect, &a.game_tab, Control::Game.help())
 }
 
-pub fn rail(
-    ui: &mut Ui,
-    g: &GameState,
-    c: &ContentRegistry,
-    a: &Art,
-) -> Option<(Control, Response)> {
+fn rail(ui: &mut Ui, g: &GameState, c: &ContentRegistry, a: &Art) -> Option<(Control, Response)> {
     use Control::*;
-    let p = Panel::new(ui.max_rect(), vec2(103., 480.));
+    let bounds = ui.max_rect();
+    let foot = Rect::from_min_max(
+        pos2(bounds.left(), bounds.bottom() - bounds.width() * 60. / 103.),
+        bounds.max,
+    );
+    let p = Panel::new(
+        Rect::from_min_max(bounds.min, foot.right_top()),
+        vec2(103., 420.),
+    );
+    let mut result = None;
     ui.painter().image(
         a.console.id(),
         p.rect,
-        console_uv([537., 0., 640., 480.]),
+        console_uv([537., 0., 640., 420.]),
         Color32::WHITE,
     );
     let fonts = &a.stock_fonts;
@@ -321,13 +267,16 @@ pub fn rail(
             };
             let resp = plate(ui, hit, i, &help).on_hover_text(help);
             if resp.clicked() || resp.secondary_clicked() {
-                return Some((key, resp));
+                result = Some((key, resp));
             }
         }
     }
-    let rect = p.area(7., 441., 65., 26.);
-    let resp = face(ui, rect, rect, &a.console_keys[1], Turn.help());
-    (resp.clicked() || resp.secondary_clicked()).then_some((Turn, resp))
+    ui.painter()
+        .rect_filled(foot, 0., Color32::from_rgb(20, 20, 24));
+    let resp = a.chrome.turn_key(ui, foot, Turn.help());
+    (crate::chrome::released(&resp) || resp.secondary_clicked())
+        .then_some((Turn, resp))
+        .or(result)
 }
 
 pub(crate) fn volume_bar(
