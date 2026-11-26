@@ -4,6 +4,8 @@ While the player builds a surveyor, an opponent staffs its homeworld, chooses re
 
 **Entry.** M4 at `777692e` has physical fleets, encounter and occupation decisions, Tactical and Strategic battle resolution, conventional elimination, and battle saves that can resume an interrupted turn. M2 and M3 supply colony, prospect, fleet, research, freight and shipyard commands. Start with [architecture](../architecture.md), [campaign turn and rival design](../game-design.md#rivals-and-the-living-galaxy), [economy](../game-economy.md) and the [combat handoff](../../PLAYTEST.md#milestone-4-agent-playtest). M5 owns the rival decisions **before** an encounter, including a rival initiating hostilities, and the information that lets the player respond. M6 owns negotiation, treaties, spying and officers.
 
+For original decision order, thresholds, campaign comparisons and differences in the shipped M5 planner, use the [classic campaign AI specification](classic-campaign-ai.md). The acceptance cases below describe the historical milestone.
+
 ## 1. Run a rival government through the same economy as the player
 
 Add a deterministic planning phase for each living computer empire to ordinary End Turn. Decide from that empire's perspective and submit legal, owner-scoped commands to the simulation. Separate choosing an order from applying it. Keep human orders, outstanding encounters and ownership checks intact. Preserve the planning cursor or completed orders across any modal interruption. Reopening a pending M4 battle cannot rerun rival spending, research selection or fleet orders. Save versions must migrate existing starts and pending decisions without inventing past knowledge, RNG draws or statistical history.
