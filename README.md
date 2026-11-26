@@ -1,33 +1,42 @@
-# Antares
+# Antares 4X
 
-An open-source, data-driven, widescreen remaster engine for **Master of Orion II**, written in Rust.
+Antares 4X is an independent Rust engine for *Master of Orion II: Battle at Antares*. The `faithful` branch recreates the original game, and `main` develops the evolving remaster.
 
-Antares loads original artwork, palettes, and audio read-only from your legally owned Master of Orion II installation (Steam/GOG) while running on a modern simulation core with native widescreen UI, larger galaxies, improved AI, and first-class modding support. The desktop client requires a readable installation with the original LBX files.
+To play, bring a Steam or GOG copy of the original game. The desktop client reads its art, text, and audio from your installation and runs the campaign on a new simulation.
 
-> **Disclaimer:** Antares is an independent open-source engine project and is not affiliated with, endorsed by, or sponsored by Wargaming, MicroProse, or the owners of the Master of Orion trademark. No copyrighted game assets, binaries, or text are included in this repository; a legally owned copy of Master of Orion II is required to play.
+## Why rebuild Master of Orion II?
 
-## Development branches
+Move one colonist from research to industry and a ship can leave port a turn earlier. Whether that was a good trade might only become clear when a rival fleet arrives. Those connections between colony management, ship design, and tactical combat are what we want to preserve. Rebuilding the rules in Rust lets us replay a decision from a save, compare the outcome with the original, and fix a discrepancy where it starts.
 
-`main` is the default branch for the evolving Antares remaster. `faithful` targets the gameplay, presentation, and player-facing behavior of the original Master of Orion II. The `faithful-baseline` tag marks the playable build where the branches split.
+We also want room to experiment. What happens to scouting and diplomacy when a galaxy holds more than eight empires? What could a ship designer do with a widescreen display? Keeping two playable branches lets us explore those questions while players and contributors can still choose the original experience as their target.
 
-Target parity fixes at `faithful` and bring individual fixes to `main` when they fit its design. Develop deliberate departures on `main`.
+## Which branch should I use?
 
-## Build and play
+| Branch | What belongs there |
+| --- | --- |
+| [`faithful`](https://github.com/ncecil/antares-4x/tree/faithful) | The goal is a 1:1 match for what a player sees, hears, and can do in the original. Use this branch to report or fix differences in rules, controls, timing, and presentation. |
+| [`main`](https://github.com/ncecil/antares-4x/tree/main) | The default branch for the evolving remaster. This is where we can deliberately change the interface, game balance, or rules and try new ideas. |
 
-From your checkout, build the desktop client. Set the checkout path before changing directories. The working directory holds your quicksave at `saves/quicksave.json`.
+Both branches are playable and still under development. The [`faithful-baseline` tag](https://github.com/ncecil/antares-4x/tree/faithful-baseline) marks their shared starting build. Fidelity work continues on `faithful`, and individual fixes can carry over to `main`. When reporting a difference, include the branch you played, what you did, and what happened.
+
+## Build and play on Linux
+
+From the repository root, use a current stable Rust toolchain to build the client. On Linux, the audio backend needs `pkg-config` and the ALSA development files at build time. The client uses `ffmpeg` for movie playback.
 
 ```bash
 repo="$PWD"
-cargo build --release -p antares-app
+cargo build --locked --release -p antares-app
 app="$repo/target/release/antares-app"
 mkdir -p "$HOME/antares-games"
 cd "$HOME/antares-games"
 "$app"
 ```
 
-Antares detects the standard Linux Steam installation. For GOG or another Steam library, enter its directory in the launch window, set `ANTARES_DATA_DIR`, or pass `--data-dir "/path/to/Master of Orion 2/data"`. A successful selection in the window is remembered in your local profile. Ending movies use `ffmpeg` on PATH. F10 opens music and sound controls.
+Antares 4X detects the standard Linux Steam installation. For GOG or a different Steam library, choose the data directory in the launch window, set `ANTARES_DATA_DIR`, or pass `--data-dir "/path/to/Master of Orion 2/data"`. Antares 4X reads the installation without modifying it. Your quicksave lives in `saves/quicksave.json` under the directory you launched from. **Alt+F10** opens the audio controls.
 
-Vanilla rules are embedded in the binary. Start the Heliograph expansion or reopen its campaign with these commands from the same working directory.
+## Try a mod
+
+The vanilla rules are built into the client. The included Heliograph pack adds a playable species, a research path, and a 144-star galaxy preset. From the same shell, validate the pack, start a game with it, or reopen a quicksave made with it.
 
 ```bash
 "$app" validate --pack "$repo/mods/heliograph"
@@ -35,6 +44,13 @@ Vanilla rules are embedded in the binary. Start the Heliograph expansion or reop
 "$app" --pack "$repo/mods/heliograph" --save "$PWD/saves/quicksave.json"
 ```
 
-New Game's **Packs…** picker reads `./mods` or `ANTARES_MOD_DIR` and accepts paths to other pack directories. The profile defaults to `$XDG_DATA_HOME/antares` or `~/.local/share/antares`. Set `ANTARES_PROFILE_DIR` to isolate the Hall, remembered race, installation path and audio settings. The [pack author guide](mods/README.md) covers precedence and save compatibility.
+The **Packs…** picker in New Game reads `./mods` or `ANTARES_MOD_DIR` and also accepts a pack directory directly. Set `ANTARES_PROFILE_DIR` to use a separate profile for playtesting. By default, preferences and the Hall of Fame live in `$XDG_DATA_HOME/antares` or `~/.local/share/antares`. [Pack author guide](mods/README.md)
 
-Start with the [whole-game design](docs/game-design.md) for the original campaign rules, player decisions and worked comparisons. See [PLAYTEST.md](PLAYTEST.md) for current playable features and milestone status, [docs/roadmap.md](docs/roadmap.md) for the 1.0 plan, and [docs/architecture.md](docs/architecture.md) for codebase structure.
+## Explore the project
+
+- [Playtest guide](PLAYTEST.md) for controls, playable features, and known gaps.
+- [Game design](docs/game-design.md) for the campaign rules and worked comparisons with the original.
+- [Architecture](docs/architecture.md) for the simulation, asset reader, and desktop client.
+- [Roadmap](docs/roadmap.md) for the work toward 1.0.
+
+Antares 4X is an unofficial project, developed independently of the creators and rights holders of *Master of Orion II*. The Rust crates declare `MIT OR Apache-2.0`. The original game and its assets remain the property of their respective rights holders.

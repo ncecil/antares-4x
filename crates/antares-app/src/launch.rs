@@ -49,12 +49,12 @@ impl Locate {
             Err(error) => {
                 self.error = error;
                 eprintln!(
-                    "Antares: {}. Choose the installation in the window, or use --data-dir.",
+                    "Antares 4X: {}. Choose the installation in the window, or use --data-dir.",
                     self.error
                 );
             }
             Ok((atlas, names)) => {
-                eprintln!("Antares assets: {}", atlas.data_dir().display());
+                eprintln!("Antares 4X assets: {}", atlas.data_dir().display());
                 let dir = atlas.data_dir().to_owned();
                 let Some(catalog) = self.catalog.take() else {
                     return;

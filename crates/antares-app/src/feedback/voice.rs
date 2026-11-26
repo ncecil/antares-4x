@@ -38,7 +38,7 @@ impl Recorder {
                 "--channels=1",
                 "--rate=16000",
                 "--latency-msec=25",
-                "--client-name=Antares feedback",
+                "--client-name=Antares 4X feedback",
             ])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

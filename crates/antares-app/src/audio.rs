@@ -183,7 +183,7 @@ impl Audio {
         this
     }
     fn warn(&mut self, message: String) {
-        eprintln!("Antares audio: {message}");
+        eprintln!("Antares 4X audio: {message}");
         self.diagnostic = Some(message);
     }
     fn reopen(&mut self) {

@@ -1,6 +1,6 @@
-# Antares — Agent Operating Guide
+# Antares 4X — Agent Operating Guide
 
-Antares is an open-source, data-driven, widescreen remaster engine for **Master of Orion II** written in Rust.
+Antares 4X is an open-source, data-driven, widescreen remaster engine for **Master of Orion II** written in Rust.
 
 **Mission:** Reach **1.0 spiritual and functional parity** with Master of Orion II — using the player's own Steam/GOG install read-only for original LBX art and audio — on a clean architecture that removes 1996 DOS limits (640x480, 8 empires, 72 stars, hardcoded tables) so widescreen, huge galaxies, stronger AI, revamped tactical visuals, and fan mods work naturally.
 

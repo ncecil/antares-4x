@@ -1,4 +1,4 @@
-# Antares · The campaign
+# Antares 4X · The campaign
 
 A colony ship reaches a rich, barren world. Landing gives you a forward base and a future shipyard. Its first worker can mine immediately. That worker also needs dinner. If your homeworld has spare food but every freighter is carrying settlers, the new colony can starve. A Farm, another freighter fleet, or a different destination are three genuinely different answers. The same world can later sustain a blockade, change hands with its workforce intact, and supply the population that wins a Council vote.
 
@@ -102,6 +102,6 @@ Manual pp. 139–146. `src/turn_council.c` (moo_council_meeting_due, moo_council
 
 ## What Antares changes
 
-Antares preserves the decisions, legible forecasts and consequences above in a deterministic Rust simulation. Original art and sound come from the player's installation at runtime. Widescreen should leave space around the star map and tactical field while keeping the active selection, illustrated colony, alerts and controls recognizable. Larger populations, maps and empire counts need scalable rules and displays. DOS coordinates, fixed arrays, profile files and binary saves are historical implementation details. The approved format is versioned JSON and stable content IDs. Optional mods can supply their own data and presentation. [Architecture](architecture.md) · [Roadmap](roadmap.md)
+Antares 4X preserves the decisions, legible forecasts and consequences above in a deterministic Rust simulation. Original art and sound come from the player's installation at runtime. Widescreen should leave space around the star map and tactical field while keeping the active selection, illustrated colony, alerts and controls recognizable. Larger populations, maps and empire counts need scalable rules and displays. DOS coordinates, fixed arrays, profile files and binary saves are historical implementation details. The approved format is versioned JSON and stable content IDs. Optional mods can supply their own data and presentation. [Architecture](architecture.md) · [Roadmap](roadmap.md)
 
 M1 is a playable slice. Its seeded layout, 24/48/72/120 presets, opening split fleets, custom scout speed and hull prices, simplified capacity and growth, gross industrial output, absence of freight competition, six independently selectable research projects, and reduced treasury model are documented approximations. Use the original rules here to forecast full-game play. Use the [M1 spec](specs/m1-core-loop.md#reference-checks-and-limits-of-m1) when predicting the current slice. The [audit](game-design-audit.md#decisions-for-nick) identifies the game-design choices that remain open as the remaster grows.
