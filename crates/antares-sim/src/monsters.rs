@@ -972,6 +972,8 @@ mod tests {
         f.fleet.ships.clear();
         f.ships.clear();
         let report = BattleReport {
+            mutual_elimination: false,
+            surface_losses: Default::default(),
             target: BattleTarget {
                 fleet,
                 attacker: a,

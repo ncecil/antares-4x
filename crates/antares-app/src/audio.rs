@@ -93,6 +93,7 @@ impl LandingVoice {
     }
 }
 struct Output {
+    engine: Option<LandingVoice>,
     landing: [Option<LandingVoice>; 4],
     music: Player,
     sound: Player,
@@ -125,6 +126,7 @@ impl Output {
             })
             .map_err(|e| format!("Select an audio output device and retry: {e}"))?;
         Ok(Self {
+            engine: None,
             landing: Default::default(),
             music: Player::connect_new(device.mixer()),
             sound: Player::connect_new(device.mixer()),
@@ -198,7 +200,7 @@ impl Audio {
         if let Some(o) = &self.output {
             o.music.set_volume(self.levels.gain(self.levels.music));
             o.sound.set_volume(self.levels.gain(self.levels.sound));
-            for voice in o.landing.iter().flatten() {
+            for voice in o.landing.iter().chain(std::iter::once(&o.engine)).flatten() {
                 voice
                     .player
                     .set_volume(voice.gain() * self.levels.gain(self.levels.sound));
@@ -220,7 +222,7 @@ impl Audio {
             self.warn(format!("Audio output lost: {e}. Open Audio and retry."));
         }
         if let Some(o) = &mut self.output {
-            for slot in &mut o.landing {
+            for slot in o.landing.iter_mut().chain(std::iter::once(&mut o.engine)) {
                 if let Some(voice) = slot {
                     let gain = voice.gain();
                     if gain <= 0. || voice.player.empty() {
@@ -235,6 +237,11 @@ impl Audio {
             }
         }
         let track = context.unwrap_or(self.background);
+        if track != Track::Battle
+            && let Some(o) = &mut self.output
+        {
+            o.engine = None;
+        }
         let Some(output) = &self.output else {
             return;
         };
@@ -323,24 +330,54 @@ impl Audio {
         use antares_sim::CombatCue;
         let mut samples = vec![];
         for cue in cues {
-            let id = match cue {
-                CombatCue::Boarding => 67,
-                CombatCue::Shield => 38,
-                CombatCue::Impact => 29,
+            let (id, offset_hz) = match cue {
+                CombatCue::EngineStop => {
+                    if let Some(v) = self.output.as_mut().and_then(|o| o.engine.as_mut()) {
+                        v.fade = Some((Instant::now(), Duration::from_millis(150)));
+                    }
+                    continue;
+                }
+                CombatCue::Sample(31) => {
+                    if let Some(sample) = self.cue_sample(31)
+                        && let Some(o) = &mut self.output
+                    {
+                        let player = Player::connect_new(o.device.mixer());
+                        player.set_volume(self.levels.gain(self.levels.sound));
+                        player.append(sample.repeat_infinite());
+                        o.engine = Some(LandingVoice { player, fade: None });
+                    }
+                    continue;
+                }
+                CombatCue::Sample(id) => (id, 0),
+                CombatCue::Boarding => (67, 0),
+                CombatCue::Shield => (38, 0),
+                CombatCue::ShieldContact { hull, reflected } => {
+                    (if reflected { 42 } else { 38 }, -2500 * i32::from(hull))
+                }
+                CombatCue::Impact => (29, 0),
                 CombatCue::Weapon(key) => {
                     let Some(w) = c.equipment.weapons.iter().find(|w| w.id == key) else {
                         continue;
                     };
                     let Some(id) = w.sound else { continue };
-                    id
+                    (id, w.sound_offset_hz)
                 }
             };
-            if !samples.contains(&id) {
-                samples.push(id);
+            if !samples.contains(&(id, offset_hz)) {
+                samples.push((id, offset_hz));
             }
         }
-        for id in samples {
-            self.cue(id);
+        for (id, offset_hz) in samples {
+            if let Some(sample) = self.cue_sample(id)
+                && let Some(o) = &self.output
+            {
+                let voice = Player::connect_new(o.device.mixer());
+                voice.set_volume(self.levels.gain(self.levels.sound));
+                let rate = sample.sample_rate().get() as f32;
+                voice.set_speed(((rate + offset_hz as f32) / rate).max(1. / rate));
+                voice.append(sample);
+                voice.detach();
+            }
         }
     }
     fn cue_sample(&mut self, id: usize) -> Option<SamplesBuffer> {

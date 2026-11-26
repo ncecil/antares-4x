@@ -345,10 +345,14 @@ pub struct AssetAtlas {
     pub ground_troops: Vec<(RgbaImage, RgbaImage)>,
     pub bomb_effects: Vec<Vec<RgbaImage>>,
     pub battle_panel: RgbaImage,
+    pub battle_space: Vec<RgbaImage>,
     pub battle_options: RgbaImage,
     pub battle_light: [RgbaImage; 2],
     pub battle_detail: RgbaImage,
     pub battle_keys: Vec<[RgbaImage; 2]>,
+    pub ordnance: Vec<Vec<RgbaImage>>,
+    pub combat_effects: BTreeMap<String, Vec<RgbaImage>>,
+    pub fire_points: Vec<[[i16; 2]; 4]>,
     pub combat_hulls: Vec<Vec<RgbaImage>>,
     pub design_keys: BTreeMap<usize, [RgbaImage; 2]>,
     pub station_panels: BTreeMap<usize, RgbaImage>,
@@ -708,6 +712,113 @@ impl AssetAtlas {
         let combat_palette = fonts.decode(4, read_palette)?;
         let combat_ui = install.archive("COMBAT.LBX")?;
         let colors = combat_ui.decode(11, |e| lbx::sprite_palette(e, &combat_palette))?;
+        let battle_space = [46, 47, 48, 35]
+            .into_iter()
+            .map(|i| combat_ui.decode(i, |e| decode_sprite(e, &colors)))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut ordnance = Vec::new();
+        for (file, count) in [("CMBTMISL.LBX", 112), ("CMBTFGTR.LBX", 80)] {
+            let archive = install.archive(file)?;
+            for n in 0..count {
+                ordnance.push(archive.decode(n, |e| lbx::animation_frames(e, &colors))?);
+            }
+        }
+        let mut combat_effects = BTreeMap::new();
+        for (key, file, index) in [
+            ("shield", "BEAMS.LBX", 67),
+            ("reflection", "BEAMS.LBX", 89),
+            ("impact", "CMBTSFX.LBX", 3),
+            ("stasis_field", "CMBTSFX.LBX", 1),
+            ("tractor_beam", "CMBTSFX.LBX", 2),
+            ("spatial_compressor", "CMBTSFX.LBX", 6),
+            ("tholian_web", "CMBTSFX.LBX", 14),
+            ("black_hole_generator", "CMBTSFX.LBX", 43),
+            ("blast", "SPHERSFX.LBX", 0),
+        ] {
+            combat_effects.insert(
+                key.to_owned(),
+                install
+                    .archive(file)?
+                    .decode(index, |e| lbx::animation_frames(e, &colors))?,
+            );
+        }
+        for (name, index) in [
+            ("bar_background", 44),
+            ("bar_gray", 87),
+            ("bar_frame", 43),
+            ("bar_status", 45),
+            ("bar_planet", 88),
+            ("bar_monster", 89),
+            ("move_small", 32),
+            ("move_medium", 33),
+            ("move_large", 34),
+            ("cloak", 49),
+        ] {
+            combat_effects.insert(
+                name.to_string(),
+                combat_ui.decode(index, |e| lbx::animation_frames(e, &colors))?,
+            );
+        }
+        for (name, file, index) in [
+            ("detonation", "SPHERSFX.LBX", 1),
+            ("npc_weapon_44", "CMBTSFX.LBX", 52),
+            ("hull_death", "CMBTSFX.LBX", 4),
+            ("plasma_web", "CMBTSFX.LBX", 14),
+            ("web_field", "CMBTSFX.LBX", 36),
+            ("stasis_ball", "CMBTSFX.LBX", 53),
+            ("withdraw", "CMBTSFX.LBX", 42),
+            ("energy_absorber", "CMBTSFX.LBX", 48),
+        ] {
+            combat_effects.insert(
+                name.to_string(),
+                install
+                    .archive(file)?
+                    .decode(index, |e| lbx::animation_frames(e, &colors))?,
+            );
+        }
+        let effects = install.archive("CMBTSFX.LBX")?;
+        for (name, entry, palette_entry) in [
+            ("gyro_destabilizer", 8, 68),
+            ("stellar_converter", 40, 41),
+            ("converter_contact", 41, 41),
+        ] {
+            let palette =
+                effects.decode(palette_entry, |bytes| lbx::sprite_palette(bytes, &colors))?;
+            combat_effects.insert(
+                name.into(),
+                effects.decode(entry, |bytes| lbx::animation_frames(bytes, &palette))?,
+            );
+        }
+        for (kind, first) in [
+            ("space_dragon", 69),
+            ("space_amoeba", 71),
+            ("space_hydra", 77),
+        ] {
+            for (variant, entry) in [("roaming", first), ("stationary", first + 1)] {
+                combat_effects.insert(
+                    format!("{kind}_{variant}_death"),
+                    effects.decode(entry, |bytes| lbx::animation_frames(bytes, &colors))?,
+                );
+            }
+        }
+        let fire_points = install.archive("FIREPTS.LBX")?.decode(0, |bytes| {
+            if bytes.get(..4) != Some(&[9, 0, 16, 3]) || bytes.len() != 4 + 9 * 784 {
+                return Err(DecodeError("invalid combat fire point table"));
+            }
+            Ok(bytes[4..]
+                .as_chunks::<16>()
+                .0
+                .iter()
+                .map(|row| {
+                    std::array::from_fn(|i| {
+                        std::array::from_fn(|j| {
+                            let k = i * 4 + j * 2;
+                            i16::from_le_bytes([row[k], row[k + 1]])
+                        })
+                    })
+                })
+                .collect())
+        })?;
         let battle_panel = combat_ui.decode(0, |e| decode_sprite(e, &colors))?;
         let battle_options = combat_ui.decode(9, |e| decode_sprite(e, &colors))?;
         let battle_light = combat_ui.decode(2, |e| {
@@ -724,24 +835,12 @@ impl AssetAtlas {
         let mut combat_hulls = Vec::new();
         // Each installed color group ends with the hull paint ramp.
         for group in 0..8 {
-            let palette =
+            let mut palette =
                 combat.decode(45 * group + 44, |e| lbx::sprite_palette(e, &combat_palette))?;
+            palette.copy_within(32..64, 96);
             for hull in 0..44 {
                 let entry = group * 45 + hull;
-                combat_hulls.push(
-                    [0, 8, 16]
-                        .into_iter()
-                        .map(|frame| {
-                            combat.decode(entry, |e| {
-                                lbx::decode_keyframe(
-                                    e,
-                                    &palette,
-                                    if (40..=42).contains(&hull) { 0 } else { frame },
-                                )
-                            })
-                        })
-                        .collect::<Result<_, _>>()?,
-                );
+                combat_hulls.push(combat.decode(entry, |e| lbx::combat_frames(e, &palette))?);
             }
         }
         let planets = install.archive("CMBTPLNT.LBX")?;
@@ -835,10 +934,7 @@ impl AssetAtlas {
             (24, 19),
         ] {
             let palette = monsters.decode(paint, |e| lbx::sprite_palette(e, &combat_palette))?;
-            let frames = [0, 8, 16]
-                .into_iter()
-                .map(|i| monsters.decode(entry, |e| lbx::decode_keyframe(e, &palette, i)))
-                .collect::<Result<_, _>>()?;
+            let frames = monsters.decode(entry, |e| lbx::combat_frames(e, &palette))?;
             monster_hulls.insert(entry, frames);
         }
         let officers = install.archive("OFFICER.LBX")?;
@@ -1016,8 +1112,12 @@ impl AssetAtlas {
             ground_troops,
             bomb_effects,
             battle_panel,
+            battle_space,
             battle_detail,
             battle_keys,
+            ordnance,
+            combat_effects,
+            fire_points,
             combat_hulls,
             council_room,
             council_messages,
@@ -1219,6 +1319,21 @@ impl AssetAtlas {
         let palette = council.decode(0, |e| lbx::sprite_palette(e, &base))?;
         council.decode(entry, |e| lbx::animation_frames(e, &palette))
     }
+    /// Recolor the builder’s tactical silhouette for the empire flying a captured ship.
+    pub fn captured_hull(
+        data: &Path,
+        builder: usize,
+        owner: usize,
+        picture: usize,
+    ) -> Result<Vec<RgbaImage>, AssetError> {
+        let install = Installation::open(data)?;
+        let hulls = install.archive("CMBTSHP.LBX")?;
+        let base = install.archive("FONTS.LBX")?.decode(4, read_palette)?;
+        let mut palette = hulls.decode(owner * 45 + 44, |e| lbx::sprite_palette(e, &base))?;
+        palette.copy_within(32..64, 96);
+        hulls.decode(builder * 45 + picture, |e| lbx::combat_frames(e, &palette))
+    }
+
     /// Expand only the active race or application while its discovery is on screen.
     pub fn discovery_portrait(
         dir: &Path,

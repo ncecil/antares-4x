@@ -41,6 +41,10 @@ pub struct OrbitalClass {
 }
 #[derive(Debug, Deserialize)]
 pub struct CombatHull {
+    #[serde(default)]
+    pub computer_hits: i32,
+    #[serde(default)]
+    pub shield_hits: i32,
     pub crew: u16,
     pub engines: i32,
     pub dodge: i32,
@@ -73,7 +77,11 @@ pub struct Weapon {
     #[serde(default)]
     pub sound: Option<usize>,
     #[serde(default)]
+    pub sound_offset_hz: i32,
+    #[serde(default)]
     pub rounds_per_launcher: u16,
+    #[serde(default)]
+    pub projectile_picture: Option<usize>,
     #[serde(default)]
     pub projectile_speed: i32,
     #[serde(default)]

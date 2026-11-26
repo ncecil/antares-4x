@@ -768,14 +768,22 @@ pub(super) fn survivors(
         .unwrap_or_else(|| g.battle_system(r.target).to_owned());
     let mut body = Vec::new();
     for side in [r.target.attacker, r.target.defender] {
-        if !r.ships.iter().any(|s| s.owner == side)
-            && (side != r.target.defender || r.lost_buildings.is_empty())
+        if !r
+            .ships
+            .iter()
+            .any(|s| s.captured_from.unwrap_or(s.owner) == side)
+            && (side != r.target.defender
+                || r.lost_buildings.is_empty() && r.surface_losses == SurfaceCasualties::default())
         {
             continue;
         }
         body.push(g.combatant_name(side).to_owned());
         let mut hulls = std::collections::BTreeMap::new();
-        for ship in r.ships.iter().filter(|s| s.owner == side) {
+        for ship in r
+            .ships
+            .iter()
+            .filter(|s| s.captured_from.unwrap_or(s.owner) == side)
+        {
             let class = ship
                 .hull_id
                 .as_ref()
@@ -795,13 +803,42 @@ pub(super) fn survivors(
                 labels[1], labels[2]
             ));
         }
+        for ship in r.ships.iter().filter(|s| s.captured_from == Some(side)) {
+            body.push(format!(
+                "{} captured by {}",
+                ship.name,
+                g.combatant_name(ship.owner)
+            ));
+        }
+        for ship in r.ships.iter().filter(|s| s.owner == side) {
+            if let ShipFate::Retreated(star) = ship.fate {
+                body.push(format!(
+                    "{} withdrew to {}",
+                    ship.name,
+                    g.stars()[&star].name
+                ));
+            }
+        }
         if side == r.target.defender {
+            for (name, count) in [
+                ("million population", r.surface_losses.population),
+                ("marines", r.surface_losses.marines),
+                ("armor", r.surface_losses.armor),
+            ] {
+                if count > 0 {
+                    body.push(format!("{count} {name} lost"));
+                }
+            }
             for id in &r.lost_buildings {
                 body.push(format!("{}   {} 1", c.buildings()[id].name, labels[2]));
             }
         }
     }
-    body.push(labels[if r.attacker_won { 3 } else { 4 }].clone());
+    body.push(if r.mutual_elimination {
+        "Both forces were eliminated".into()
+    } else {
+        labels[if r.attacker_won { 3 } else { 4 }].clone()
+    });
     if crate::news::strategic_notice(
         ctx,
         a,

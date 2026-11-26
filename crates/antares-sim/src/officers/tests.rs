@@ -260,6 +260,8 @@ fn captain_retreat_capture_and_survival_pods() {
         structure_damage: 0,
     };
     let mut report = BattleReport {
+        mutual_elimination: false,
+        surface_losses: Default::default(),
         target,
         attacker_won: false,
         rounds: 2,

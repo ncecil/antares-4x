@@ -119,6 +119,7 @@ fn shipyard(
 }
 pub(super) fn campaign(c: &ContentRegistry, out: &Path) -> Result<()> {
     // The setup, financing, research and every move below use campaign commands.
+    let mut orbital_earned = false;
     for seed in 1..=100 {
         let mut g = GameState::found_empire(
             c,
@@ -196,7 +197,10 @@ pub(super) fn campaign(c: &ContentRegistry, out: &Path) -> Result<()> {
             &mut g,
             c,
             home,
-            fit("Missile escort", vec![bank("nuclear_missile", 15)]),
+            fit(
+                "Missile escort",
+                vec![bank("nuclear_missile", 15), bank("nuclear_bomb", 4)],
+            ),
         )?;
         let ships = shipyard(
             &mut g,
@@ -217,7 +221,31 @@ pub(super) fn campaign(c: &ContentRegistry, out: &Path) -> Result<()> {
         if !g.is_star_in_fuel_range(c, owner, group, dest) {
             continue;
         }
-        orbital_sortie(g.clone(), c, out, group, dest)?;
+        if !orbital_earned {
+            orbital_earned = orbital_sortie(g.clone(), c, out, group, dest)?;
+        }
+        if !orbital_earned {
+            continue;
+        }
+        // The opponent can redeploy during research and construction. Rendezvous with
+        // an actual ship, so the boarding branch can produce a physical prize.
+        let Some(dest) = g
+            .fleets()
+            .values()
+            .filter(|f| f.owner != owner && f.ships.iter().any(|id| g.ships()[id].fitted.is_some()))
+            .filter_map(|f| {
+                let FleetLocation::Orbiting(star) = f.location else {
+                    return None;
+                };
+                (g.is_star_in_fuel_range(c, owner, group, star)
+                    && g.fleets()[&group].location != f.location)
+                    .then_some((f.ships.len(), star))
+            })
+            .max()
+            .map(|(_, star)| star)
+        else {
+            continue;
+        };
         order(
             &mut g,
             c,
@@ -279,19 +307,12 @@ pub(super) fn campaign(c: &ContentRegistry, out: &Path) -> Result<()> {
                             g.save_to_file(out.join("tractor.json"))?;
                         }
                         linked = true;
-                    } else if s.movement > 0 {
-                        let dir = heading(s.position, t.position);
-                        let d = DIRECTIONS[dir as usize];
-                        let xy = [s.position[0] + d[0], s.position[1] + d[1]];
-                        if s.facing != dir {
-                            action = Some(Maneuver::Turn(if (dir + 8 - s.facing) % 8 > 4 {
-                                -1
-                            } else {
-                                1
-                            }));
-                        } else if !b.ships.iter().any(|u| u.live() && u.position == xy) {
-                            action = Some(Maneuver::Move(xy));
-                        }
+                    } else if s.movement > 0
+                        && let Some(to) = b
+                            .destinations(s)
+                            .min_by_key(|to| cell_range(*to, t.position))
+                    {
+                        action = Some(Maneuver::Move(to));
                     }
                 }
                 if action.is_none() {
@@ -344,7 +365,9 @@ fn branches(mut g: GameState, c: &ContentRegistry, out: &Path) -> Result<bool> {
             println!("Boarding result {:?}", b.effects.back());
         }
     }
-    order(&mut g, c, PlayerCommand::Tactical(TacticalCommand::Finish))?;
+    if matches!(g.encounter(), Some(Encounter::Tactical(_))) {
+        order(&mut g, c, PlayerCommand::Tactical(TacticalCommand::Finish))?;
+    }
     println!("Assault result {:?}", g.encounter());
     let Some(p) = g.ships().get(&prize) else {
         return Ok(false);
@@ -370,7 +393,7 @@ fn orbital_sortie(
     out: &Path,
     fleet: FleetId,
     enemy_home: StarId,
-) -> Result<()> {
+) -> Result<bool> {
     let owner = start.player_empire();
     for col in start.colonies().values().filter(|col| {
         col.owner != owner
@@ -463,10 +486,10 @@ fn orbital_sortie(
             order(&mut g, c, PlayerCommand::AcknowledgeBattle)?;
             g.save_to_file(out.join("orbital.json"))?;
             occupation_branches(c, out, col.id)?;
-            return Ok(());
+            return Ok(true);
         }
     }
-    Err("No orbital defense fell to the commissioned escort".into())
+    Ok(false)
 }
 
 fn occupation_branches(c: &ContentRegistry, out: &Path, id: ColonyId) -> Result<()> {
@@ -556,8 +579,32 @@ fn occupation_branches(c: &ContentRegistry, out: &Path, id: ColonyId) -> Result<
                 }
                 let mut integrated = false;
                 for _ in 0..12 {
-                    let events = order(&mut g, c, PlayerCommand::EndTurn)?;
-                    let other = order(&mut replay, c, PlayerCommand::EndTurn)?;
+                    let advance = |g: &mut GameState| -> Result<Vec<TurnEvent>> {
+                        let mut events = order(g, c, PlayerCommand::EndTurn)?;
+                        while let Some(encounter) = g.encounter() {
+                            let cmd = match encounter {
+                                Encounter::Targets(ts) => PlayerCommand::DecideBattle {
+                                    target: ts[0],
+                                    engage: ts[0].attacker != g.player_empire(),
+                                },
+                                Encounter::Tactical(_) => {
+                                    PlayerCommand::Tactical(TacticalCommand::Finish)
+                                }
+                                Encounter::Result(_) => PlayerCommand::AcknowledgeBattle,
+                                Encounter::Orbit(o) => {
+                                    PlayerCommand::Orbit(if o.result.is_some() {
+                                        OrbitOrder::Continue
+                                    } else {
+                                        OrbitOrder::Refrain
+                                    })
+                                }
+                            };
+                            events.extend(order(g, c, cmd)?);
+                        }
+                        Ok(events)
+                    };
+                    let events = advance(&mut g)?;
+                    let other = advance(&mut replay)?;
                     assert_eq!(events, other);
                     assert_eq!(g, replay);
                     if events.iter().any(|e|matches!(e,TurnEvent::Occupation{message,..} if message.contains("assimilated"))){

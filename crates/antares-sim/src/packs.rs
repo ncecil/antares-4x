@@ -357,6 +357,33 @@ impl ContentRegistry {
                 size.as_table_mut().unwrap().remove("classic_layout");
             }
         }
+        // Preserve campaigns made before tactical hull internals and projectile pictures
+        // were represented in the pack. Custom values still identify a different pack.
+        let equipment: toml::Value =
+            toml::from_str(include_str!("../../../data/vanilla/equipment.toml"))
+                .map_err(|e| invalid(e.to_string()))?;
+        for (table, keys) in [
+            ("classes", &["computer_hits", "shield_hits"][..]),
+            ("weapons", &["projectile_picture", "sound_offset_hz"][..]),
+        ] {
+            for row in docs.get_mut("equipment.toml").unwrap()[table]
+                .as_array_mut()
+                .unwrap()
+            {
+                if let Some(stock) = equipment[table]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|v| v["id"] == row["id"])
+                {
+                    for &key in keys {
+                        if row.get(key) == stock.get(key) {
+                            row.as_table_mut().unwrap().remove(key);
+                        }
+                    }
+                }
+            }
+        }
         rules.legacy_review_fingerprint = fingerprint(&docs)?;
         // M8–M10 already hashed this projection. Keep all other fields (including
         // simulation indices), pack versions, and their overlay order significant.

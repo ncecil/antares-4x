@@ -48,6 +48,32 @@ pub fn show(
     let Some(&t) = targets.first() else {
         return;
     };
+    let can_divert = g
+        .monsters()
+        .forces
+        .get(&t.attacker)
+        .is_some_and(|f| f.kind == "space_dragon" && f.roaming);
+    if t.defender == g.player_empire() && !can_divert {
+        let place = t
+            .planet
+            .map(|p| g.planet_name(p, false))
+            .unwrap_or_else(|| g.battle_system(t).to_owned());
+        if crate::news::strategic_notice(
+            ctx,
+            a,
+            &place,
+            &format!(
+                "{} forces are attacking {place}.",
+                g.combatant_name(t.attacker)
+            ),
+        ) {
+            *cmd = Some(PlayerCommand::DecideBattle {
+                target: t,
+                engage: true,
+            });
+        }
+        return;
+    }
     let state = Id::new(("confirm combat", t.fleet, t.star));
     let pending = ctx
         .data(|d| d.get_temp::<BattleTarget>(state))

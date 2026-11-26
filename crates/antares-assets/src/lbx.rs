@@ -293,6 +293,28 @@ pub(crate) fn decode_keyframe(entry: &[u8], base: &Palette, index: usize) -> Res
     draw_frame(frame, &mut image.pixels)?;
     Ok(image)
 }
+/// Each facing starts with a complete hull followed by three engine-animation deltas.
+pub(crate) fn combat_frames(entry: &[u8], palette: &Palette) -> Result<Vec<RgbaImage>> {
+    let count = usize::from(
+        *entry
+            .get(6)
+            .ok_or(DecodeError("missing combat sprite header"))?,
+    )
+    .min(20);
+    let mut frames = Vec::with_capacity(count);
+    for start in (0..count).step_by(4) {
+        let mut image = decode_keyframe(entry, palette, start)?;
+        frames.push(image.clone());
+        for i in start + 1..(start + 4).min(count) {
+            draw_frame(sprite_frame(entry, palette, i)?, &mut image.pixels)?;
+            frames.push(image.clone());
+        }
+    }
+    if frames.is_empty() {
+        return Err(DecodeError("empty combat sprite"));
+    }
+    Ok(frames)
+}
 fn draw_frame(frame: SpriteFrame<'_>, pixels: &mut [u8]) -> Result<()> {
     let SpriteFrame {
         width,

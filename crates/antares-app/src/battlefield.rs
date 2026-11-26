@@ -7,37 +7,40 @@ use crate::{
 };
 use antares_sim::*;
 use eframe::egui::*;
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    time::Duration,
-};
-
-struct Flight {
-    from: Cell,
-    to: Cell,
-    started: f64,
-}
+use std::{collections::VecDeque, time::Duration};
 
 #[derive(Default)]
 pub struct Battlefield {
     selected: Option<BattleId>,
-    bank_selection: Option<(BattleId, BTreeSet<usize>)>,
+    actor: Option<BattleId>,
+    viewport: Option<([f32; 2], [f32; 2])>,
+    queue: VecDeque<BattleEffect>,
+    showing: Option<BattleEffect>,
+    sounds: Vec<CombatCue>,
+    contact_sounds: Vec<CombatCue>,
+    pub final_frame: Option<(GameState, Box<TacticalBattle>)>,
+    board_mode: bool,
+    quick: bool,
     auto: bool,
     finish: bool,
     scuttle: bool,
     history: bool,
-    choose_target: bool,
-    hide_grid: bool,
-    hide_moves: bool,
-    hide_shields: bool,
+
+    show_grid: bool,
+    show_moves: bool,
+    show_shields: bool,
     hide_warning: bool,
     fast: bool,
-    flights: BTreeMap<u32, Flight>,
     last_effect: u64,
     effect_start: f64,
     specials: bool,
     scan: bool,
     options: bool,
+    release: Option<BattleId>,
+    tools: bool,
+    contact: Option<u32>,
+    edge_time: f32,
+    warned: Option<u32>,
     detail: Option<BattleId>,
     help: Option<String>,
     boarding: bool,
@@ -49,8 +52,43 @@ pub struct Battlefield {
     pan: Vec2,
 }
 impl Battlefield {
+    pub fn take_sounds(&mut self) -> Vec<CombatCue> {
+        std::mem::take(&mut self.sounds)
+    }
+    pub fn playing(&self) -> bool {
+        self.showing.is_some() || !self.queue.is_empty()
+    }
+    fn readout<'a>(
+        &self,
+        ship: &'a BattleShip,
+        before_contact: bool,
+    ) -> (std::borrow::Cow<'a, BattleShip>, i32) {
+        let mut display = std::borrow::Cow::Borrowed(ship);
+        let mut internal = ship.internal_condition().0;
+        // Undo pending packets in reverse so a later hit cannot appear on the console early.
+        for event in self
+            .showing
+            .iter()
+            .filter(|_| before_contact)
+            .chain(self.queue.iter())
+            .rev()
+        {
+            if matches!(event.visual,BattleVisual::Shot{target,..} if target==ship.id)
+                && let Some((face, before)) = event.before_hit
+            {
+                let vessel = display.to_mut();
+                if let Some(shield) = vessel.shields.get_mut(face) {
+                    *shield = before[0];
+                }
+                vessel.armor = before[1];
+                vessel.structure = before[2];
+                internal = before[3];
+            }
+        }
+        (display, internal)
+    }
     pub fn feedback_view(&self) -> serde_json::Value {
-        serde_json::json!({"selected":self.selected, "target":self.aimed, "detail":self.detail, "banks":self.bank_selection, "options":self.options, "battle_log":self.history, "scan":self.scan})
+        serde_json::json!({"selected":self.selected, "target":self.aimed, "detail":self.detail,  "options":self.options, "battle_log":self.history, "scan":self.scan})
     }
     pub fn show(
         &mut self,
@@ -61,56 +99,95 @@ impl Battlefield {
         b: &TacticalBattle,
         animations: bool,
     ) -> (Option<PlayerCommand>, Option<MenuAction>) {
-        let Some(active) = b.active() else {
+        let Some(active) = b
+            .active()
+            .or_else(|| self.actor.and_then(|id| b.ships.get(id.0)))
+            .or_else(|| b.ships.first())
+        else {
             return (None, None);
         };
         let human = g.player_empire();
-        let friendly = active.owner == human;
+
         let mut order = None;
         let mut control = None;
         let mut menu = None;
-        if self
-            .bank_selection
-            .as_ref()
-            .is_none_or(|(id, _)| *id != active.id)
-        {
-            self.aimed = None;
-            self.boarding = false;
-            self.teleport = false;
-            self.bank_selection = Some((active.id, (0..active.banks.len()).collect()));
-            if self
-                .selected
-                .and_then(|id| b.ships.get(id.0))
-                .is_some_and(|s| s.owner == active.owner)
-            {
-                self.selected = None;
-            }
+        let entering = self.actor.is_none();
+        if entering {
+            self.last_effect = b.effects.back().map_or(0, |e| e.sequence);
         }
-        if self
+        let chosen = self
             .selected
-            .and_then(|i| b.ships.get(i.0))
-            .is_none_or(|t| !t.live())
-        {
-            self.selected = b
-                .ships
-                .iter()
-                .filter(|s| s.live() && s.owner != active.owner)
-                .min_by_key(|s| cell_range(s.position, active.position))
-                .map(|s| s.id);
-        }
-        let chosen = self.selected.and_then(|id| b.ships.get(id.0));
-        let banks = &mut self.bank_selection.as_mut().unwrap().1;
-        let legal: Vec<_> = banks
-            .iter()
-            .copied()
-            .filter(|i| chosen.is_some_and(|t| b.inspect_fire(c, active.id, *i, t.id).is_ok()))
-            .collect();
+            .and_then(|id| b.ships.get(id.0))
+            .filter(|s| s.live());
         let now = ctx.input(|i| i.time);
-        if let Some(effect) = b.effects.back()
-            && self.last_effect != effect.sequence
-        {
-            self.last_effect = effect.sequence;
+        for e in b.effects.iter().filter(|e| e.sequence > self.last_effect) {
+            self.queue.push_back(e.clone());
+        }
+        if let Some(e) = b.effects.back() {
+            self.last_effect = e.sequence;
+        }
+        let seconds = |e: Option<&BattleEffect>| {
+            let base = match e.map(|e| &e.visual) {
+                Some(BattleVisual::Notice) if e.is_some_and(|e| e.text.is_empty()) => 0.01,
+                Some(BattleVisual::Motion { .. }) => 0.075,
+                Some(BattleVisual::Transit { .. }) => 0.16,
+                Some(BattleVisual::Blast { .. }) => 0.65,
+                _ => 0.45,
+            };
+            if self.quick || !animations {
+                0.01
+            } else if self.fast {
+                base / 2.
+            } else {
+                base
+            }
+        };
+        let duration = seconds(self.showing.as_ref());
+        if now - self.effect_start >= duration * 0.4 {
+            self.sounds.append(&mut self.contact_sounds);
+        }
+        if self.showing.is_none() || now - self.effect_start >= duration {
+            self.showing = self.queue.pop_front();
+            if let Some(e) = &self.showing
+                && !self.quick
+            {
+                for cue in &e.cues {
+                    if matches!(e.visual, BattleVisual::Shot { .. })
+                        && matches!(
+                            cue,
+                            CombatCue::Impact | CombatCue::Shield | CombatCue::ShieldContact { .. }
+                        )
+                    {
+                        self.contact_sounds.push(cue.clone());
+                    } else {
+                        self.sounds.push(cue.clone());
+                    }
+                }
+            }
             self.effect_start = now;
+        }
+        let duration = seconds(self.showing.as_ref());
+        if self.showing.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(16));
+        }
+        let actor = self.showing.as_ref().and_then(|e| match e.visual {
+            BattleVisual::Shot { source, .. } => Some(source),
+            BattleVisual::Motion { ship, .. } if b.ships[ship.0].speed > 0 => Some(ship),
+            _ => self.actor,
+        });
+        let active = actor.and_then(|id| b.ships.get(id.0)).unwrap_or(active);
+        let before_contact = now - self.effect_start < duration * 0.4;
+        let (active_readout, internal) = self.readout(active, before_contact);
+        let active = active_readout.as_ref();
+        let chosen_readout = chosen.map(|t| self.readout(t, before_contact).0);
+        let chosen = chosen_readout.as_deref();
+        let friendly = active.owner == human;
+        let changed = self.actor != Some(active.id);
+        if changed {
+            self.actor = Some(active.id);
+            self.selected = None;
+            self.board_mode = false;
+            self.teleport = false;
         }
         let previous_detail = self.detail;
         let keys_open = self.detail.is_none()
@@ -119,16 +196,59 @@ impl Battlefield {
             && !self.finish
             && !self.scuttle
             && !self.history
-            && !self.choose_target;
-        let mut center = None;
+            && self.release.is_none()
+            && !self.tools;
+        if self.quick || !animations {
+            // Drain visual work in one frame. The simulation has already committed every event.
+            if self.playing() {
+                if self.quick {
+                    self.contact_sounds.clear();
+                } else {
+                    self.sounds.append(&mut self.contact_sounds);
+                    self.sounds
+                        .extend(self.queue.iter().flat_map(|e| e.cues.iter().cloned()));
+                }
+                self.sounds.push(CombatCue::EngineStop);
+            }
+            self.showing = None;
+            self.queue.clear();
+        }
+        let mut center = if let Some(e) = &self.showing {
+            self.viewport
+                .filter(|_| !matches!(e.visual, BattleVisual::Motion{ship,..} if b.ships[ship.0].speed==0))
+                .filter(|(lo, hi)| {
+                    (0..2).any(|i| (e.to[i] as f32) < lo[i] || (e.to[i] as f32) > hi[i])
+                })
+                .map(|_| e.to)
+        } else {
+            changed.then_some(active.position)
+        };
+        if entering
+            && active.owner != human
+            && human == b.target.defender
+            && let Some(home) = b
+                .ships
+                .iter()
+                .find(|s| {
+                    s.owner == human
+                        && s.live()
+                        && matches!(s.ship, CombatObject::Installation { .. })
+                })
+                .or_else(|| b.ships.iter().find(|s| s.owner == human && s.live()))
+        {
+            center = Some(home.position);
+            self.next_pilot = now + 1.;
+        }
         let mut fit = false;
         let key = |key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key));
         let battle_keys = keys_open && !self.options && !ctx.wants_keyboard_input();
         if battle_keys && key(Key::Z) {
-            self.finish = true;
+            self.quick = !self.quick;
+            self.auto = self.quick;
         }
         if battle_keys && key(Key::OpenBracket) {
             self.auto = false;
+            self.quick = false;
         }
         if battle_keys && key(Key::C) {
             center = Some(active.position);
@@ -136,180 +256,45 @@ impl Battlefield {
         if keys_open && !self.finish && (key(Key::O) || key(Key::Escape)) {
             self.options = !self.options;
         }
-        let title_height = (ctx.screen_rect().height() * 0.095).clamp(53., 80.);
-        TopBottomPanel::top("targeting console")
-            .frame(Frame::NONE.fill(Color32::from_rgb(10, 19, 30)))
-            .exact_height(title_height)
-            .show(ctx, |ui| {
-                let panel = Panel::new(ui.max_rect(), vec2(820., 54.));
-                let label = |x, y, w, h, text: &str, ink| {
-                    let r = panel.area(x, y, w, h);
-                    a.fonts[1].paint(ui.painter(), r, text, r.height() * 0.82, ink);
-                };
-                label(7., 2., 182., 23., g.battle_system(b.target), ACCENT);
-                label(
-                    7.,
-                    27.,
-                    182.,
-                    22.,
-                    &format!(
-                        "Round {} / {}",
-                        b.round,
-                        if b.nebula {
-                            "Nebula"
-                        } else if b.initiative {
-                            "Initiative"
-                        } else {
-                            "Alternating"
-                        }
-                    ),
-                    Color32::WHITE,
-                );
-                if let Some(t) = chosen {
-                    let face = t.face_hit(active.position);
-                    label(
-                        196.,
-                        27.,
-                        260.,
-                        22.,
-                        &format!(
-                            "Range {}   {} shield {}",
-                            cell_range(active.position, t.position),
-                            FACES[face],
-                            t.shields[face]
-                        ),
-                        AMBER,
-                    );
-                }
-                if display::key(
-                    ui,
-                    a,
-                    panel.area(195., 2., 260., 24.),
-                    &format!(
-                        "Target: {}",
-                        chosen.map_or("Select vessel", |t| t.name.as_str())
-                    ),
-                    true,
-                )
-                .clicked()
-                {
-                    self.choose_target = true;
-                }
-                if display::key(
-                    ui,
-                    a,
-                    panel.area(465., 9., 130., 36.),
-                    &format!("Fire ({})", legal.len()),
-                    friendly && !legal.is_empty(),
-                )
-                .clicked()
-                    && let Some(t) = chosen
-                {
-                    order = Some(Maneuver::Fire {
-                        banks: legal.clone(),
-                        target: t.id,
-                    });
-                }
-                for (x, label, step) in [(602., "Turn left", -1), (708., "Turn right", 1)] {
-                    if display::key(
-                        ui,
-                        a,
-                        panel.area(x, 9., 99., 36.),
-                        label,
-                        friendly && active.movement > 0,
-                    )
-                    .clicked()
-                    {
-                        order = Some(Maneuver::Turn(step));
-                    }
-                }
-            });
-        if self.choose_target {
-            let modal = utility_dialog(
-                ctx,
-                a,
-                "target roster",
-                "Select target",
-                vec2(370., 275.),
-                |ui| {
-                    ScrollArea::vertical()
-                        .max_height(ui.available_height() - 40.)
-                        .show(ui, |ui| {
-                            for t in b
-                                .ships
-                                .iter()
-                                .filter(|t| t.live() && t.owner != active.owner)
-                            {
-                                let (r, _) =
-                                    ui.allocate_exact_size(vec2(260., 32.), Sense::hover());
-                                ui.push_id(t.id.0, |ui| {
-                                    if display::key(ui, a, r, &t.name, true).clicked() {
-                                        self.selected = Some(t.id);
-                                        self.aimed = None;
-                                        self.choose_target = false;
-                                    }
-                                });
-                            }
-                        });
-                    action_key(ui, a, "Cancel", true).clicked()
-                },
-            );
-            if modal.inner || modal.should_close() {
-                self.choose_target = false;
-            }
+        if friendly && battle_keys && key(Key::T) {
+            order = Some(Maneuver::EndTurn);
         }
-        TopBottomPanel::bottom("tactical feedback")
-            .frame(Frame::NONE.fill(Color32::from_rgb(10, 18, 28)))
-            .exact_height(title_height * 0.7)
-            .show(ctx, |ui| {
-                let p = Panel::new(ui.max_rect(), vec2(820., 35.));
-                let next = b
-                    .order
-                    .get(1)
-                    .map(|id| format!(" / Next: {}", b.ships[id.0].name))
-                    .unwrap_or_default();
-                let actor = format!(
-                    "{}{}: {}{}",
-                    if self.auto { "Auto / " } else { "" },
-                    g.combatant_name(active.owner),
-                    active.name,
-                    next
-                );
-                let line = p.area(9., 1., 698., 16.);
-                a.fonts[1].paint_aligned(
-                    ui.painter(),
-                    line,
-                    &actor,
-                    line.height() * 0.83,
-                    ACCENT,
-                    Align::Min,
-                );
-                let feedback = if self.scan {
-                    "Scan: choose a vessel".into()
-                } else if let Some(e) = b.effects.back() {
-                    e.text.replace('_', " ")
-                } else {
-                    "Select a target to aim. Select it again to fire.".into()
-                };
-                let line = p.area(9., 18., 698., 16.);
-                a.fonts[1].paint_aligned(
-                    ui.painter(),
-                    line,
-                    &feedback,
-                    line.height() * 0.85,
-                    Color32::WHITE,
-                    Align::Min,
-                );
-                if display::key(ui, a, p.area(712., 4., 100., 28.), "Battle log", true).clicked() {
-                    self.history = true;
-                }
-            });
+        let native_scale =
+            (ctx.screen_rect().height() / 480.).min(ctx.screen_rect().width() / 640.);
         let draw_console = |ui: &mut Ui| {
-            let p = Panel::new(ui.max_rect(), vec2(640., 129.));
+            let area = ui.max_rect();
+            let size = vec2(
+                (area.height() * 640. / 129.).min(area.width()),
+                area.height(),
+            );
+            let p = Panel::new(
+                Rect::from_center_size(area.center(), size),
+                vec2(640., 129.),
+            );
             picture(ui, &a.battle_panel, p.rect);
             let portrait = p.area(15., 28., 87., 71.);
-            if let Some(tex) = hull(g, c, a, active, fold(active.facing)) {
-                display::portrait(ui, portrait.shrink(3.), active, tex);
+            picture(ui, &a.combat_effects["bar_status"][0], portrait);
+            picture(
+                ui,
+                &a.combat_effects["bar_frame"][0],
+                p.area(
+                    13.,
+                    24.,
+                    a.combat_effects["bar_frame"][0].size_vec2().x,
+                    a.combat_effects["bar_frame"][0].size_vec2().y,
+                ),
+            );
+            for (x, y, width, height) in [(114., 27., 149., 88.), (401., 27., 87., 88.)] {
+                for line in (0..height as usize).step_by(2) {
+                    ui.painter().rect_filled(
+                        p.area(x, y + line as f32, width, 1.),
+                        0.,
+                        Color32::from_rgb(12, 14, 27),
+                    );
+                }
+            }
+            if let Some(tex) = display::portrait_texture(g, c, a, active) {
+                display::portrait(ui, portrait, active, &tex);
             }
             let resp = plate(ui, portrait, "center ship", "Center active ship (C)")
                 .on_hover_text("Center active ship (C)");
@@ -320,18 +305,7 @@ impl Battlefield {
                 self.detail = Some(active.id);
             }
             p.text(ui, p.area(14., 9., 89., 14.), &active.name, 11., ACCENT);
-            ui.painter()
-                .rect_filled(p.area(15., 102., 87., 17.), 0., Color32::BLACK);
-            p.text(
-                ui,
-                p.area(14., 102., 89., 17.),
-                format!(
-                    "Move {} · {}",
-                    active.movement, HEADINGS[active.facing as usize]
-                ),
-                11.,
-                Color32::WHITE,
-            );
+            display::condition(ui, a, p, active, internal);
             let bay = p.area(114., 27., 149., 88.);
             let equipment = |ui: &mut Ui| {
                 if self.specials {
@@ -339,7 +313,17 @@ impl Battlefield {
                         ui.label("No special systems");
                     }
                     for sys in &active.specials {
-                        ui.label(sys.replace('_', " "));
+                        let response = ui.colored_label(
+                            if active.has(sys) {
+                                ACCENT
+                            } else {
+                                Color32::LIGHT_RED
+                            },
+                            crate::designer::tech_name(c, sys),
+                        );
+                        if response.interact(Sense::click()).secondary_clicked() {
+                            self.help = Some(crate::designer::description(a, c, sys).into());
+                        }
                     }
                     if (active.systems.tractor.is_some() || active.systems.stasis.is_some())
                         && action_key(ui, a, "Release link", friendly).clicked()
@@ -364,75 +348,100 @@ impl Battlefield {
                     }
                 } else {
                     for (i, bank) in active.banks.iter().enumerate() {
-                        let enabled = banks.contains(&i);
-                        let name = bank.fit.weapon.replace('_', " ");
-                        let state = if bank.working == 0 {
-                            "Damaged".into()
-                        } else if bank.recharge > 0 {
-                            format!("Recharge {}", bank.recharge)
-                        } else if !bank.ready {
-                            "Fired".into()
-                        } else if let Some(t) = chosen {
-                            b.inspect_fire(c, active.id, i, t.id)
-                                .map_or_else(|e| e.to_string(), |_| "Ready".into())
+                        let aimed =
+                            chosen.is_some_and(|t| b.inspect_fire(c, active.id, i, t.id).is_ok());
+                        let kind = c
+                            .equipment
+                            .weapons
+                            .iter()
+                            .find(|w| w.id == bank.fit.weapon)
+                            .map(|w| w.kind);
+                        let available = kind.map_or(bank.working, |kind| bank.available(kind));
+                        let ink = if bank.working == 0 || bank.selection == BankSelection::Off {
+                            Color32::LIGHT_RED
+                        } else if !bank.ready
+                            || available == 0
+                            || bank.selection == BankSelection::Standby
+                        {
+                            Color32::YELLOW
+                        } else if aimed {
+                            Color32::GREEN
                         } else {
-                            "Ready".into()
+                            Color32::from_rgb(73, 172, 57)
                         };
-                        let ammo = if bank.fit.ammunition > 0 {
-                            format!(" · {} ammo", bank.ammunition)
+                        let ammo = if kind == Some(WeaponKind::Torpedo) && bank.recharge > 0 {
+                            format!(" {} turns", bank.recharge)
+                        } else if kind == Some(WeaponKind::Craft) {
+                            format!(" ×{available}")
+                        } else if bank.fit.ammunition > 0
+                            || kind == Some(WeaponKind::Bomb)
+                            || bank.fit.weapon == "anti_missile_rockets"
+                        {
+                            format!(" ×{}", bank.ammunition)
                         } else {
                             String::new()
                         };
-                        let info = format!("{:?} · {state}{ammo}", bank.fit.arc);
-                        let h = (bay.height() / 5.0).clamp(18., 30.);
+                        let info = format!(
+                            "{} · {} installed · {} rounds",
+                            crate::designer::bank_summary(c, &bank.fit),
+                            bank.fit.count,
+                            if kind == Some(WeaponKind::Craft) {
+                                u32::from(available)
+                            } else {
+                                bank.ammunition
+                            }
+                        );
+                        let h = bay.height() / 7.;
                         let (field, _) =
                             ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
-                        let caption = format!("{} x {name}", bank.working);
+                        let mount = if bank.fit.modifications & 2 != 0 {
+                            "Hv "
+                        } else if bank.fit.modifications & 4 != 0 {
+                            "Pd "
+                        } else {
+                            ""
+                        };
+                        let arc = match bank.fit.arc {
+                            FiringArc::Forward => "F",
+                            FiringArc::ForwardExtended => "FX",
+                            FiringArc::Aft => "A",
+                            FiringArc::AftExtended => "AX",
+                            FiringArc::Left => "L",
+                            FiringArc::Right => "R",
+                            FiringArc::All => "360",
+                        };
+                        let caption = format!(
+                            "{} {}{} ({}){}",
+                            if bank.ready && bank.selection == BankSelection::Ready {
+                                available
+                            } else {
+                                0
+                            },
+                            mount,
+                            a.weapon_name(&bank.fit.weapon, available),
+                            arc,
+                            ammo
+                        );
+                        let name = a.weapon_name(&bank.fit.weapon, available);
                         let r = plate(ui, field, i, &caption).on_hover_text(&info);
-                        let lamp = Rect::from_center_size(
-                            pos2(field.left() + 6., field.center().y),
-                            Vec2::splat(7.),
-                        );
-                        ui.painter().rect_filled(
-                            lamp,
-                            1.,
-                            if enabled { ACCENT } else { Color32::DARK_GRAY },
-                        );
-                        let text_rect = Rect::from_min_max(field.min + vec2(14., 0.), field.max);
                         a.fonts[1].paint_aligned(
                             ui.painter(),
-                            text_rect,
+                            field,
                             &caption,
-                            h * 0.78,
-                            Color32::WHITE,
+                            h * 0.82,
+                            ink,
                             Align::Min,
                         );
-                        if r.clicked() {
-                            if enabled {
-                                banks.remove(&i);
-                            } else {
-                                banks.insert(i);
-                            }
+                        if friendly && r.clicked() {
+                            order = Some(Maneuver::CycleBank(i));
                         }
                         if r.secondary_clicked() {
                             let desc = crate::designer::description(a, c, &bank.fit.weapon);
                             self.help = Some(format!("{name}\n{info}\n{desc}"));
                         }
-                        let (row, _) =
-                            ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
-                        a.fonts[1].paint_aligned(
-                            ui.painter(),
-                            row,
-                            &info.replace(" · ", " / "),
-                            h * 0.7,
-                            if state == "Ready" { ACCENT } else { AMBER },
-                            Align::Min,
-                        );
                     }
                     for salvo in &b.projectiles {
-                        if let Some(bank) = banks
-                            .iter()
-                            .copied()
+                        if let Some(bank) = (0..active.banks.len())
                             .find(|i| b.can_intercept(c, active.id, *i, salvo))
                             && action_key(ui, a, &format!("Intercept salvo {}", salvo.id), friendly)
                                 .clicked()
@@ -460,7 +469,7 @@ impl Battlefield {
                     273.,
                     41.,
                     "Board selected target",
-                    friendly && chosen.is_some_and(|t| b.can_board(active.id, t.id)),
+                    friendly && active.crew > 0 && !active.systems.boarded,
                     false,
                 ),
                 (
@@ -470,13 +479,7 @@ impl Battlefield {
                     friendly && b.can_retreat(active),
                     false,
                 ),
-                (
-                    273.,
-                    69.,
-                    "Wait · delay active ship",
-                    friendly && !active.waited && b.order.len() > 1,
-                    false,
-                ),
+                (273., 69., "Wait · delay active ship", friendly, false),
                 (337., 69., "Done · end this activation", friendly, false),
                 (298., 97., "Options (O)", true, self.options),
             ]
@@ -493,7 +496,11 @@ impl Battlefield {
                     picture(ui, &pair[1], rect);
                 }
                 if r.secondary_clicked() {
-                    self.help = Some(label.to_owned());
+                    if i == 8 {
+                        self.tools = true;
+                    } else {
+                        self.help = Some(label.to_owned());
+                    }
                 }
                 let shortcut = match i {
                     2 => Some(Key::A),
@@ -510,12 +517,17 @@ impl Battlefield {
                         1 => self.specials = true,
                         2 => {
                             self.auto = !self.auto;
+                            self.quick = false;
                             self.next_pilot = now + 0.7;
                             self.scan = false;
                         }
-                        3 => self.scan = !self.scan,
+                        3 => {
+                            self.scan = !self.scan;
+                            self.board_mode = false;
+                        }
                         4 => {
-                            self.boarding = true;
+                            self.board_mode = !self.board_mode;
+                            self.scan = false;
                             self.party = active.crew.div_ceil(2);
                         }
                         5 => order = Some(Maneuver::Retreat),
@@ -525,29 +537,95 @@ impl Battlefield {
                     }
                 }
             }
-            p.text(ui, p.area(400., 9., 90., 15.), "Systems", 12., ACCENT);
-            for (i, line) in [
-                format!("Armor {}/{}", active.armor, active.armor_max),
-                format!("Hull {}/{}", active.structure, active.structure_max),
-                format!("Drive {}/{}", active.engines, active.engines_max),
-                format!("Crew {}", active.crew),
-                format!("Shield {}", active.shields[0]),
-            ]
-            .iter()
-            .enumerate()
+            if let Some(group) = self
+                .contact
+                .and_then(|id| b.projectiles.iter().find(|p| p.id == id))
             {
+                p.text(ui, p.area(400., 9., 90., 15.), "Ordnance", 12., ACCENT);
+                let w = c.equipment.weapons.iter().find(|w| w.id == group.weapon);
+                let speed = w.map_or(0, |w| {
+                    w.projectile_speed
+                        + i32::from(group.mods & 4096 != 0) * 4
+                        + if w.kind == WeaponKind::Torpedo {
+                            0
+                        } else {
+                            b.ships[group.source.0].systems.drive_bonus
+                        }
+                });
+                for (i, line) in [
+                    a.weapon_name(&group.weapon, group.count).into(),
+                    format!("Count {}", group.count),
+                    format!("Speed {speed}"),
+                    if group.craft {
+                        if group.returning {
+                            "Returning".into()
+                        } else {
+                            let total: u8 = match group.weapon.as_str() {
+                                "fighter_bays" => 4,
+                                "heavy_fighter_bays" => 2,
+                                _ => 1,
+                            };
+                            format!("Strikes left {}", total.saturating_sub(group.passes))
+                        }
+                    } else {
+                        format!("Travel {}", (speed - group.travel_spent).max(0))
+                    },
+                    b.ships[group.target.0].name.clone(),
+                ]
+                .iter()
+                .enumerate()
+                {
+                    p.text(
+                        ui,
+                        p.area(400., 28. + i as f32 * 14., 89., 13.),
+                        line,
+                        11.,
+                        Color32::WHITE,
+                    );
+                }
+            } else if let Some(t) = chosen {
+                p.text(ui, p.area(400., 9., 90., 15.), &t.name, 12., ACCENT);
+                let target_rect = p.area(403., 27., 84., 53.);
+                picture(ui, &a.combat_effects["bar_status"][0], target_rect);
+                if let Some(tex) = display::portrait_texture(g, c, a, t) {
+                    display::portrait(ui, target_rect, t, &tex);
+                }
                 p.text(
                     ui,
-                    p.area(400., 27. + i as f32 * 13., 89., 13.),
-                    line,
+                    p.area(400., 82., 90., 15.),
+                    format!("Armor {}", t.armor),
+                    11.,
+                    Color32::LIGHT_BLUE,
+                );
+                p.text(
+                    ui,
+                    p.area(400., 98., 90., 15.),
+                    format!("Structure {}", t.structure),
                     11.,
                     Color32::WHITE,
                 );
+            } else {
+                display::systems(ui, a, p, active);
             }
             let map = p.area(499., 10., 123., 105.);
             let unit = map.size() / vec2(b.size[0] as f32, b.size[1] as f32);
             let loc =
                 |xy: Cell| map.min + (vec2(xy[0] as f32, xy[1] as f32) + Vec2::splat(0.5)) * unit;
+            if let Some((lo, hi)) = self.viewport {
+                let marker = Rect::from_min_max(
+                    map.min + vec2(lo[0], lo[1]) * unit,
+                    map.min + vec2(hi[0], hi[1]) * unit,
+                )
+                .intersect(map);
+                if marker.is_positive() {
+                    ui.painter().rect_stroke(
+                        marker,
+                        0.,
+                        Stroke::new(1_f32, Color32::DARK_GRAY),
+                        StrokeKind::Inside,
+                    );
+                }
+            }
             for ship in b.ships.iter().filter(|s| s.live()) {
                 ui.painter().circle_filled(
                     loc(ship.position),
@@ -566,6 +644,13 @@ impl Battlefield {
                     .filter(|p| p.target == active.id && !p.returning && p.intercepting.is_none())
                     .min_by_key(|p| cell_range(p.position, active.position))
             {
+                if friendly
+                    && self.warned != Some(incoming.id)
+                    && cell_range(incoming.position, active.position) <= 3
+                {
+                    self.warned = Some(incoming.id);
+                    self.sounds.push(CombatCue::Sample(41));
+                }
                 let line =
                     Rect::from_min_size(map.left_bottom() - vec2(0., 17.), vec2(map.width(), 17.));
                 ui.painter().rect_filled(line, 0., Color32::BLACK);
@@ -591,17 +676,31 @@ impl Battlefield {
         };
         TopBottomPanel::bottom("battle console")
             .frame(Frame::NONE.fill(Color32::BLACK))
-            .exact_height((ctx.screen_rect().height() * 0.26).clamp(140., 255.))
+            .exact_height(
+                (ctx.screen_rect().height() / 480.).min(ctx.screen_rect().width() / 640.) * 129.,
+            )
             .show(ctx, draw_console);
-        if self.options {
-            let m = Modal::new("battle options".into())
-                .frame(Frame::NONE.fill(Color32::from_rgb(15, 24, 30)))
+        let slide = ctx.animate_bool_with_time(
+            "tactical options slide".into(),
+            self.options,
+            if animations { 0.30 } else { 0. },
+        );
+        if slide > 0. {
+            let size = a.battle_options.size_vec2() * native_scale;
+            let screen = ctx.screen_rect();
+            let position = pos2(
+                screen.center().x + 12. * native_scale - size.x / 2.,
+                screen.bottom() - size.y * slide,
+            );
+            Area::new("battle options".into())
+                .fixed_pos(position)
+                .constrain(false)
+                .order(Order::Foreground)
                 .show(ctx, |ui| {
                     let tex = &a.battle_options;
-                    let scale = (ctx.screen_rect().height() / 350.).clamp(1., 2.);
+                    let scale = native_scale;
                     let size = tex.size_vec2();
-                    let (full, _) =
-                        ui.allocate_exact_size(vec2(size.x + 130., size.y) * scale, Sense::hover());
+                    let (full, _) = ui.allocate_exact_size(size * scale, Sense::hover());
                     let rect = Rect::from_min_size(full.min, size * scale);
                     picture(ui, tex, rect);
                     let panel = Panel::new(rect, tex.size_vec2());
@@ -644,9 +743,9 @@ impl Battlefield {
                         let on = [
                             !self.hide_warning,
                             self.fast,
-                            !self.hide_moves,
-                            !self.hide_shields,
-                            !self.hide_grid,
+                            self.show_moves,
+                            self.show_shields,
+                            self.show_grid,
                         ][i];
                         picture(
                             ui,
@@ -664,19 +763,34 @@ impl Battlefield {
                             match i {
                                 0 => self.hide_warning = on,
                                 1 => self.fast = !on,
-                                2 => self.hide_moves = on,
-                                3 => self.hide_shields = on,
-                                _ => self.hide_grid = on,
+                                2 => self.show_moves = !on,
+                                3 => self.show_shields = !on,
+                                _ => self.show_grid = !on,
                             }
                         }
                     }
-                    let extras = Panel::new(
-                        Rect::from_min_max(rect.right_top(), full.max),
-                        vec2(130., size.y),
-                    );
-                    for (i, label) in ["Fit view", "Resolve battle", "Save", "Load", "Return"]
-                        .into_iter()
-                        .enumerate()
+                });
+        }
+        if self.tools {
+            let m = utility_dialog(
+                ctx,
+                a,
+                "battle tools",
+                "Battle controls",
+                vec2(220., 260.),
+                |ui| {
+                    let rect = ui.max_rect().shrink2(vec2(16., 28.));
+                    let extras = Panel::new(rect, vec2(130., 200.));
+                    for (i, label) in [
+                        "Fit view",
+                        "Resolve battle",
+                        "Save",
+                        "Load",
+                        "Battle log",
+                        "Return",
+                    ]
+                    .into_iter()
+                    .enumerate()
                     {
                         if display::key(
                             ui,
@@ -692,14 +806,39 @@ impl Battlefield {
                                 1 => self.finish = true,
                                 2 => menu = Some(MenuAction::Save),
                                 3 => menu = Some(MenuAction::Load),
+                                4 => self.history = true,
                                 _ => {}
                             }
-                            self.options = false;
+                            self.tools = false;
                         }
                     }
-                });
+                },
+            );
             if m.should_close() {
-                self.options = false;
+                self.tools = false;
+            }
+        }
+        if let Some(target) = self.release {
+            let m = utility_dialog(
+                ctx,
+                a,
+                "release stasis",
+                "Release stasis field?",
+                vec2(310., 150.),
+                |ui| {
+                    ui.horizontal(|ui| {
+                        if action_key(ui, a, "Release", true).clicked() {
+                            order = Some(Maneuver::ReleaseStasis(target));
+                            true
+                        } else {
+                            action_key(ui, a, "Cancel", true).clicked()
+                        }
+                    })
+                    .inner
+                },
+            );
+            if m.inner || m.should_close() {
+                self.release = None;
             }
         }
         if self.finish || self.scuttle {
@@ -740,7 +879,7 @@ impl Battlefield {
                             if b.effects.is_empty() {
                                 ui.label("No combat events yet");
                             }
-                            for e in b.effects.iter().rev() {
+                            for e in b.effects.iter().rev().filter(|e| !e.text.is_empty()) {
                                 ui.label(e.text.replace('_', " "));
                             }
                         });
@@ -761,7 +900,7 @@ impl Battlefield {
                 &format!("Board {}", t.name),
                 vec2(420., 195.),
                 |ui| {
-                    ui.add(Slider::new(&mut self.party, 1..=active.crew.div_ceil(2)).text("Crew"));
+                    ui.add(Slider::new(&mut self.party, 0..=active.crew.div_ceil(2)).text("Crew"));
                     ui.horizontal(|ui| {
                         for (label, raid) in [("Raid", true), ("Capture", false)] {
                             if action_key(ui, a, label, true).clicked() {
@@ -791,23 +930,23 @@ impl Battlefield {
             if self.zoom == 0. {
                 self.zoom = 1.
             }
-            if response.hovered() {
+            if response.hovered() && ui.input(|i| i.smooth_scroll_delta.y) != 0. {
                 self.zoom = (self.zoom * (ui.input(|i| i.smooth_scroll_delta.y) * 0.004).exp())
-                    .clamp(0.5, 4.);
+                    .clamp(0.05, 4.);
             }
-            let unit = (r.width() / (b.size[0] + 1) as f32)
-                .min(r.height() / (b.size[1] + 1) as f32)
-                * self.zoom;
+            let native = (r.height() / 351.).min(r.width() / 640.);
+            let unit = 20. * native * self.zoom;
             let midpoint = vec2((b.size[0] - 1) as f32, (b.size[1] - 1) as f32) * 0.5;
             if let Some(xy) = center {
                 self.pan = (midpoint - vec2(xy[0] as f32, xy[1] as f32)) * unit;
             }
             if fit {
-                self.zoom = 1.;
+                self.zoom = (r.width() / b.size[0] as f32).min(r.height() / b.size[1] as f32)
+                    / (20. * native);
                 self.pan = Vec2::ZERO;
                 ctx.request_repaint();
             }
-            if response.is_pointer_button_down_on()
+            if !response.dragged()
                 && let Some(pt) = response.hover_pos()
             {
                 let margin = 14.;
@@ -820,18 +959,65 @@ impl Battlefield {
                     }
                 }
                 if direction != Vec2::ZERO {
-                    self.pan += direction * unit * 7. * ui.input(|i| i.stable_dt.min(0.05));
+                    let dt = ui.input(|i| i.stable_dt.min(0.05));
+                    self.edge_time = (self.edge_time + dt).min(1.);
+                    self.pan += direction * unit * (4. + self.edge_time * 12.) * dt;
                     ctx.request_repaint_after(Duration::from_millis(16));
+                } else {
+                    self.edge_time = 0.;
                 }
             }
+            let bounds = vec2(b.size[0] as f32, b.size[1] as f32) * unit * 0.5;
+            self.pan = self.pan.clamp(-bounds, bounds);
             let origin = r.center() + self.pan
                 - vec2((b.size[0] - 1) as f32, (b.size[1] - 1) as f32) * unit / 2.;
             let at = |xy: Cell| origin + vec2(xy[0] as f32, xy[1] as f32) * unit;
-            a.backdrop(&p, r, self.pan * 0.1);
+            self.viewport = Some((
+                ((r.min - origin) / unit).into(),
+                ((r.max - origin) / unit).into(),
+            ));
+            let xy = response.hover_pos().map(|pt| {
+                let v = (pt - origin) / unit;
+                [v.x.round() as i32, v.y.round() as i32]
+            });
+            let hovered = xy.and_then(|at| b.ships.iter().find(|s| s.live() && s.occupies(at)));
+            let contact = xy.and_then(|xy| b.projectiles.iter().find(|p| p.position == xy));
+            if self.contact != contact.map(|p| p.id) {
+                self.contact = contact.map(|p| p.id);
+                ctx.request_repaint();
+            }
+            if !self.boarding && self.detail.is_none() {
+                let next = hovered.map(|s| s.id);
+                if self.selected != next {
+                    self.selected = next;
+                    ctx.request_repaint();
+                }
+            }
+            let scale = unit / 20.;
+            for (idx, depth) in [(usize::from(b.nebula) * 3, 0.15), (1, 0.32), (2, 0.55)] {
+                let tex = &a.battle_space[idx];
+                let tile = tex.size_vec2() * scale;
+                let offset = self.pan * depth;
+                let first = r.min
+                    + vec2(
+                        offset.x.rem_euclid(tile.x) - tile.x,
+                        offset.y.rem_euclid(tile.y) - tile.y,
+                    );
+                for y in 0..=(r.height() / tile.y).ceil() as i32 + 1 {
+                    for x in 0..=(r.width() / tile.x).ceil() as i32 + 1 {
+                        p.image(
+                            tex.id(),
+                            Rect::from_min_size(first + tile * vec2(x as f32, y as f32), tile),
+                            crate::art::UV,
+                            Color32::WHITE,
+                        );
+                    }
+                }
+            }
             if let Some(center) = b.antares_planet {
                 let rect = Rect::from_center_size(
-                    at(center) + vec2(unit / 2., 0.),
-                    vec2(2. * unit, 3. * unit),
+                    at(center) + Vec2::splat(2.5 * unit),
+                    a.antares_planet.size_vec2() * (unit/20.),
                 );
                 p.image(
                     a.antares_planet.id(),
@@ -840,7 +1026,7 @@ impl Battlefield {
                     Color32::WHITE,
                 );
             }
-            if !self.hide_grid {
+            if self.show_grid {
                 for x in 0..b.size[0] {
                     let v = at([x, 0]) - Vec2::splat(unit / 2.);
                     p.line_segment(
@@ -856,55 +1042,112 @@ impl Battlefield {
                     );
                 }
             }
-            let d = DIRECTIONS[active.facing as usize];
-            let mut reachable = BTreeSet::new();
-            for n in 1..=active.movement {
-                let xy = [active.position[0] + d[0] * n, active.position[1] + d[1] * n];
-                if xy[0] < 0
-                    || xy[1] < 0
-                    || xy[0] >= b.size[0]
-                    || xy[1] >= b.size[1]
-                    || !b.open_cell(xy)
-                {
-                    break;
-                }
-                reachable.insert(xy);
-                if friendly && !self.hide_moves {
+            if friendly && self.show_moves {
+                for xy in b.destinations(active) {
                     p.rect_filled(
                         Rect::from_center_size(at(xy), Vec2::splat(unit - 1.)),
-                        1.,
-                        Color32::from_rgba_unmultiplied(68, 174, 144, 60),
+                        0.,
+                        Color32::from_rgba_unmultiplied(89, 128, 161, 45),
                     );
                 }
             }
-            for s in b.ships.iter().filter(|s| s.live()) {
-                let pt = at(s.position);
+            if let Some(t)=hovered{
+                if self.scan{ctx.set_cursor_icon(CursorIcon::Help);}
+                else if self.board_mode{ctx.set_cursor_icon(if b.can_board(active.id,t.id){CursorIcon::PointingHand}else{CursorIcon::NotAllowed});}
+            }
+            if friendly && !self.scan && !self.board_mode && let Some(cell) = xy {
+                if hovered.is_none() && b.move_cost(active, cell).is_some() {
+                    let size = active.width() as f32;
+                    let cursor=match active.width(){1=>"move_small",2=>"move_medium",_=>"move_large"};
+                    if let Some(frames)=a.combat_effects.get(cursor){
+                        let frame=&frames[((now*9.) as usize)%frames.len()];
+                        p.image(frame.id(),Rect::from_center_size(at(cell)+Vec2::splat((size-1.)*unit/2.),frame.size_vec2()*unit/20.),crate::art::UV,Color32::WHITE);
+                    }
+                } else if let Some(t) = hovered
+                    && (0..active.banks.len())
+                        .any(|i| b.inspect_fire(c, active.id, i, t.id).is_ok())
+                {
+                    ctx.set_cursor_icon(CursorIcon::Crosshair);
+                }else if hovered.is_none() || hovered.is_some_and(|t|t.owner!=active.owner){ctx.set_cursor_icon(CursorIcon::NotAllowed);}
+            }
+            for s in &b.ships {
+                let mut upcoming = self.showing.iter().chain(self.queue.iter());
+                let exploding = upcoming
+                    .clone()
+                    .any(|e| matches!(e.visual,BattleVisual::Blast{victim,..} if victim==s.id));
+                if !s.live() && !exploding {
+                    continue;
+                }
+                let motion = upcoming
+                    .find(|e| matches!(e.visual,BattleVisual::Motion{ship,..} if ship==s.id));
+                let (location, direction) = if let Some(m) = motion
+                    && let BattleVisual::Motion { before, after, .. } = m.visual
+                {
+                    let phase = if self
+                        .showing
+                        .as_ref()
+                        .is_some_and(|e| e.sequence == m.sequence)
+                    {
+                        ((now - self.effect_start) / duration).clamp(0., 1.) as f32
+                    } else {
+                        0.
+                    };
+                    (
+                        at(m.from).lerp(at(m.to), phase),
+                        if phase < 0.5 { before } else { after },
+                    )
+                } else {
+                    (at(s.position), s.facing)
+                };
+                let pt = location + Vec2::splat((s.width() - 1) as f32 * unit / 2.);
                 let col = if s.owner == human {
                     ACCENT
                 } else {
                     Color32::from_rgb(250, 140, 105)
                 };
-                let size = unit * (0.85 + 0.10 * s.hull as f32);
-                let folded = fold(s.facing);
+
+                let phase = if animations {
+                    ((now * 7.) as usize + s.id.0) % 4
+                } else {
+                    0
+                };
+                let folded = fold(direction) + phase;
                 let Some(tex) = hull(g, c, a, s, folded) else {
                     continue;
                 };
-                let ratio = tex.size_vec2() / tex.size_vec2().max_elem();
-                let x = if (3..=6).contains(&s.facing) {
+                let sprite = tex.size_vec2() * unit / 20.;
+                let size = sprite.max_elem();
+                let x = if (5..=12).contains(&direction) {
                     [1., 0.]
                 } else {
                     [0., 1.]
                 };
-                let y = if s.facing > 4 { [1., 0.] } else { [0., 1.] };
+                let y = if direction < 8 && direction > 0 {
+                    [1., 0.]
+                } else {
+                    [0., 1.]
+                };
                 p.image(
                     tex.id(),
-                    Rect::from_center_size(pt, ratio * size),
+                    Rect::from_center_size(pt, sprite),
                     Rect {
                         min: pos2(x[0], y[0]),
                         max: pos2(x[1], y[1]),
                     },
-                    Color32::WHITE,
+                    if s.systems.cloaked {
+                        Color32::from_white_alpha(90)
+                    } else {
+                        Color32::WHITE
+                    },
                 );
+                let overlay= if b.ships.iter().any(|caster|caster.systems.stasis==Some(s.id)) { Some("stasis_ball") }
+                    else if s.systems.web>0 {Some("web_field")}
+                    else if s.systems.gravity_source.is_some(){Some("black_hole_generator")}
+                    else if s.systems.cloaked{Some("cloak")}else{None};
+                if let Some(frames)=overlay.and_then(|k|a.combat_effects.get(k)) {
+                    let img=&frames[((now*8.) as usize)%frames.len()];
+                    p.image(img.id(),Rect::from_center_size(pt,Vec2::splat(size.max(unit)*1.15)),crate::art::UV,Color32::from_white_alpha(148));
+                }
                 if s.id == active.id || Some(s.id) == self.selected {
                     p.circle_stroke(
                         pt,
@@ -912,7 +1155,7 @@ impl Battlefield {
                         Stroke::new(if s.id == active.id { 2.5_f32 } else { 1.2_f32 }, col),
                     );
                 }
-                if !self.hide_shields && s.shield_max > 0 {
+                if self.show_shields && s.shield_max > 0 {
                     display::shields(&p, s, pt, size * 0.65);
                 }
                 if s.status == TacticalStatus::Withdrawing {
@@ -922,34 +1165,6 @@ impl Battlefield {
                         "Withdrawing",
                         FontId::proportional(13.),
                         AMBER,
-                    );
-                }
-                let nose = DIRECTIONS[s.facing as usize];
-                p.circle_filled(
-                    pt + vec2(nose[0] as f32, nose[1] as f32).normalized() * size * 0.58,
-                    2.5,
-                    col,
-                );
-                let hovered = response.hover_pos().and_then(|xy| {
-                    b.ships
-                        .iter()
-                        .find(|other| other.live() && at(other.position).distance(xy) < unit * 0.48)
-                });
-                let crowded = b.ships.iter().any(|other| {
-                    other.live() && other.id != s.id && cell_range(other.position, s.position) <= 2
-                });
-                let show_name = !crowded
-                    || hovered.map_or(s.id == active.id, |over| {
-                        over.id == s.id
-                            || s.id == active.id && cell_range(over.position, s.position) > 3
-                    });
-                if unit >= 20. && show_name {
-                    p.text(
-                        pt + vec2(0., size * 0.55),
-                        Align2::CENTER_TOP,
-                        &s.name,
-                        FontId::proportional((unit * 0.36).clamp(11., 18.)),
-                        col,
                     );
                 }
             }
@@ -966,31 +1181,13 @@ impl Battlefield {
                     }
                 }
             }
-            self.flights
-                .retain(|id, _| b.projectiles.iter().any(|salvo| salvo.id == *id));
             for salvo in &b.projectiles {
-                let flight = self.flights.entry(salvo.id).or_insert(Flight {
-                    from: salvo.position,
-                    to: salvo.position,
-                    started: now,
-                });
-                if flight.to != salvo.position {
-                    *flight = Flight {
-                        from: flight.to,
-                        to: salvo.position,
-                        started: now,
-                    };
+                if self.queue.iter().any(|e| matches!(e.visual, BattleVisual::Launch{group,..} if group==salvo.id)) ||
+                    self.showing.as_ref().is_some_and(|e| matches!(e.visual, BattleVisual::Transit{group,..}|BattleVisual::Launch{group,..} if group==salvo.id)) {
+                    continue;
                 }
-                let travel = if self.fast { 0.2 } else { 0.55 };
-                let phase = if animations {
-                    ((now - flight.started) / travel).clamp(0., 1.) as f32
-                } else {
-                    1.
-                };
-                let p0 = at(flight.from).lerp(at(flight.to), phase);
-                if phase < 1. && flight.from != flight.to {
-                    ctx.request_repaint_after(Duration::from_millis(16));
-                }
+                let position=self.queue.iter().find_map(|e| match e.visual{BattleVisual::Transit{group,..} if group==salvo.id=>Some(e.from), _=>None}).unwrap_or(salvo.position);
+                let p0=at(position);
                 let dest = salvo
                     .intercepting
                     .and_then(|id| {
@@ -1001,12 +1198,25 @@ impl Battlefield {
                     })
                     .unwrap_or(b.ships[salvo.target.0].position);
                 let direction = (at(dest) - p0).normalized();
-                p.arrow(
-                    p0 - direction * 9.,
-                    direction * 15.,
-                    Stroke::new(2.6_f32, AMBER),
-                );
-                p.circle_filled(p0, 2.5, Color32::WHITE);
+                if !display::draw_ordnance(
+                    &p,
+                    a,
+                    c,
+                    &salvo.weapon,
+                    salvo.count,
+                    !g.turn().is_multiple_of(2),
+                    heading(position, dest),
+                    p0,
+                    (now * 10.) as usize,
+                    unit,
+                ) {
+                    p.arrow(
+                        p0 - direction * 9.,
+                        direction * 15.,
+                        Stroke::new(2.6_f32, AMBER),
+                    );
+                    p.circle_filled(p0, 2.5, Color32::WHITE);
+                }
                 if response
                     .hover_pos()
                     .is_some_and(|xy| xy.distance(p0) < unit * 0.6)
@@ -1032,81 +1242,75 @@ impl Battlefield {
                     AMBER,
                 );
             }
-            let duration = if self.fast { 0.38 } else { 0.85 };
-            let elapsed = now - self.effect_start;
-            if let Some(e) = b.effects.back()
-                && let Some(hits) = e.hits
-                && elapsed < duration
-            {
-                let origin = at(e.from);
-                let target = at(e.to);
-                if animations {
-                    let phase = (elapsed / duration) as f32;
-                    let radius = unit * (0.25 + 0.5 * phase);
-                    let tint = if hits == 0 {
-                        Color32::LIGHT_GRAY
-                    } else {
-                        AMBER
-                    };
-                    let end = if hits == 0 {
-                        target + Vec2::splat(unit * 0.52)
-                    } else {
-                        target
-                    };
-                    p.line_segment([origin, end], Stroke::new(1.8_f32, tint));
-                    if hits > 0 {
-                        p.circle_stroke(target, radius, Stroke::new(2_f32, AMBER));
-                    }
-                    ctx.request_repaint_after(Duration::from_millis(32));
+
+            if let Some(e) = &self.showing {
+                let phase = ((now - self.effect_start) / duration).clamp(0., 1.) as f32;
+                display::CombatFrame {
+                    painter: &p,
+                    art: a,
+                    game: g,
+                    content: c,
+                    battle: b,
+                    unit,
                 }
-                p.text(
-                    target - vec2(0., unit * 0.7),
-                    Align2::CENTER_BOTTOM,
-                    if hits == 0 {
-                        "Miss".into()
-                    } else {
-                        format!("{hits} hit{}", if hits == 1 { "" } else { "s" })
-                    },
-                    FontId::proportional(15.),
-                    Color32::WHITE,
-                );
-                ctx.request_repaint_after(Duration::from_secs_f64((duration - elapsed).max(0.01)));
+                .effect(e, at, phase);
             }
-            if (response.clicked() || response.secondary_clicked())
+            if !self.options
+                && keys_open
+                && !self.playing()
+                && (response.clicked() || response.secondary_clicked())
                 && let Some(pt) = response.interact_pointer_pos()
             {
                 let cell = (pt - origin) / unit;
                 let xy = [cell.x.round() as i32, cell.y.round() as i32];
-                if let Some(s) = b.ships.iter().find(|s| s.live() && s.position == xy) {
-                    if self.scan || response.secondary_clicked() {
-                        self.detail = Some(s.id);
-                        self.scan = false;
-                    } else if friendly
-                        && s.owner != active.owner
-                        && self.aimed == Some(s.id)
-                        && self.selected == Some(s.id)
-                        && !legal.is_empty()
+                if response.secondary_clicked() && friendly {
+                    if active.current_speed() > 0 {
+                        order = Some(Maneuver::Face(xy));
+                    }
+                } else if let Some(group) = contact
+                    && !self.scan
+                {
+                    if let Some(bank) =
+                        (0..active.banks.len()).find(|n| b.can_intercept(c, active.id, *n, group))
                     {
-                        order = Some(Maneuver::Fire {
-                            banks: legal.clone(),
-                            target: s.id,
+                        order = Some(Maneuver::Intercept {
+                            bank,
+                            projectile: group.id,
                         });
-                    } else if s.owner != active.owner {
-                        self.selected = Some(s.id);
-                        self.aimed = Some(s.id);
-                    } else {
-                        self.detail = Some(s.id);
                     }
-                } else if response.secondary_clicked() && friendly && active.movement > 0 {
-                    let diff = (heading(active.position, xy) + 8 - active.facing) % 8;
-                    if diff != 0 {
-                        order = Some(Maneuver::Turn(if diff <= 4 { 1 } else { -1 }));
+                } else if let Some(t) = hovered {
+                    if self.scan {
+                        self.detail = Some(t.id);
+                    } else if b
+                        .ships
+                        .iter()
+                        .any(|s| s.owner == human && s.systems.stasis == Some(t.id))
+                    {
+                        self.release = Some(t.id);
+                    } else if self.board_mode && b.can_board(active.id, t.id) {
+                        self.board_mode = false;
+                        self.selected = Some(t.id);
+                        self.boarding = true;
+                    } else if !self.board_mode && friendly && t.owner != active.owner {
+                        let banks = (0..active.banks.len())
+                            .filter(|i| b.inspect_fire(c, active.id, *i, t.id).is_ok())
+                            .collect::<Vec<_>>();
+                        if !banks.is_empty() {
+                            order = Some(Maneuver::Fire {
+                                banks,
+                                target: t.id,
+                            });
+                        }
+                    } else if !self.board_mode && friendly && !b.initiative && b.order.contains(&t.id) {
+                        order = Some(Maneuver::Select(t.id));
                     }
-                } else if response.clicked() && friendly && self.teleport {
-                    order = Some(Maneuver::Teleport(xy));
-                    self.teleport = false;
-                } else if response.clicked() && friendly && reachable.contains(&xy) {
-                    order = Some(Maneuver::Move(xy));
+                } else if friendly && !self.scan && !self.board_mode {
+                    if self.teleport {
+                        order = Some(Maneuver::Teleport(xy));
+                        self.teleport = false;
+                    } else if b.move_cost(active, xy).is_some() {
+                        order = Some(Maneuver::Move(xy));
+                    }
                 }
             }
         });
@@ -1127,16 +1331,18 @@ impl Battlefield {
         {
             self.help = None;
         }
-        let paused = self.detail.is_some()
+        let paused = self.release.is_some()
+            || self.tools
+            || self.detail.is_some()
             || self.help.is_some()
             || self.options
             || self.boarding
             || self.scan
-            || self.choose_target
             || self.history
             || self.finish
             || self.scuttle;
         if !paused
+            && self.showing.is_none()
             && menu.is_none()
             && control.is_none()
             && order.is_none()
@@ -1144,9 +1350,19 @@ impl Battlefield {
         {
             if now >= self.next_pilot {
                 control = Some(TacticalCommand::Pilot);
-                self.next_pilot = now + if self.fast { 0.23 } else { 0.75 }
+                self.next_pilot = now
+                    + if self.quick {
+                        0.
+                    } else if self.fast {
+                        0.12
+                    } else {
+                        0.45
+                    }
             }
             ctx.request_repaint_after(Duration::from_millis(60));
+        }
+        if self.playing() {
+            order = None;
         }
         let cmd = control
             .or_else(|| {
@@ -1179,17 +1395,19 @@ fn conditions(s: &BattleShip) -> Vec<String> {
     rows
 }
 fn fold(facing: u8) -> usize {
-    [0, 1, 2, 1, 0, 1, 2, 1][facing as usize]
+    4 * usize::from(facing.min(16 - facing).min(facing.abs_diff(8)))
 }
-const FACES: [&str; 4] = ["front", "right", "aft", "left"];
-const HEADINGS: [&str; 8] = ["E", "SE", "S", "SW", "W", "NW", "N", "NE"];
-fn hull<'a>(
+const HEADINGS: [&str; 16] = [
+    "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW", "N", "NNE", "NE",
+    "ENE",
+];
+fn hull(
     g: &GameState,
     c: &ContentRegistry,
-    a: &'a Art,
+    a: &Art,
     s: &BattleShip,
     folded: usize,
-) -> Option<&'a TextureHandle> {
+) -> Option<TextureHandle> {
     Some(match &s.ship {
         CombatObject::Ship(id) => {
             let ship = g.combat_ship(*id)?;
@@ -1198,7 +1416,7 @@ fn hull<'a>(
                 .encounter_picture(ship)
                 .and_then(|p| a.monster_hulls.get(&p))
             {
-                &frames[folded]
+                frames[folded % frames.len()].clone()
             } else {
                 let variant = ship
                     .fitted
@@ -1209,13 +1427,21 @@ fn hull<'a>(
                     .empires()
                     .get(&builder)
                     .map_or(builder.0 as usize % 8, |e| Art::livery(e.color_rgb));
-                &a.combat_hulls[color * 44 + shape][folded]
+                let owner = g
+                    .empires()
+                    .get(&s.owner)
+                    .map_or(color, |e| Art::livery(e.color_rgb));
+                a.tactical_hull(color, owner, shape, folded)
             }
+        }
+        CombatObject::Planet { world } => {
+            let p = &g.planets()[world];
+            a.combat_planets[p.climate as usize * 5 + p.size as usize].clone()
         }
         CombatObject::Installation { colony, building } => {
             let p = &g.planets()[&g.colonies()[colony].planet_id];
             if s.ship.surface() {
-                &a.combat_planets[p.climate as usize * 5 + p.size as usize]
+                a.combat_planets[p.climate as usize * 5 + p.size as usize].clone()
             } else {
                 let tier = c
                     .equipment
@@ -1224,10 +1450,12 @@ fn hull<'a>(
                     .position(|o| &o.building == building)
                     .unwrap_or(0)
                     .min(2);
-                &a.combat_hulls[Art::livery(g.empires()[&g.colonies()[colony].owner].color_rgb)
-                    * 44
-                    + 40
-                    + tier][0]
+                let family = Art::livery(g.empires()[&g.colonies()[colony].owner].color_rgb);
+                let owner = g
+                    .empires()
+                    .get(&s.owner)
+                    .map_or(family, |e| Art::livery(e.color_rgb));
+                a.tactical_hull(family, owner, 40 + tier, folded)
             }
         }
     })

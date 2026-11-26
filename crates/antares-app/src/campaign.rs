@@ -402,7 +402,9 @@ impl Campaign {
                     && super::news::installed_story(a, &self.game, news).is_some())
                 .then_some(super::audio::Track::News)
             }
-        } else if matches!(self.game.encounter(), Some(Encounter::Tactical(_))) {
+        } else if self.battlefield.final_frame.is_some()
+            || matches!(self.game.encounter(), Some(Encounter::Tactical(_)))
+        {
             Some(super::audio::Track::Battle)
         } else if self.game.ending().is_some() {
             self.ending
@@ -556,12 +558,26 @@ impl Campaign {
             }
             return None;
         }
+        if let Some((before, field)) = self.battlefield.final_frame.take() {
+            self.battlefield
+                .show(ctx, &before, c, a, &field, prefs.animations);
+            audio.combat(self.battlefield.take_sounds(), c);
+            if self.battlefield.playing() {
+                self.battlefield.final_frame = Some((before, field));
+            } else {
+                self.battlefield = Default::default();
+            }
+            ctx.request_repaint();
+            return None;
+        }
         if let Some(Encounter::Tactical(b)) = self.game.encounter() {
             let before = self.game.turn();
             let (cmd, menu) = self
                 .battlefield
                 .show(ctx, &self.game, c, a, b, prefs.animations);
+            audio.combat(self.battlefield.take_sounds(), c);
             if let Some(cmd) = cmd {
+                let before_battle = self.game.clone();
                 match self.game.apply_command(c, self.game.player_empire(), cmd) {
                     Err(e) => return Some(MenuAction::Notice(e.to_string())),
                     Ok(events) => {
@@ -572,9 +588,17 @@ impl Campaign {
                                 .reports
                                 .clone();
                         }
+                        if !matches!(self.game.encounter(), Some(Encounter::Tactical(_)))
+                            && !events
+                                .iter()
+                                .any(|e| matches!(e, TurnEvent::CombatEnded(_)))
+                        {
+                            self.battlefield = Default::default();
+                        }
                         for event in events {
-                            if let TurnEvent::CombatFeedback(cues) = event {
-                                audio.combat(cues, c);
+                            if let TurnEvent::CombatEnded(field) = event {
+                                self.battlefield.final_frame = Some((before_battle, field));
+                                break;
                             }
                         }
                     }

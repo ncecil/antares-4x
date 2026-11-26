@@ -59,6 +59,7 @@ impl TacticalBattle {
                 ammunition: ammo,
             },
             working: count,
+            selection: BankSelection::Ready,
             ready: true,
             ammunition: u32::from(ammo),
             recharge: 0,
@@ -82,6 +83,9 @@ impl TacticalBattle {
         } else {
             1
         };
+        let world = col.planet_id;
+        let mut planet_banks = vec![];
+        let mut batteries = vec![];
         let mut row = 1;
         for building in &col.buildings {
             let base = c
@@ -196,6 +200,16 @@ impl TacticalBattle {
                     0,
                 )
             };
+            if ship.surface() {
+                let start = planet_banks.len();
+                planet_banks.extend(banks);
+                batteries.push(GroundBattery {
+                    building: building.clone(),
+                    banks: start..planet_banks.len(),
+                    lost: false,
+                });
+                continue;
+            }
             self.ships.push(BattleShip {
                 id: BattleId(self.ships.len()),
                 ship,
@@ -225,6 +239,7 @@ impl TacticalBattle {
                 status: TacticalStatus::Flying,
                 waited: false,
                 reserved: false,
+                defensive_range: 0,
                 systems: TacticalSystems {
                     ground: GroundStats::new(c, e, true),
                     telepathic: e.race(c).trait_levels[25] == 1,
@@ -233,8 +248,97 @@ impl TacticalBattle {
             });
             row += 2;
         }
+        let width = [3, 4, 6, 7, 8][g.planets[&world].size as usize];
+        let durability = 100 + armor;
+        let durability_pool = (batteries.len() as i32 * durability).max(1);
+        self.ships.push(BattleShip {
+            id: BattleId(self.ships.len()),
+            ship: CombatObject::Planet { world },
+            owner: col.owner,
+            name: g.planet_name(world, false),
+            hull: 3,
+            position: [0, 0],
+            facing: 0,
+            movement: 0,
+            speed: 0,
+            offense: electronics(&c.equipment.computers),
+            defense: -20,
+            ecm: 0,
+            armor: 0,
+            armor_max: 0,
+            structure: durability_pool,
+            structure_max: durability_pool,
+            engines: 1,
+            engines_max: 1,
+            crew: 0,
+            shields: [surface_shield; 4],
+            shield_max: surface_shield,
+            absorption: surface_shield + electronics(&c.equipment.shields),
+            banks: planet_banks,
+            specials: vec![],
+            status: TacticalStatus::Flying,
+            waited: false,
+            reserved: false,
+            defensive_range: 0,
+            systems: TacticalSystems {
+                planet: Some(PlanetaryDefenses {
+                    colony: col.id,
+                    width,
+                    batteries,
+                    durability,
+                    damage: 0,
+                    surface_damage: 0,
+                    conventional_hits: 0,
+                    population: col.residents.len() as i32,
+                    surface_shield,
+                }),
+                ..Default::default()
+            },
+        });
         self.size[1] = self.size[1].max(row + 1);
         Ok(())
+    }
+    pub(super) fn hit_planet(&mut self, rng: &mut SimRng, id: BattleId, amount: i32, flags: u16) {
+        let ship = &mut self.ships[id.0];
+        let planet = ship
+            .systems
+            .planet
+            .as_mut()
+            .expect("checked planetary target");
+        if flags & 8 != 0 {
+            return;
+        }
+        let mut eligible: Vec<_> = planet
+            .batteries
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| !b.lost)
+            .map(|(i, _)| i)
+            .collect();
+        let factor = if flags & 32 != 0 { 2 } else { 1 };
+        if eligible.is_empty() {
+            planet.surface_damage += (amount - planet.surface_shield).max(0) * factor;
+            if planet.surface_damage > 100 {
+                planet.conventional_hits += (planet.surface_damage / 100) as u32;
+                planet.surface_damage %= 100;
+            }
+        } else {
+            planet.damage += (amount - ship.absorption).max(0) * factor;
+            if planet.damage > planet.durability {
+                let losses = (planet.damage / planet.durability) as usize;
+                planet.damage %= planet.durability;
+                for _ in 0..losses.min(eligible.len()) {
+                    let idx = eligible.remove(rng.index(eligible.len()));
+                    let battery = &mut planet.batteries[idx];
+                    battery.lost = true;
+                    for bank in &mut ship.banks[battery.banks.clone()] {
+                        bank.working = 0;
+                        bank.ready = false;
+                    }
+                }
+            }
+            ship.structure = (eligible.len() as i32 * planet.durability - planet.damage).max(0);
+        }
     }
     pub(crate) fn apply_net(&mut self, g: &mut GameState, c: &ContentRegistry) {
         if !self

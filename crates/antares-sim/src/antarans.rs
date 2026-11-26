@@ -740,6 +740,8 @@ mod tests {
         );
         assert_eq!(g.antarans.available(), [0; 5]);
         let report = BattleReport {
+            mutual_elimination: false,
+            surface_losses: Default::default(),
             target: t,
             attacker_won: false,
             rounds: 2,

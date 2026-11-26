@@ -71,6 +71,20 @@ impl InstalledNames {
             stars: std::mem::take(&mut atlas.system_names),
         })
     }
+    pub fn combat_weapon_names(&self) -> std::collections::BTreeMap<String, [String; 2]> {
+        let singular = &self.tech[397..443];
+        let plural = &self.tech[496..542];
+        let Ok(vanilla) = ContentRegistry::default_content() else {
+            return Default::default();
+        };
+        vanilla
+            .equipment
+            .weapons
+            .iter()
+            .zip(singular.iter().zip(plural))
+            .map(|(w, (one, many))| (w.id.clone(), [one.clone(), many.clone()]))
+            .collect()
+    }
     pub fn hull_plurals(&self) -> std::collections::BTreeMap<String, String> {
         self.tech[542..548]
             .iter()

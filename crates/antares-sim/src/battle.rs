@@ -33,10 +33,20 @@ pub struct ShipOutcome {
     pub armor_damage: u32,
     pub fate: ShipFate,
 }
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SurfaceCasualties {
+    pub population: u32,
+    pub marines: u32,
+    pub armor: u32,
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BattleReport {
     pub target: BattleTarget,
     pub attacker_won: bool,
+    #[serde(default)]
+    pub mutual_elimination: bool,
+    #[serde(default)]
+    pub surface_losses: SurfaceCasualties,
     pub rounds: u32,
     pub ships: Vec<ShipOutcome>,
     pub lost_buildings: Vec<String>,
@@ -61,6 +71,12 @@ pub(crate) struct Encounters {
     turn_events: Option<Vec<TurnEvent>>,
 }
 impl GameState {
+    pub(crate) fn migrate_tactical_grid(&mut self, c: &ContentRegistry) -> Result<(), SaveError> {
+        if let Some(Encounter::Tactical(b)) = &mut self.encounters.pending {
+            b.expand_legacy(self.player_empire, c)?;
+        }
+        Ok(())
+    }
     pub fn ship_initiative(&self) -> bool {
         self.encounters.initiative
     }
@@ -345,6 +361,7 @@ impl GameState {
                 let Some(Encounter::Tactical(mut battle)) = self.encounters.pending.take() else {
                     return Err(CommandError::Order("No tactical battle in progress"));
                 };
+                let instant = cmd == TacticalCommand::Finish;
                 match cmd {
                     TacticalCommand::Order { ship, action } => {
                         if battle.active().is_none_or(|s| s.owner != empire) {
@@ -364,13 +381,16 @@ impl GameState {
                         }
                     },
                 }
-                let cues = std::mem::take(&mut battle.cues);
+                let cues = battle.take_cues();
+                let mut events = Vec::new();
+                if !cues.is_empty() {
+                    events.push(TurnEvent::CombatFeedback(cues));
+                }
+                if !instant && battle.winner().is_some() {
+                    events.push(TurnEvent::CombatEnded(battle.clone()));
+                }
                 self.install_battle(c, battle)?;
-                return Ok(if cues.is_empty() {
-                    vec![]
-                } else {
-                    vec![TurnEvent::CombatFeedback(cues)]
-                });
+                return Ok(events);
             }
             PlayerCommand::LaunchPortal {
                 fleet,
@@ -534,11 +554,13 @@ impl GameState {
     ) -> Result<(), CommandError> {
         self.encounters.pending = Some(if let Some(winner) = battle.winner() {
             let report =
-                self.with_combat_roster(battle.target, |g| g.tactical_return(&battle, winner))?;
+                self.with_combat_roster(battle.target, |g| g.tactical_return(c, &battle, winner))?;
             let xp = (battle
                 .ships
                 .iter()
-                .filter(|s| s.owner != winner && s.status == TacticalStatus::Destroyed)
+                .filter(|s| {
+                    Some(s.owner) != winner.victor() && s.status == TacticalStatus::Destroyed
+                })
                 .map(|s| s.hull as u32 + 1)
                 .sum::<u32>()
                 / 2)

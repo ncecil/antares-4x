@@ -2,6 +2,49 @@
 
 This file tracks what is currently playable in Antares and how to launch and test the latest milestone.
 
+## Tactical combat matches the original
+
+Allow ten minutes for the Scout, mixed fleet and colony. Play with sound and ordinary animation speed. The milestone stays open for the side-by-side playtest. The original comparison clips, exact Scout maneuver and acceptance cases are in the [tactical specification](docs/specs/tactical-experience.md).
+
+From the repository root, prepare a disposable profile and launch Nick’s two Scouts at Bussola. The feedback save is local to this machine. The generator below supplies the other encounters on a fresh checkout.
+
+```bash
+repo="$PWD"
+battle_dir="$repo/.local/playtests/tactical-fidelity/earned"
+export ANTARES_PROFILE_DIR="$repo/.local/playtests/tactical-fidelity/review-profile"
+cargo run -p antares-sim --example m4_playtest -- "$battle_dir"
+cargo run -p antares-sim --example tactical_comparisons -- "$battle_dir"
+if test -f "$repo/saves/m7/portal-tactical.json"; then
+    cargo run -p antares-sim --example tactical_comparisons -- "$battle_dir" "$repo/saves/m7"
+fi
+cargo build -p antares-app
+app="$repo/target/debug/antares-app"
+"$app" --save "$HOME/.local/share/antares/feedback/session-1795662123697-nsins0/note-019/campaign.json"
+```
+
+| Open next | What to try |
+| --- | --- |
+| **Bussola**, or `"$app" --save "$battle_dir/tactical.json"` for the Human fleet at Wazn | Press O. Turn on Grid and Legal Moves. Move four cells forward and two up with one click, then right-click due east. This costs seven points and then two on an ordinary Scout. W waits, D commits the ship, T ends the side’s turn. Pan on the reduced map. C returns to the actor. Hover an enemy and click to fire the eligible green banks. Compare the [Ecu maneuver](.local/references/tactical-ecu/move.png) and [laser exchange](.local/references/tactical-ecu/ecu-activation.mp4). |
+| `"$app" --save "$battle_dir/mixed.json"` | Fly the Bulrathi battleship with two interceptor bays, two nuclear launchers and eight all-around lasers. Click a bank to put it on standby, click again to switch it off. Use S to Scan more than one target. A toggles Auto. Compare [Antares](.local/playtests/tactical-fidelity/mixed.mp4) with [the recompiled original](.local/references/tactical-fidelity/carrier.mp4). |
+| `"$app" --save "$battle_dir/defense-warning.json"` | Play the Alkari defending Wazn. Acknowledge the incoming Human attack, locate the battlestation, inspect the planet and follow a volley out to the attacking fleet. Finish or interrupt Auto and inspect the combat report. Compare [Wazn](.local/playtests/tactical-fidelity/defense.mp4) with [Altair IV](.local/references/tactical-fidelity/altair.mp4). |
+| `"$app" --save "$battle_dir/orbital.json"` | The Bulrathi have defeated the orbital at Alderamin II. Land eight marines from two transports, inspect the occupation and compare the listed transports with the surviving fleet. Reopen the same save to refrain or bombard. [Landing playback](.local/playtests/tactical-fidelity/armed-landing.mp4) |
+
+To revisit a particular exchange, substitute one of these filenames in `"$app" --save "$battle_dir/FILENAME.json"`.
+
+| Checkpoint | What it isolates |
+| --- | --- |
+| `scout-exchange`, `scout-in-range`, `scout-return` | The Phantos exchange re-staged at Wazn. Fly Vanguard eight cells right (12 → 4), locate the two Scouts and fire at the nearer one. Its armor stays intact as both lasers miss and Vanguard’s bank goes 2 → 0. Retreat Vanguard and Courier and inspect their return destination. [Laser exchange](.local/playtests/tactical-fidelity/scout-exchange.mp4) |
+| `defensive-laser`, `defensive-laser-hit` | A second branch gives the opposing Scout a reserved laser and Vanguard an exposed hull. Right-click directly above Vanguard. The opponent fires during the turn and armor falls from four to two. This authored case uses a fixed roll. [Defensive hit](.local/playtests/tactical-fidelity/defensive-laser.mp4) |
+| `carrier`, `carrier-launched`, `carrier-recovered` | A Bulrathi carrier and a durable unarmed cruiser. Spend one bay, follow four craft through four attack passes, then inspect the replenished bay in round seven. Both ships survive. The generator replays every command after loading the in-flight save. [Recovery footage](.local/playtests/tactical-fidelity/carrier-recovery.mp4) |
+| `opposed`, `opposed-in-flight`, `opposed-final-shot`, `opposed-return` | Two rival carriers launch wings. The Bulrathi hold their Converter until losses in flight, then destroy the opposing carrier in round three. Try a different firing order from the opening or play the recorded final shot and inspect who comes home. [Final exchange](.local/playtests/tactical-fidelity/opposed.mp4) |
+| `penetration` | A Bulrathi mass-driver battleship in range of an exposed capital. Fire, watch the impact, then Scan its condition. The generator checks the loss of internal systems and saves the result as `penetration-hit`. [Firing playback](.local/playtests/tactical-fidelity/penetration.mp4) |
+| `gyro`, `converter` | Each fit starts opposite a shielded capital at the same range. Click it to fire. Follow the Gyro beam and inspect the target’s changed facing and structure. On the second save watch the Stellar Converter play through contact and destruction. [Gyro](.local/playtests/tactical-fidelity/gyro.mp4) · [Converter](.local/playtests/tactical-fidelity/converter.mp4) |
+| `tractor`, `boarding`, `assault-report` | A campaign-earned Bulrathi boarding cruiser and escorts at Fuyue. Engage or release a tractor. From the later boarding save press B, click the nearby frigate, choose a party and try Raid or Capture. Check the prize in the report. [Boarding playback](.local/playtests/tactical-fidelity/boarding.mp4) |
+| `colony-assault`, `orbital-report`, `landing-result`, `assimilated` | Campaign-earned attack, orbital loss, landing result and later state of Alderamin II. In the generated bombardment-then-landing branch, one transport is consumed and one returns. Check colony ownership and actual survivors. |
+| `guardian`, `antaran-raid`, `antares`, `roaming` | Human expedition to Orion, Silicoid defense against a raid, Silicoid portal expedition and Human encounter with a roaming amoeba. Each has a corresponding `-return` save. For the victorious handoffs, `guardian-wounded` and `antares-wounded` start at the final exchange with disabled enemy weapons and damaged hulls. The `-victory` files resume after acknowledgment. |
+
+The four-ship Phantos exchange, the mixed, carrier recovery, opposed-carrier, penetration, Gyro and Converter fits, the defensive point of view at Wazn and the two wounded-opponent branches are authored comparisons. The remaining M4 checkpoints come from campaign orders. The M7 comparisons reuse historical campaigns with tactical combat selected. On a new checkout, generate the M7 Orion, roaming, raid and portal starting positions using the commands in the M7 sections below. The clips record the installed Antares client on this workstation. Use Shift+F12 on a difference in input, motion, sound or consequences to keep the campaign and pointer position with the note.
+
 ## Leave feedback during play
 
 Press **F12** while pointing at anything you want to discuss. Speak when the recording indicator appears, then press **F12** again to save. You can keep playing while speaking. **Shift+F12** opens a typed note over the captured frame. **Ctrl+Enter** saves the text and **Escape** discards the draft.

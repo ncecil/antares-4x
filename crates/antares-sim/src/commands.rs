@@ -230,6 +230,7 @@ pub enum PlayerCommand {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TurnEvent {
     CombatFeedback(Vec<CombatCue>),
+    CombatEnded(Box<TacticalBattle>),
     News {
         observer: EmpireId,
         report: Report,

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, path::Path};
 use thiserror::Error;
 
-pub const SAVE_VERSION: u32 = 18;
+pub const SAVE_VERSION: u32 = 19;
 
 /// Upgrade only messages emitted by the former report formatter.
 fn keep_legacy_report(report: &mut Report) -> bool {
@@ -118,6 +118,9 @@ impl GameState {
                 expected: Box::new(expected.clone()),
                 available: Box::new(available.packs.clone()),
             });
+        }
+        if header.save_version < 19 {
+            save.state.migrate_tactical_grid(available)?;
         }
         save.state.assign_banners();
         save.state.packs = available.packs.clone();

@@ -2,6 +2,7 @@
 use crate::*;
 use serde::{Deserialize, Serialize};
 mod bombardment;
+pub(crate) use bombardment::SurfaceLoss;
 mod governance;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -581,6 +582,8 @@ mod tests {
         f.position = g.stars[&star].position;
         g.add_ship(fleet, &c.hulls["transport"]).unwrap();
         let report = BattleReport {
+            mutual_elimination: false,
+            surface_losses: Default::default(),
             target: BattleTarget {
                 fleet,
                 attacker: a,
@@ -608,6 +611,8 @@ mod tests {
             g.take_ship(id);
         }
         let report = BattleReport {
+            mutual_elimination: false,
+            surface_losses: Default::default(),
             target: o.target,
             attacker_won: true,
             rounds: 0,

@@ -11,7 +11,24 @@ pub const UV: Rect = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
 
 pub use antares_sim::BANNER_COLORS as LIVERIES;
 
+fn visible_bounds(image: &RgbaImage) -> Rect {
+    let mut bounds = Rect::NOTHING;
+    for (i, pixel) in image.pixels.as_chunks::<4>().0.iter().enumerate() {
+        if pixel[3] != 0 {
+            let corner = pos2(
+                (i % image.width as usize) as f32,
+                (i / image.width as usize) as f32,
+            );
+            bounds.extend_with(corner);
+            bounds.extend_with(corner + Vec2::splat(1.));
+        }
+    }
+    bounds
+}
+
 pub struct Art {
+    context: Context,
+    captured_hulls: std::cell::RefCell<BTreeMap<(usize, usize, usize), Vec<TextureHandle>>>,
     pub surface: std::sync::Arc<antares_assets::SurfaceLibrary>,
     pub data_dir: std::path::PathBuf,
     pub mod_portraits: BTreeMap<String, TextureHandle>,
@@ -64,10 +81,15 @@ pub struct Art {
     pub ground_troops: Vec<Vec<TextureHandle>>,
     pub bomb_effects: Vec<Vec<TextureHandle>>,
     pub battle_panel: TextureHandle,
+    pub battle_space: Vec<TextureHandle>,
+    pub weapon_names: BTreeMap<String, [String; 2]>,
     pub battle_options: TextureHandle,
     pub battle_light: [TextureHandle; 2],
     pub battle_detail: TextureHandle,
     pub battle_keys: Vec<[TextureHandle; 2]>,
+    pub ordnance: Vec<Vec<TextureHandle>>,
+    pub combat_effects: BTreeMap<String, Vec<TextureHandle>>,
+    pub fire_points: Vec<[[i16; 2]; 4]>,
     pub combat_hulls: Vec<Vec<TextureHandle>>,
     pub design_keys: BTreeMap<usize, [TextureHandle; 2]>,
     pub station_panels: BTreeMap<usize, TextureHandle>,
@@ -199,20 +221,6 @@ impl Art {
             |name: String, i: &RgbaImage| ctx.load_texture(name, buffer(i), TextureOptions::LINEAR);
         let pixel_art =
             |name, i: &RgbaImage| ctx.load_texture(name, buffer(i), TextureOptions::NEAREST);
-        let visible_bounds = |image: &RgbaImage| {
-            let mut bounds = Rect::NOTHING;
-            for (i, pixel) in image.pixels.as_chunks::<4>().0.iter().enumerate() {
-                if pixel[3] != 0 {
-                    let corner = pos2(
-                        (i % image.width as usize) as f32,
-                        (i / image.width as usize) as f32,
-                    );
-                    bounds.extend_with(corner);
-                    bounds.extend_with(corner + Vec2::splat(1.));
-                }
-            }
-            bounds
-        };
         let cropped = |name: String, image: &RgbaImage| {
             let bounds = visible_bounds(image);
             let full = buffer(image);
@@ -239,6 +247,8 @@ impl Art {
                 .collect()
         };
         Self {
+            context: ctx.clone(),
+            captured_hulls: Default::default(),
             surface: a.surface.clone(),
             help_titles: a.help_titles.clone(),
             reference_index: a.reference_index.clone(),
@@ -466,6 +476,13 @@ impl Art {
                         .collect()
                 })
                 .collect(),
+            weapon_names: Default::default(),
+            battle_space: a
+                .battle_space
+                .iter()
+                .enumerate()
+                .map(|(i, v)| pixel_art(format!("Combat space {i}"), v))
+                .collect(),
             battle_panel: pixel_art("Battle console".into(), &a.battle_panel),
             battle_options: pixel_art("Combat options".into(), &a.battle_options),
             battle_light: std::array::from_fn(|i| {
@@ -473,6 +490,33 @@ impl Art {
             }),
             battle_detail: pixel_art("Ship scan".into(), &a.battle_detail),
             battle_keys: button_textures("Battle", &a.battle_keys),
+            fire_points: a.fire_points.clone(),
+            ordnance: a
+                .ordnance
+                .iter()
+                .enumerate()
+                .map(|(i, frames)| {
+                    frames
+                        .iter()
+                        .enumerate()
+                        .map(|(f, im)| pixel_art(format!("Projectile {i}/{f}"), im))
+                        .collect()
+                })
+                .collect(),
+            combat_effects: a
+                .combat_effects
+                .iter()
+                .map(|(k, frames)| {
+                    (
+                        k.clone(),
+                        frames
+                            .iter()
+                            .enumerate()
+                            .map(|(f, im)| pixel_art(format!("Combat {k}/{f}"), im))
+                            .collect(),
+                    )
+                })
+                .collect(),
             combat_hulls: a
                 .combat_hulls
                 .iter()
@@ -703,6 +747,50 @@ impl Art {
             let uv = Rect::from_min_size(offset.to_pos2(), rect.size() / size);
             p.image(t.id(), rect, uv, Color32::from_gray(195));
         }
+    }
+    pub fn weapon_name<'a>(&'a self, id: &'a str, count: u16) -> &'a str {
+        self.weapon_names
+            .get(id)
+            .map_or(id, |pair| pair[usize::from(count != 1)].as_str())
+    }
+    pub fn tactical_hull(
+        &self,
+        builder: usize,
+        owner: usize,
+        picture: usize,
+        frame: usize,
+    ) -> TextureHandle {
+        let default = &self.combat_hulls[builder * 44 + picture];
+        if builder != owner {
+            let mut cache = self.captured_hulls.borrow_mut();
+            let frames = cache.entry((builder, owner, picture)).or_insert_with(|| {
+                AssetAtlas::captured_hull(&self.data_dir, builder, owner, picture)
+                    .unwrap_or_default()
+                    .iter()
+                    .enumerate()
+                    .map(|(i, image)| {
+                        let region = visible_bounds(image);
+                        let image = ColorImage::from_rgba_unmultiplied(
+                            [image.width as usize, image.height as usize],
+                            &image.pixels,
+                        );
+                        self.context.load_texture(
+                            format!("Prize hull {builder}/{owner}/{picture}/{i}"),
+                            if region.is_positive() {
+                                image.region(&region, Some(1.))
+                            } else {
+                                image
+                            },
+                            TextureOptions::NEAREST,
+                        )
+                    })
+                    .collect()
+            });
+            if !frames.is_empty() {
+                return frames[frame % frames.len()].clone();
+            }
+        }
+        default[frame % default.len()].clone()
     }
     pub fn ship(&self, hull: &Hull) -> &TextureHandle {
         self.fleet_ship(hull, 4, 4)

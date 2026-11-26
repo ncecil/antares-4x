@@ -592,6 +592,8 @@ impl GameState {
             }
         }
         Ok(BattleReport {
+            mutual_elimination: false,
+            surface_losses: Default::default(),
             target: t,
             attacker_won,
             rounds,
