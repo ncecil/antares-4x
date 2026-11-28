@@ -1,6 +1,6 @@
 mod occupation;
 use crate::{
-    art::{Art, Panel, PanelArt, fitted, picture, plate},
+    art::{Art, Panel, fitted, plate},
     campaign::MenuAction,
     management::{action_key, choice_menu, session_question},
 };
@@ -98,14 +98,7 @@ pub fn show(
             if pending.is_some() || inspecting_own {
                 ui.disable();
             }
-            picture(ui, &a.panels[&PanelArt::System], rect);
-            a.fonts[3].paint(
-                ui.painter(),
-                p.area(12., 14., 323., 23.),
-                &title,
-                18. * scale,
-                Color32::LIGHT_BLUE,
-            );
+            a.chrome.orbital_window(ui, &p, &title);
             let title = p.area(12., 14., 323., 23.);
             ui.interact(title, ui.id().with("battle settings"), Sense::click())
                 .context_menu(|ui| {
@@ -148,11 +141,7 @@ pub fn show(
                         &g.planet_name(survey.planet.id, false),
                     );
                     if hit.hovered() || hit.has_focus() {
-                        fitted(
-                            ui,
-                            &a.panels[&PanelArt::OrbitSelector],
-                            area.expand(4. * scale),
-                        );
+                        crate::chrome::orbital::reticle(ui, *area, scale);
                         hover = Some((*area, crate::inspector::world_lines(g, c, survey)));
                     }
                     if hit.clicked() {
@@ -161,14 +150,7 @@ pub fn show(
                 }
             }
             if let Some((at, lines)) = hover {
-                crate::inspector::survey_card(
-                    ui,
-                    a,
-                    p.area(13., 47., 321., 181.),
-                    at,
-                    &lines,
-                    scale,
-                );
+                crate::inspector::survey_card(ui, p.area(13., 47., 321., 181.), at, &lines, scale);
             }
             let dock = p.area(12., 237., 242., 25.);
             ui.scope_builder(UiBuilder::new().max_rect(dock), |ui| {
@@ -211,8 +193,8 @@ pub fn show(
                             {
                                 fitted(ui, tex, rect);
                             } else {
-                                a.fonts[1].paint(
-                                    ui.painter(),
+                                crate::chrome::orbital::legend(
+                                    ui,
                                     rect,
                                     &label,
                                     12. * scale,
@@ -226,9 +208,8 @@ pub fn show(
                     });
                 });
             });
-            let close = p.area(263., 236., 67., 23.);
             if t.attacker == g.player_empire() {
-                if crate::console::face(ui, close, close, &a.system_close, "Pass target").clicked()
+                if a.chrome.orbital_key(ui, &p, "CLOSE", "Pass target")
                     || pending.is_none()
                         && !inspecting_own
                         && crate::endgame::fresh_key(ui, Key::Escape)
@@ -238,7 +219,7 @@ pub fn show(
                         engage: false,
                     });
                 }
-            } else if crate::management::metal_action(ui, a, close, "Defend", true).clicked() {
+            } else if a.chrome.orbital_key(ui, &p, "DEFEND", "Defend") {
                 chosen = Some(t);
             }
             let target = t;

@@ -169,11 +169,9 @@ pub struct Art {
     pub fonts: Vec<super::lettering::Lettering>,
     pub stock_fonts: super::lettering::StockFonts,
     pub cursor: TextureHandle,
-    pub rings: Vec<TextureHandle>,
     pub belts: Vec<TextureHandle>,
     pub system_flags: Vec<TextureHandle>,
     pub fleet_keys: BTreeMap<usize, [TextureHandle; 2]>,
-    pub system_close: [TextureHandle; 2],
     pub gas_giant: TextureHandle,
     pub race_buttons: Vec<[TextureHandle; 2]>,
     pub custom_keys: Vec<[TextureHandle; 2]>,
@@ -697,12 +695,6 @@ impl Art {
                 })
                 .collect(),
             stock_fonts: super::lettering::StockFonts::new(ctx, a),
-            rings: a
-                .rings
-                .iter()
-                .enumerate()
-                .map(|(i, v)| pixel_art(format!("Orbit {i}"), v))
-                .collect(),
             belts: a
                 .belts
                 .iter()
@@ -727,9 +719,6 @@ impl Art {
                     )
                 })
                 .collect(),
-            system_close: std::array::from_fn(|i| {
-                pixel_art(format!("System close {i}"), &a.system_close[i])
-            }),
             gas_giant: cropped("System gas giant".into(), &a.gas_giant),
             cursor: pixel_art("Strategic pointer".into(), &a.cursor),
             volume_bar: pixel_art("Volume level".into(), &a.volume_bar),

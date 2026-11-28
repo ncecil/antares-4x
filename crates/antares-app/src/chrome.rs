@@ -1,5 +1,6 @@
 //! Authored hardware uses fixed hit areas while the painted cap moves within its socket.
 mod console_frame;
+pub mod orbital;
 pub use console_frame::readout;
 
 use crate::{art::AMBER, lettering::Lettering};
@@ -15,6 +16,7 @@ const PHASES: usize = 4;
 pub struct Chrome {
     pages: [TextureHandle; 2],
     frame: console_frame::FrameArt,
+    orbital: TextureHandle,
     /// First solid row of the low sill, sampled from its actual rendered silhouette.
     low_edge: Vec<u8>,
 }
@@ -48,6 +50,7 @@ impl Chrome {
             pages,
             low_edge,
             frame: console_frame::FrameArt::new(ctx),
+            orbital: orbital::load(ctx),
         }
     }
 
@@ -121,9 +124,22 @@ impl Chrome {
         latched: bool,
         font: &Lettering,
     ) -> Response {
+        self.blank_key(ui, hit, label, latched, |p, face, height, ink| {
+            font.paint_aligned(p, face, label, height, ink, Align::Center);
+        })
+    }
+
+    fn blank_key(
+        &self,
+        ui: &mut Ui,
+        hit: Rect,
+        label: &str,
+        latched: bool,
+        legend: impl FnOnce(&Painter, Rect, f32, Color32),
+    ) -> Response {
         pressure_key(
             ui,
-            ui.id().with(("production", label)),
+            ui.id().with(("pressure switch", label)),
             hit,
             label,
             latched,
@@ -156,7 +172,7 @@ impl Chrome {
                 } else {
                     Color32::from_rgb(220, 217, 215)
                 };
-                font.paint_aligned(p, face, label, hit.height() * 0.50, ink, Align::Center);
+                legend(p, face, hit.height() * 0.50, ink);
             },
         )
     }

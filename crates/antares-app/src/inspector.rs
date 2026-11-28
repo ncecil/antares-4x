@@ -97,52 +97,47 @@ pub fn world_lines(g: &GameState, c: &ContentRegistry, survey: &Survey) -> Vec<S
     lines
 }
 
-pub fn survey_card(ui: &Ui, a: &Art, bounds: Rect, body: Rect, lines: &[String], scale: f32) {
-    let line_height = 12. * scale;
-    let width = lines
-        .iter()
-        .map(|s| {
-            a.fonts[0]
-                .width(s, line_height)
-                .unwrap_or(s.chars().count() as f32 * line_height * 0.6)
-        })
-        .fold(0_f32, f32::max)
-        + 10. * scale;
-    let size = vec2(
-        width.min(bounds.width()),
-        line_height * lines.len() as f32 + 8. * scale,
-    );
-    let origin = if Rect::from_min_size(bounds.min, size).intersects(body) {
-        bounds.right_top() - vec2(size.x, 0.)
-    } else {
-        bounds.min
-    };
-    let card = Rect::from_min_size(origin, size);
-    ui.painter()
-        .rect_filled(card, 0., Color32::from_black_alpha(225));
-    ui.painter().rect_stroke(
+pub fn survey_card(ui: &Ui, bounds: Rect, body: Rect, lines: &[String], scale: f32) {
+    let p = ui
+        .painter()
+        .with_clip_rect(bounds.intersect(ui.clip_rect()));
+    let pad = 4. * scale;
+    let line_height = (13. * scale).min((bounds.height() - 2. * pad) / lines.len().max(1) as f32);
+    let mut rows = Vec::with_capacity(lines.len());
+    for (i, text) in lines.iter().enumerate() {
+        let color = if i == 0 {
+            Color32::WHITE
+        } else {
+            Color32::from_rgb(167, 198, 226)
+        };
+        let layout = |h| p.layout_no_wrap(text.clone(), FontId::proportional(h), color);
+        let mut row = layout(line_height * 0.86);
+        let max_width = bounds.width() - 2. * pad;
+        if row.size().x > max_width {
+            row = layout(line_height * 0.86 * max_width / row.size().x);
+        }
+        rows.push(row);
+    }
+    let width = rows.iter().map(|r| r.size().x).fold(0_f32, f32::max) + 2. * pad;
+    let size = vec2(width, line_height * rows.len() as f32 + 2. * pad);
+    let mut card = Rect::from_min_size(bounds.min, size);
+    if card.intersects(body) {
+        card = Rect::from_min_size(bounds.right_top() - vec2(width, 0.), size);
+    }
+    p.rect_filled(card, 2., Color32::from_rgba_unmultiplied(7, 14, 22, 242));
+    p.rect_stroke(
         card,
-        0.,
-        Stroke::new(scale, Color32::from_rgb(75, 97, 143)),
+        2.,
+        Stroke::new(scale, Color32::from_rgb(84, 110, 134)),
         StrokeKind::Inside,
     );
-    for (row, line) in lines.iter().enumerate() {
-        let area = Rect::from_min_size(
-            origin + vec2(4. * scale, 4. * scale + line_height * row as f32),
-            vec2(size.x - 8. * scale, line_height),
-        );
-        a.fonts[0].paint_aligned(
-            ui.painter(),
-            area,
-            line,
-            line_height,
-            if row == 0 {
-                Color32::WHITE
-            } else {
-                Color32::from_rgb(167, 198, 237)
-            },
-            Align::Min,
-        );
+    for (i, row) in rows.into_iter().enumerate() {
+        let pos = card.min
+            + vec2(
+                pad,
+                pad + (i as f32 + 0.5) * line_height - row.size().y * 0.5,
+            );
+        p.galley(pos, row, Color32::WHITE);
     }
 }
 
@@ -155,8 +150,13 @@ pub fn system(
 ) -> Option<WorldAction> {
     let id = map.star?;
     let viewer = g.player_empire();
-    let space = ui.max_rect().shrink(14.);
-    let scale = (ui.max_rect().height() / 420.).min(space.width() / 347.);
+    let viewport = ui.max_rect();
+    let unit = (viewport.height() / 420.).min(viewport.width() / 537.);
+    let space = Rect::from_min_max(
+        viewport.min + vec2(10., 22.) * unit,
+        viewport.max - vec2(10., 4.) * unit,
+    );
+    let scale = unit.min(space.width() / 347.).min(space.height() / 273.);
     let size = vec2(347., 273.) * scale;
     let maximum = (space.max - size).max(space.min);
     let default = pos2(
@@ -191,27 +191,19 @@ pub fn system(
     map.system_window = Some((id, origin));
     p.rect = Rect::from_min_size(origin, size);
     map.popup_rect = Some(p.rect);
-    picture(ui, &a.panels[&PanelArt::System], p.rect);
     let title = g.star_name(c, viewer, id).map_or_else(
         || a.system_labels[363].clone(),
         |s| a.system_labels[362].replace("%s", s),
     );
-    a.fonts[3].paint(
-        ui.painter(),
-        p.area(12., 16., 323., 22.),
-        &title,
-        19. * scale,
-        Color32::from_rgb(158, 185, 225),
-    );
-    let close = p.area(263., 236., 67., 23.);
-    if super::console::face(ui, close, close, &a.system_close, "Close system").clicked() {
+    a.chrome.orbital_window(ui, &p, &title);
+    if a.chrome.orbital_key(ui, &p, "CLOSE", "Close system") {
         map.star = None;
         map.world_order = None;
         return Some(WorldAction::Close);
     }
     if let Some(order) = &map.world_order {
-        a.fonts[2].paint(
-            ui.painter(),
+        crate::chrome::orbital::legend(
+            ui,
             p.area(9., 235., 245., 26.),
             match order {
                 WorldOrder::Unload(..) => "Select a colony for these marines",
@@ -235,12 +227,8 @@ pub fn system(
             if hovering {
                 crate::feedback::hover(&resp, &format!("Planet {}", planet.id.0));
             }
-            if hovering || map.remembered.get(&id) == Some(&planet.id) {
-                fitted(
-                    ui,
-                    &a.panels[&PanelArt::OrbitSelector],
-                    area.expand(4. * scale),
-                );
+            if hovering || resp.has_focus() || map.remembered.get(&id) == Some(&planet.id) {
+                crate::chrome::orbital::reticle(ui, *area, scale);
             }
             if hovering || resp.has_focus() {
                 hover = Some((*area, world_lines(g, c, survey)));
@@ -279,7 +267,7 @@ pub fn system(
             }
         }
         if let Some((area, lines)) = hover {
-            survey_card(ui, a, p.area(13., 47., 321., 181.), area, &lines, scale);
+            survey_card(ui, p.area(13., 47., 321., 181.), area, &lines, scale);
         }
         if action.is_some() {
             return action;
@@ -287,16 +275,20 @@ pub fn system(
     } else {
         let desc = &a.system_labels[15 + g.stars()[&id].class as usize];
         let h = 14. * scale;
-        if let Some(lines) = a.fonts[2].wrap(desc, h, ring.width()) {
-            let top = ring.center().y - h * lines.len() as f32 / 2.;
-            for (i, line) in lines.iter().enumerate() {
-                let row = Rect::from_min_size(
-                    pos2(ring.left(), top + h * i as f32),
-                    vec2(ring.width(), h),
-                );
-                a.fonts[2].paint(ui.painter(), row, line, h, Color32::LIGHT_BLUE);
-            }
-        }
+        let painter = ui.painter().with_clip_rect(ring.intersect(ui.clip_rect()));
+        let mut job = eframe::egui::text::LayoutJob::simple(
+            desc.clone(),
+            FontId::proportional(h),
+            Color32::LIGHT_BLUE,
+            ring.width(),
+        );
+        job.halign = Align::Center;
+        let lines = ui.fonts(|f| f.layout_job(job));
+        painter.galley(
+            ring.center() - vec2(0., lines.size().y * 0.5),
+            lines,
+            Color32::LIGHT_BLUE,
+        );
         return None;
     }
     if map.world_order.is_some() {
@@ -338,7 +330,7 @@ pub fn system(
         });
     });
     if let Some((at, lines)) = dock_label {
-        survey_card(ui, a, p.area(13., 47., 321., 181.), at, &lines, scale);
+        survey_card(ui, p.area(13., 47., 321., 181.), at, &lines, scale);
     }
     opened
 }
@@ -354,15 +346,28 @@ pub fn orbital_view(
 ) -> Vec<(Rect, Survey)> {
     let viewer = g.player_empire();
     let star = &g.stars()[&id];
+    let radii = [
+        (46.4, 24.2),
+        (70.4, 37.2),
+        (94.9, 50.2),
+        (119.9, 63.2),
+        (142.3, 75.1),
+    ];
+    let orbit_size = |slot: usize| {
+        let (rx, ry) = radii.get(slot).copied().unwrap_or((142.3, 75.1));
+        vec2(rx, ry) * scale
+    };
     for planet in star
         .planets
         .iter()
         .filter_map(|id| g.planet_survey(viewer, *id))
     {
-        if planet.planet.body != Body::AsteroidBelt
-            && let Some(image) = a.rings.get(planet.planet.orbit as usize)
-        {
-            picture(ui, image, ring);
+        if planet.planet.body != Body::AsteroidBelt {
+            ui.painter().add(Shape::ellipse_stroke(
+                ring.center(),
+                orbit_size(usize::from(planet.planet.orbit)),
+                Stroke::new(1.05 * scale, Color32::from_rgb(62, 76, 114)),
+            ));
         }
     }
     let center = ring.center();
@@ -375,13 +380,6 @@ pub fn orbital_view(
         sun,
         Rect::from_center_size(center, sun.size_vec2() * scale),
     );
-    let radii = [
-        (46.4, 24.2),
-        (70.4, 37.2),
-        (94.9, 50.2),
-        (119.9, 63.2),
-        (142.3, 75.1),
-    ];
     let mut bodies = Vec::new();
     for pid in &star.planets {
         let Some(survey) = g.planet_survey(viewer, *pid) else {
@@ -395,14 +393,10 @@ pub fn orbital_view(
             picture(ui, belt, ring);
             continue;
         }
-        let (rx, ry) = radii.get(slot).copied().unwrap_or((142.3, 75.1));
         let phase = (u64::from(g.turn()) + 34999 + u64::from(id.0) * 7) * 5311;
         let angle = ((phase / (150 + 100 * slot as u64 + u64::from(id.0))) % 360) as f32;
-        let point = center
-            + vec2(
-                rx * angle.to_radians().cos(),
-                -ry * angle.to_radians().sin(),
-            ) * scale;
+        let point =
+            center + orbit_size(slot) * vec2(angle.to_radians().cos(), -angle.to_radians().sin());
         let tex = match planet.body {
             Body::Planet => &a.planets[planet.climate as usize * 5 + planet.size as usize],
             Body::GasGiant => &a.gas_giant,

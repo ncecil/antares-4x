@@ -659,13 +659,10 @@ pub fn survey(ctx: &Context, a: &Art, g: &GameState, c: &ContentRegistry, star: 
                 (ctx.screen_rect().height() / 480.).min(ctx.screen_rect().width() / native.x);
             let (rect, _) = ui.allocate_exact_size(native * scale, Sense::hover());
             let p = Panel::new(rect, native);
-            picture(ui, &a.panels[&PanelArt::System], rect);
-            a.fonts[3].paint(
-                ui.painter(),
-                p.area(10., 7., 327., 28.),
+            a.chrome.orbital_window(
+                ui,
+                &p,
                 &a.officer_labels[456].replace("%s", &g.stars()[&star].name),
-                17. * scale,
-                Color32::LIGHT_BLUE,
             );
             let bodies =
                 crate::inspector::orbital_view(ui, a, g, star, p.area(29., 59., 288., 154.), scale);
@@ -677,15 +674,13 @@ pub fn survey(ctx: &Context, a: &Art, g: &GameState, c: &ContentRegistry, star: 
             {
                 crate::inspector::survey_card(
                     ui,
-                    a,
                     p.area(13., 47., 321., 181.),
                     *area,
                     &crate::inspector::world_lines(g, c, survey),
                     scale,
                 );
             }
-            let close = p.area(263., 236., 67., 23.);
-            super::console::face(ui, close, close, &a.system_close, "Close discovery").clicked()
+            a.chrome.orbital_key(ui, &p, "CLOSE", "Close discovery")
                 || crate::endgame::fresh_key(ui, Key::Enter)
                 || crate::endgame::fresh_key(ui, Key::Escape)
         })

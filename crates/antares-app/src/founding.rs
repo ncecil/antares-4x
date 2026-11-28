@@ -62,16 +62,8 @@ impl SettlementSite<'_> {
                     .min((ctx.screen_rect().width() - 16.) / 347.);
                 let (rect, _) = ui.allocate_exact_size(vec2(347., 273.) * scale, Sense::hover());
                 let p = Panel::new(rect, vec2(347., 273.));
-                picture(ui, &a.panels[&PanelArt::System], rect);
                 let title = format!("Select a world for {} at {}", source, g.stars()[&star].name);
-                management::label(
-                    ui,
-                    a,
-                    p.area(10., 8., 327., 25.),
-                    title,
-                    15. * scale,
-                    Color32::LIGHT_BLUE,
-                );
+                a.chrome.orbital_window(ui, &p, &title);
                 let ring = p.area(29., 59., 288., 154.);
                 let mut hover = None;
                 let mut selected = None;
@@ -93,11 +85,7 @@ impl SettlementSite<'_> {
                             }
                         };
                         if legal {
-                            fitted(
-                                ui,
-                                &a.panels[&PanelArt::OrbitSelector],
-                                body.expand(4. * scale),
-                            );
+                            crate::chrome::orbital::reticle(ui, body, scale);
                             if hit.clicked() {
                                 selected = Some(Some(survey.planet.id));
                             }
@@ -108,14 +96,7 @@ impl SettlementSite<'_> {
                     }
                 }
                 if let Some((body, lines)) = hover {
-                    inspector::survey_card(
-                        ui,
-                        a,
-                        p.area(12., 44., 323., 182.),
-                        body,
-                        &lines,
-                        scale,
-                    );
+                    inspector::survey_card(ui, p.area(12., 44., 323., 182.), body, &lines, scale);
                 }
                 // Asteroid belts fill a ring. Give outposts an unambiguous field per belt.
                 let mut x = 11.;
@@ -127,27 +108,23 @@ impl SettlementSite<'_> {
                     {
                         let rect = p.area(x, 236., 72., 24.);
                         let name = format!("Belt {}", planet.orbit + 1);
-                        management::label(ui, a, rect, &name, 13. * scale, AMBER);
+                        crate::chrome::orbital::legend(ui, rect, &name, 13. * scale, AMBER);
                         if plate(ui, rect, pid, &name).clicked() {
                             selected = Some(Some(*pid));
                         }
                         x += 75.;
                     }
                 }
-                let close = p.area(263., 236., 67., 23.);
-                if console::face(
+                if a.chrome.orbital_key(
                     ui,
-                    close,
-                    close,
-                    &a.system_close,
+                    &p,
+                    "CLOSE",
                     if base {
                         "Choose next turn"
                     } else {
                         "Retain ship and close"
                     },
-                )
-                .clicked()
-                {
+                ) {
                     Some(None)
                 } else {
                     selected

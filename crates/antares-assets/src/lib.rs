@@ -179,8 +179,6 @@ pub enum PanelArt {
     FleetStatusLarge,
     FleetClose,
     FleetScroll,
-    System,
-    OrbitSelector,
     Colony,
     ColonySky,
     SystemName,
@@ -284,11 +282,9 @@ pub struct AssetAtlas {
     pub fonts: Vec<BitmapFont>,
     pub lettering_palettes: LetteringPalettes,
     pub cursor: RgbaImage,
-    pub rings: Vec<RgbaImage>,
     pub belts: Vec<RgbaImage>,
     pub system_flags: Vec<RgbaImage>,
     pub fleet_keys: BTreeMap<usize, [RgbaImage; 2]>,
-    pub system_close: [RgbaImage; 2],
     pub gas_giant: RgbaImage,
     pub race_buttons: Vec<[RgbaImage; 2]>,
     pub custom_keys: Vec<[RgbaImage; 2]>,
@@ -656,8 +652,6 @@ impl AssetAtlas {
             (FleetStatusLarge, 55),
             (FleetClose, 72),
             (FleetScroll, 57),
-            (System, 73),
-            (OrbitSelector, 75),
         ] {
             panels.insert(panel, buffer.decode(index, |e| decode_sprite(e, &palette))?);
         }
@@ -1260,16 +1254,11 @@ impl AssetAtlas {
                 news: news_palette,
             },
             cursor,
-            rings: buffer.sprites(&palette, 77..82)?,
             belts: (0..5)
                 .map(|i| buffer.decode(91, |e| lbx::decode_keyframe(e, &palette, i)))
                 .collect::<Result<_, _>>()?,
             system_flags: buffer.sprites(&palette, 35..51)?,
             fleet_keys: (58..=72).zip(keys(&buffer, 58..=72, &palette)?).collect(),
-            system_close: [
-                buffer.decode(82, |e| decode_sprite(e, &palette))?,
-                buffer.decode(82, |e| lbx::decode_keyframe(e, &palette, 1))?,
-            ],
             gas_giant: buffer.decode(142, |e| decode_sprite(e, &palette))?,
             game_menu,
             volume_bar: game.decode(7, |e| decode_sprite(e, &palette))?,
