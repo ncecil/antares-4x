@@ -816,6 +816,9 @@ impl Art {
     }
     pub fn backdrop(&self, p: &Painter, rect: Rect, scroll: Vec2) {
         p.rect_filled(rect, 0., Color32::from_rgb(5, 9, 18));
+        self.starfield(p, rect, scroll);
+    }
+    pub fn starfield(&self, p: &Painter, rect: Rect, scroll: Vec2) {
         for (depth, t) in self.fields.iter().enumerate() {
             let size = t.size_vec2() * 1.5;
             let offset = scroll * (0.05 + 0.09 * depth as f32) / size;

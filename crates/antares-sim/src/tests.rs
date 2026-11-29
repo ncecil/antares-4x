@@ -4808,3 +4808,23 @@ fn a_remote_survey_does_not_supply_a_wormhole_route_or_make_contact() {
     g.refresh_contacts(c);
     assert!(g.empires[&human].visible_empires.contains(&rival));
 }
+
+#[test]
+fn galaxy_sky_round_trips_and_older_saves_get_a_stable_default() {
+    let mut g = game();
+    for sky in [
+        GalaxySky::DustLane,
+        GalaxySky::BrokenShell,
+        GalaxySky::GlacialShoals,
+        GalaxySky::TidalVeil,
+        GalaxySky::CinderRift,
+    ] {
+        g.galaxy_sky = sky;
+        let loaded = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+        assert_eq!(loaded.galaxy_sky(), sky);
+    }
+    let mut old: serde_json::Value = serde_json::from_str(&g.save_to_json().unwrap()).unwrap();
+    old["state"].as_object_mut().unwrap().remove("galaxy_sky");
+    let loaded = GameState::load_from_json(&old.to_string()).unwrap();
+    assert_eq!(loaded.galaxy_sky(), GalaxySky::DustLane);
+}

@@ -1,3 +1,5 @@
+mod sky;
+
 use super::art::*;
 use antares_sim::*;
 use eframe::egui::*;
@@ -25,6 +27,7 @@ pub struct StarMap {
     pub world_order: Option<WorldOrder>,
     pub route_hint: Option<String>,
     pub fleet_list: Option<StarId>,
+    sky: Option<TextureHandle>,
     clouds: Vec<(Vec2, usize)>,
     initial_view: bool,
     center: Vec2,
@@ -63,6 +66,7 @@ impl StarMap {
             initial_view: true,
             center,
             clouds,
+            sky: None,
             zoom: if g.has_generated_nebulae() {
                 1.
             } else {
@@ -284,7 +288,8 @@ impl StarMap {
         self.center = self.center.clamp(half, world - half);
         let center = self.center;
         let project = |point: [f32; 2]| rect.center() + (Vec2::from(point) - center) * scale;
-        a.backdrop(&p, r.rect, self.center * scale);
+        self.paint_sky(&p, r.rect, (center - world * 0.5) * scale, g.galaxy_sky());
+        a.starfield(&p, r.rect, center * scale);
         // Pick the closest native scale as the widescreen map zooms continuously.
         let relative_scale = w / (1012. * self.zoom);
         let native_scales = [1., 1.5, 2., 3.];
@@ -308,7 +313,8 @@ impl StarMap {
             } else {
                 Rect::from_center_size(project(position.into()), image.size_vec2() * (1.4 * scale))
             };
-            p.image(image.id(), area, UV, Color32::from_gray(220));
+            // Local nebulae still identify regions with shield interference.
+            p.image(image.id(), area, UV, Color32::from_white_alpha(72));
         }
         let human = &g.empires()[&g.player_empire()];
         if self.prefs.relocation {

@@ -473,12 +473,36 @@ pub struct Empire {
     pub explored_stars: BTreeSet<StarId>,
 }
 
+/// The sky is a campaign property. Its on-disk name survives changes to the art pool.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GalaxySky {
+    #[default]
+    DustLane,
+    BrokenShell,
+    GlacialShoals,
+    TidalVeil,
+    CinderRift,
+}
+
+impl GalaxySky {
+    pub(crate) fn for_seed(seed: u64) -> Self {
+        use GalaxySky::*;
+        let skies = [DustLane, BrokenShell, GlacialShoals, TidalVeil, CinderRift];
+        // Give presentation its own random stream, independent of world generation.
+        let mut rng = SimRng::new(seed ^ u64::from_le_bytes(*b"sky-art1"));
+        skies[rng.index(skies.len())]
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameState {
     #[serde(skip)]
     pub(crate) packs: crate::PackSet,
     #[serde(default = "crate::GalaxyAge::legacy")]
     pub galaxy_age: crate::GalaxyAge,
+    #[serde(default)]
+    pub(crate) galaxy_sky: GalaxySky,
     #[serde(default)]
     pub(crate) campaign_id: String,
     #[serde(default)]
@@ -551,6 +575,9 @@ impl GameState {
     }
     pub fn stardate(&self) -> f32 {
         3500.0 + (self.turn - 1) as f32 * 0.1
+    }
+    pub fn galaxy_sky(&self) -> GalaxySky {
+        self.galaxy_sky
     }
     pub fn galaxy_dimensions(&self) -> [f32; 2] {
         [self.galaxy_width, self.galaxy_height]

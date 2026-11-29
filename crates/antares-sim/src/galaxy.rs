@@ -401,6 +401,7 @@ impl GameState {
         let mut state = Self {
             packs: content.packs.clone(),
             galaxy_age: founding.age,
+            galaxy_sky: GalaxySky::for_seed(config.seed),
             campaign_id: format!(
                 "headless-v1-{:016x}-{}-{}-{}-{civilization:?}-{ship_rules:?}-{difficulty:?}-{}-{}",
                 config.seed,
