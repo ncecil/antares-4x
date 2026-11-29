@@ -24,7 +24,7 @@ fn row(ui: &mut Ui, a: &Art, rect: Rect, name: &str, selected: bool) -> Response
     } else {
         Color32::from_rgb(152, 222, 159)
     };
-    a.fonts[1].paint_aligned(
+    a.text.body.paint_aligned(
         ui.painter(),
         rect.shrink2(vec2(3., 0.)),
         name,
@@ -45,7 +45,7 @@ pub fn paragraph(ui: &mut Ui, a: &Art, rect: Rect, id: impl std::hash::Hash, bod
         .show(&mut child, |ui| {
             let h = (rect.width() / 27.).clamp(12., 18.);
             let ink = Color32::from_rgb(162, 212, 165);
-            let font = &a.fonts[3];
+            let font = &a.text.large;
             crate::management::read_lines(ui, font, body, h, ink, Align::Min);
         });
 }

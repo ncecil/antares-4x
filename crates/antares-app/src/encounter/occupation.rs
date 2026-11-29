@@ -19,10 +19,12 @@ pub struct OccupationView {
 }
 
 fn caption(ui: &Ui, a: &Art, r: Rect, text: impl AsRef<str>, color: Color32) {
-    a.fonts[1].paint(ui.painter(), r, text.as_ref(), r.height() * 0.78, color);
+    a.text
+        .body
+        .paint(ui.painter(), r, text.as_ref(), r.height() * 0.78, color);
 }
-fn heading(ui: &Ui, a: &Art, r: Rect, text: &str) {
-    a.fonts[3].paint(ui.painter(), r, text, r.height() * 0.78, AMBER);
+fn heading(ui: &Ui, _a: &Art, r: Rect, text: &str) {
+    crate::lettering::header(ui.painter(), r, text, r.height() * 0.78);
 }
 fn panel(ui: &mut Ui, ctx: &Context, a: &Art) -> Panel {
     let screen = ctx.screen_rect().size();
@@ -83,7 +85,9 @@ fn rows(ui: &mut Ui, rect: Rect, id: &str, body: impl FnOnce(&mut Ui)) {
 }
 fn entry(ui: &mut Ui, a: &Art, height: f32, text: &str, color: Color32) {
     let (r, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-    a.fonts[1].paint_aligned(ui.painter(), r, text, height * 0.78, color, Align::Min);
+    a.text
+        .body
+        .paint_aligned(ui.painter(), r, text, height * 0.78, color, Align::Min);
     response.on_hover_text(text);
 }
 
@@ -125,7 +129,7 @@ impl OccupationView {
                     let (r, _) = ui.allocate_exact_size(ctx.screen_rect().size(), Sense::hover());
                     let p = Panel::new(r, vec2(640., 414.));
                     ui.painter().rect_filled(r, 0., Color32::BLACK);
-                    picture(ui, &a.panels[&PanelArt::ColonySky], r);
+                    a.panel(ui, PanelArt::ColonySky, r);
                     picture(
                         ui,
                         &a.landscapes

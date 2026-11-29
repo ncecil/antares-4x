@@ -156,7 +156,7 @@ impl Manager {
                                     let (rect, hit) =
                                         ui.allocate_exact_size(vec2(width, 25.), Sense::hover());
                                     hit.on_hover_text(path.display().to_string());
-                                    a.fonts[1].paint_plain(
+                                    a.text.body.paint_plain(
                                         ui.painter(),
                                         rect,
                                         &name,
@@ -217,7 +217,7 @@ impl Manager {
                         .show(ui, |ui| {
                             crate::management::read_lines(
                                 ui,
-                                &a.fonts[1],
+                                &a.text.body,
                                 &self.error,
                                 15.,
                                 AMBER,

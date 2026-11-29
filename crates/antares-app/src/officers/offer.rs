@@ -43,7 +43,7 @@ impl Offer {
             let scale = (size.y / 480.).min(size.x / 640.);
             let (rect, _) = ui.allocate_exact_size(vec2(306., 266.) * scale, Sense::hover());
             let p = Panel::new(rect, vec2(306., 266.));
-            picture(ui, &a.panels[&PanelArt::OfficerOffer], rect);
+            a.panel(ui,PanelArt::OfficerOffer,rect);
             let (name, title) = identity(g, c, a, o);
             line(ui, p, a, [10., 20., 286., 16.], &format!("{name}, {title}"), Align::Center);
             if let Some(image) = portrait(c, a, o) {

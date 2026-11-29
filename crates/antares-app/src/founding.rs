@@ -393,7 +393,7 @@ impl Founding {
                         let (rect, _) =
                             ui.allocate_exact_size(vec2(288., 151.) * scale, Sense::hover());
                         let p = Panel::new(rect, vec2(288., 151.));
-                        picture(ui, &a.panels[&PanelArt::SystemName], rect);
+                        a.panel(ui, PanelArt::SystemName, rect);
                         management::label(
                             ui,
                             a,
@@ -524,7 +524,7 @@ impl Landing {
             .frame(Frame::NONE)
             .show(ctx, |ui| {
                 let p = Panel::scene(ui);
-                picture(ui, &a.panels[&PanelArt::ColonySky], p.rect);
+                a.panel(ui, PanelArt::ColonySky, p.rect);
                 picture(
                     ui,
                     &a.landscapes[planet.climate as usize * 3 + usize::from(planet.variant) % 3],

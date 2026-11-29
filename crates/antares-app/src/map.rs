@@ -426,9 +426,10 @@ impl StarMap {
                 {
                     name = format!("({name})");
                 }
-                let width = a.fonts[0]
-                    .width(&name, height)
-                    .unwrap_or(8. * height)
+                let width = a
+                    .text
+                    .small
+                    .width(ui.painter(), &name, height)
                     .min(12. * height)
                     + 2.;
                 let area = Rect::from_center_size(
@@ -446,7 +447,7 @@ impl StarMap {
                 };
                 let total: usize = owners.values().sum();
                 if total == 0 || !in_range {
-                    a.fonts[0].paint(
+                    a.text.small.paint(
                         &p,
                         area,
                         &name,
@@ -463,7 +464,7 @@ impl StarMap {
                             Rect::from_min_max(pos2(start, area.top()), pos2(end, area.bottom()));
                         let color = empire_color(&g.empires()[&owner])
                             .gamma_multiply(if outposts_only { 0.65 * pulse } else { pulse });
-                        a.fonts[0].paint(
+                        a.text.small.paint(
                             &p.with_clip_rect(slice.intersect(p.clip_rect())),
                             area,
                             &name,
@@ -485,7 +486,7 @@ impl StarMap {
         let draw_eta = |at: Pos2, to: Pos2, eta: u32, color| {
             let height = (10. * glyph_scale).max(10.);
             let area = Rect::from_center_size(at.lerp(to, 0.5), vec2(4. * height, height));
-            a.fonts[1].paint(&p, area, &eta.to_string(), height, color);
+            a.text.body.paint(&p, area, &eta.to_string(), height, color);
         };
         let mut slots = BTreeMap::<StarId, u32>::new();
         for f in g.fleets().values() {
@@ -596,7 +597,7 @@ impl StarMap {
             let point = project(g.stars()[&star].position) + vec2(79., -16.) * glyph_scale;
             let badge = Rect::from_center_size(point, vec2(35., 20.));
             p.rect_filled(badge, 0., Color32::from_rgb(20, 29, 38));
-            a.fonts[0].paint_plain(
+            a.text.small.paint_plain(
                 &p,
                 badge,
                 &format!("+{}", ids.len()),

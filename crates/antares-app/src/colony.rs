@@ -27,7 +27,7 @@ pub fn surface(
     let p = Panel::scene(ui);
     let planet = &g.planets()[&colony.planet_id];
     let terrain = g.effective_climate(colony) as usize * 3 + usize::from(planet.variant) % 3;
-    picture(ui, &a.panels[&PanelArt::ColonySky], p.rect);
+    a.panel(ui, PanelArt::ColonySky, p.rect);
     picture(ui, &a.landscapes[terrain], p.rect);
     match surface.draw(ui, a, c, colony, terrain) {
         Ok(Some(action)) => return Some(action),
@@ -35,7 +35,7 @@ pub fn surface(
         Err(e) => p.text(ui, p.area(10., 250., 620., 90.), e, 16., AMBER),
     }
     let selected = &mut surface.residents;
-    picture(ui, &a.panels[&PanelArt::Colony], p.rect);
+    a.panel(ui, PanelArt::Colony, p.rect);
     if colony.occupation.vacant {
         p.text(
             ui,
@@ -48,10 +48,15 @@ pub fn surface(
             14.,
             Color32::WHITE,
         );
-        return ui
-            .put(p.area(550., 455., 89., 25.), Button::new("Return"))
-            .clicked()
-            .then_some(ColonyAction::Return);
+        return crate::management::metal_action(
+            ui,
+            a,
+            p.area(550., 455., 89., 25.),
+            "Return",
+            true,
+        )
+        .clicked()
+        .then_some(ColonyAction::Return);
     }
     let y = match g.colony_yields(c, colony.id) {
         Ok(y) => y,
@@ -62,17 +67,16 @@ pub fn surface(
     };
     let race = g.empires()[&colony.owner].race(c);
     let heading = p.area(115., 0., 382., 17.);
-    a.fonts[3].paint(
+    crate::lettering::header(
         ui.painter(),
         heading,
         &format!("Colony of {}", colony.name),
         heading.height(),
-        Color32::from_rgb(170, 166, 216),
     );
     let population = p.area(501., 0., 137., 15.);
     let thousands =
         i64::from(colony.population()) * 1000 + i64::from(colony.growth.values().sum::<i32>());
-    a.fonts[1].paint_aligned(
+    a.text.body.paint_aligned(
         ui.painter(),
         population,
         &format!(
@@ -107,16 +111,18 @@ pub fn surface(
             Color32::WHITE,
         );
         if g.empires()[&colony.owner].race(c).government != Government::Democracy
-            && ui
-                .put(
-                    p.area(13., 409., 174., 24.),
-                    Button::new(if colony.occupation.eradicate {
-                        "Resume assimilation"
-                    } else {
-                        "Order eradication"
-                    }),
-                )
-                .clicked()
+            && crate::management::metal_action(
+                ui,
+                a,
+                p.area(13., 409., 174., 24.),
+                if colony.occupation.eradicate {
+                    "Resume assimilation"
+                } else {
+                    "Order eradication"
+                },
+                true,
+            )
+            .clicked()
         {
             *command = Some(PlayerCommand::Eradication {
                 colony: colony.id,
@@ -216,7 +222,7 @@ pub fn surface(
                             ),
                             (&second, top.translate(vec2(0., top.height())), MUTED),
                         ] {
-                            a.fonts[1].paint_aligned(
+                            a.text.body.paint_aligned(
                                 ui.painter(),
                                 area,
                                 line,
@@ -417,7 +423,7 @@ pub fn surface(
         let strip = p.area(10., 151., 488., 26.);
         ui.painter()
             .rect_filled(strip, 2., Color32::from_black_alpha(220));
-        a.fonts[1].paint_plain(
+        a.text.body.paint_plain(
             ui.painter(),
             strip,
             &format!("{} {}", held.len(), species_label(g, c, colony.owner, r)),
@@ -432,7 +438,7 @@ pub fn surface(
             let rect = Rect::from_min_size(pos + vec2(12., 14.), vec2(27., 30.));
             fitted(ui, tex, rect);
             let count = Rect::from_min_size(rect.right_bottom() - vec2(0., 15.), vec2(28., 15.));
-            a.fonts[1].paint_plain(
+            a.text.body.paint_plain(
                 ui.painter(),
                 count,
                 &held.len().to_string(),
@@ -458,7 +464,7 @@ pub fn surface(
         }
     }
     let policy = p.area(525., 24., 105., 15.);
-    a.fonts[1].paint(
+    a.text.body.paint(
         ui.painter(),
         policy,
         if colony.auto_build {
@@ -485,7 +491,7 @@ pub fn surface(
         }
         let name = item.label(c);
 
-        a.fonts[1].paint(
+        a.text.body.paint(
             ui.painter(),
             p.area(524., 75., 105., 15.),
             name,
@@ -502,7 +508,7 @@ pub fn surface(
             )
         };
         let eta_area = p.area(525., 94., 104., 16.);
-        a.fonts[1].paint_aligned(
+        a.text.body.paint_aligned(
             ui.painter(),
             eta_area,
             &eta,
@@ -512,7 +518,7 @@ pub fn surface(
         );
     } else {
         let rect = p.area(526., 43., 102., 45.);
-        a.fonts[1].paint_plain(
+        a.text.body.paint_plain(
             ui.painter(),
             rect,
             "Idle",
@@ -556,7 +562,7 @@ pub fn surface(
         }
         let area = p.area(troop_x, 440., width, 39.);
         if compact {
-            a.fonts[1].paint(
+            a.text.body.paint(
                 ui.painter(),
                 p.area(troop_x + width - 28., 450., 28., 25.),
                 &count.to_string(),
@@ -590,7 +596,7 @@ pub fn surface(
     });
     if let Some((id, eta)) = governor {
         let rect = p.area(544., 351., 87., 101.);
-        picture(ui, &a.panels[&PanelArt::Governor], rect);
+        a.panel(ui, PanelArt::Governor, rect);
         if let Some(image) = c
             .officers
             .template(id)
@@ -610,7 +616,9 @@ pub fn surface(
         let caption = p.area(550., 433., 73., 11.);
         ui.painter()
             .rect_filled(caption, 0., Color32::from_black_alpha(165));
-        a.fonts[1].paint(ui.painter(), caption, &label, caption.height(), AMBER);
+        a.text
+            .body
+            .paint(ui.painter(), caption, &label, caption.height(), AMBER);
         if plate(ui, rect, "governor", name)
             .on_hover_text(name)
             .clicked()

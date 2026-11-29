@@ -13,6 +13,8 @@ pub struct Locate {
 
 impl Locate {
     pub fn start(ctx: &Context, cli: Cli, catalog: packs::Catalog) -> Self {
+        crate::lettering::install(ctx);
+        crate::chrome::keys::install(ctx);
         let stored = std::fs::read(audio::profile_dir().join("installation.json"))
             .ok()
             .and_then(|bytes| serde_json::from_slice::<PathBuf>(&bytes).ok());
@@ -117,7 +119,7 @@ impl Locate {
                 ui.set_width(size.x - 40.);
                 ui.style_mut().text_styles.insert(TextStyle::Body, FontId::proportional(16.));
                 ui.style_mut().text_styles.insert(TextStyle::Button, FontId::proportional(16.));
-                ui.heading(RichText::new("Locate Master of Orion II").color(AMBER));
+                ui.heading(RichText::new("Locate Master of Orion II").color(lettering::BLUE));
                 ui.add_space(6.);
                 ui.label("Choose the Steam or GOG installation, or its directory containing the original LBX files.");
                 ScrollArea::vertical().max_height(86.).show(ui, |ui| {
@@ -133,10 +135,10 @@ impl Locate {
                 let input = ui.add(TextEdit::singleline(&mut self.directory).desired_width(ui.available_width()));
                 let submitted = input.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                 ui.horizontal(|ui| {
-                    if ui.add(primary("Open installation")).clicked() || submitted {
+                    if management::button(ui,"Open installation",true).clicked() || submitted {
                         self.load(ctx, true);
                     }
-                    if ui.button("Quit").clicked() || ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+                    if management::button(ui,"Quit",true).clicked() || ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
                         ctx.send_viewport_cmd(ViewportCommand::Close);
                     }
                 });

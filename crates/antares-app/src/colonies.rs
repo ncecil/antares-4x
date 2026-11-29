@@ -62,11 +62,11 @@ fn key(
     let [w, h] = art[0].size();
     let rect = p.area(xy[0], xy[1], w as f32, h as f32);
     let hit = plate(ui, rect, entry, label);
-    picture(
-        ui,
-        &art[usize::from(selected || hit.is_pointer_button_down_on())],
-        rect,
-    );
+    if matches!(entry, 2 | 3) {
+        picture(ui, &art[usize::from(hit.is_pointer_button_down_on())], rect);
+    } else {
+        crate::chrome::keys::response(ui.painter(), rect, &hit, label, selected);
+    }
     if hit.has_focus() {
         ui.painter()
             .rect_stroke(rect, 1., Stroke::new(1_f32, AMBER), StrokeKind::Inside);
@@ -184,7 +184,7 @@ impl Colonies {
             return None;
         };
         let p = Panel::scene(ui);
-        picture(ui, &a.panels[&PanelArt::ColonySummary], p.rect);
+        a.panel(ui, PanelArt::ColonySummary, p.rect);
         let pale = Color32::from_rgb(197, 201, 243);
         let mut action = None;
         let rows = self.rows(g, c, &f);
@@ -224,7 +224,9 @@ impl Colonies {
         let paint = ui.painter().clone();
         let text = |x, y, w, h, s: &str, color| {
             let r = p.area(x, y, w, h);
-            a.fonts[1].paint_aligned(&paint, r, s, r.height() * 0.84, color, Align::Min);
+            a.text
+                .body
+                .paint_aligned(&paint, r, s, r.height() * 0.84, color, Align::Min);
         };
         if key(ui, a, p, 2, [619., 15.], "Previous row", false).clicked() {
             self.first = self.first.saturating_sub(1);
@@ -350,7 +352,7 @@ impl Colonies {
                     if let Some(t) = Art::citizen(&a.citizens, &a.mod_portraits, c, &r.species, i) {
                         fitted(ui, t, rect);
                     } else {
-                        a.fonts[1].paint_plain(
+                        a.text.body.paint_plain(
                             ui.painter(),
                             rect,
                             who(r),
@@ -560,7 +562,7 @@ impl Colonies {
             Sense::click(),
         )
         .context_menu(|ui| {
-            if ui.button("Show food shortages").clicked() {
+            if crate::management::button(ui, "Show food shortages", true).clicked() {
                 self.focus_food();
                 ui.close_menu();
             }
@@ -571,14 +573,11 @@ impl Colonies {
                     .range(1..=spare.max(1))
                     .prefix("Freighters: "),
             );
-            if ui
-                .add_enabled(spare > 0, Button::new("Scrap freight"))
-                .clicked()
-            {
+            if crate::management::button(ui, "Scrap freight", spare > 0).clicked() {
                 self.dialog = Some(FreightDialog::Scrap(self.scrap));
                 ui.close_menu();
             }
-            if ui.button("End turn").clicked() {
+            if crate::management::button(ui, "End turn", true).clicked() {
                 self.hand.clear();
                 *command = Some(PlayerCommand::EndTurn);
                 ui.close_menu();
@@ -631,14 +630,14 @@ impl Colonies {
                         ),
                     ),
                 };
-                art.fonts[2].paint(
+                art.text.emphasis.paint(
                     ui.painter(),
                     p.area(37., 30., 239., 18.),
                     title,
                     p.rect.height() * 0.057,
                     AMBER,
                 );
-                art.fonts[2].paint(
+                art.text.emphasis.paint(
                     ui.painter(),
                     p.area(36., 50., 241., 17.),
                     &prompt,

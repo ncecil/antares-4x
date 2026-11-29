@@ -216,7 +216,7 @@ impl Prospects {
                 let rows = self.rows(g, c, range);
                 if rows.is_empty() {
                     let area = p.area(22., 39., 385., 42.);
-                    a.fonts[1].paint(
+                    a.text.body.paint(
                         ui.painter(),
                         area,
                         "No surveyed prospects match these restrictions",
@@ -572,7 +572,7 @@ impl Prospects {
 }
 pub fn ship_detail(ui: &mut Ui, a: &Art, g: &GameState, c: &ContentRegistry, ship: &Ship) {
     let bright = Color32::from_rgb(172, 208, 231);
-    let font = &a.fonts[1];
+    let font = &a.text.body;
     let h = ui.text_style_height(&TextStyle::Body).max(14.);
     let hull = c.hulls().get(&ship.hull_id);
     let width = ui.available_width();

@@ -25,7 +25,7 @@ pub struct Selector {
 }
 
 fn line(ui: &Ui, a: &Art, rect: Rect, text: &str, color: Color32) {
-    a.fonts[1].paint_plain(
+    a.text.body.paint_plain(
         ui.painter(),
         rect,
         text,
@@ -132,13 +132,13 @@ impl Selector {
             }
             let origin = if self.mandatory { 161. } else { 80. };
             let base = if self.mandatory { 0 } else { 14 };
-            picture(
+            a.panel(
                 ui,
-                &a.panels[&if self.mandatory {
+                if self.mandatory {
                     PanelArt::ResearchMandatory
                 } else {
                     PanelArt::ResearchManual
-                }],
+                },
                 p.area(origin, 0., 472., 480.),
             );
             // TECHSEL includes the resting stock buttons in its background.
@@ -188,10 +188,10 @@ impl Selector {
                 let current = techs
                     .iter()
                     .any(|t| e.active_research.as_ref() == Some(&t.id));
-                let ink = &a.stock_fonts.research[usize::from(self.mandatory)];
+                let ink = &a.text.research[usize::from(self.mandatory)];
                 let group_ink = &ink[if current { 2 } else { 0 }];
                 let cost_rect = p.area(x + 122., y - 1., 94., 17.);
-                group_ink.body.paint_stock(
+                group_ink.body.paint_ink(
                     ui.painter(),
                     cost_rect,
                     &format!(
@@ -207,7 +207,7 @@ impl Selector {
                     Align::Max,
                 );
                 let title_rect = p.area(x, y + 17., 218., 19.);
-                group_ink.title.paint_stock(
+                group_ink.title.paint_ink(
                     ui.painter(),
                     title_rect,
                     f.map_or(&techs[0].field, |f| &f.name),
@@ -246,7 +246,7 @@ impl Selector {
                         0
                     }];
                     let app_rect = p.area(x + 10., y + 37. + 15. * n as f32, 207., 15.);
-                    app_ink.body.paint_stock(
+                    app_ink.body.paint_ink(
                         ui.painter(),
                         app_rect,
                         &name,
@@ -395,13 +395,13 @@ fn category(
     }
     let r = p.area(x, 31., 275., 434.);
     ui.painter().rect_filled(r, 0., Color32::BLACK);
-    picture(
+    a.panel(
         ui,
-        &a.panels[&if base == 0 {
+        if base == 0 {
             PanelArt::CategoryMandatory
         } else {
             PanelArt::CategoryManual
-        }],
+        },
         r,
     );
     label(
@@ -499,12 +499,8 @@ fn evolution_editor(
             return true;
         }
     }
-    picture(ui, &a.panels[&PanelArt::CustomRace], p.rect);
-    picture(
-        ui,
-        &a.panels[&PanelArt::EvolutionTitle],
-        p.area(131., 0., 377., 46.),
-    );
+    a.panel(ui, PanelArt::CustomRace, p.rect);
+    a.panel(ui, PanelArt::EvolutionTitle, p.area(131., 0., 377., 46.));
     label(
         ui,
         a,

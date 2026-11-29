@@ -177,12 +177,11 @@ pub fn show(
         frame(PanelArt::FleetHeader, PanelArt::FleetHeaderLarge),
         area(0., 0., width, 35.),
     );
-    a.fonts[2].paint(
+    crate::lettering::header(
         ui.painter(),
         area(12., 11., width - 24., 16.),
         &format!("{} Fleet", g.combatant_name(f.owner)),
         15. * unit,
-        Color32::LIGHT_GREEN,
     );
     ui.painter().image(
         frame(PanelArt::FleetCells, PanelArt::FleetCellsLarge).id(),
@@ -205,7 +204,7 @@ pub fn show(
             52.,
         );
         if map.selected_ships.contains(id) {
-            picture(ui, &a.panels[&PanelArt::FleetSelection], cell);
+            a.panel(ui, PanelArt::FleetSelection, cell);
         }
         let owner = Art::livery(g.empires()[&f.owner].color_rgb);
         let builder = ship
@@ -312,7 +311,9 @@ pub fn show(
     {
         ui.painter()
             .rect_filled(info, 0., Color32::from_rgb(17, 19, 31));
-        a.fonts[2].paint(ui.painter(), info, status, 12. * unit, ACCENT);
+        a.text
+            .emphasis
+            .paint(ui.painter(), info, status, 12. * unit, ACCENT);
     }
     let button = |ui: &mut Ui, y, idx, label| {
         let rect = area(2., y, width - 3., 32.);
@@ -341,7 +342,9 @@ pub fn show(
         {
             ui.painter()
                 .rect_filled(info, 1., Color32::from_rgb(17, 19, 31));
-            a.fonts[2].paint(ui.painter(), info, &err.to_string(), 12. * unit, AMBER);
+            a.text
+                .emphasis
+                .paint(ui.painter(), info, &err.to_string(), 12. * unit, AMBER);
         }
         ui.add_enabled_ui(reason.is_none(), |ui| {
             let hit = button(ui, y, key.face(large), key.label());
@@ -368,9 +371,12 @@ pub fn show(
                 hit.on_disabled_hover_text(e.to_string());
             }
             if key == FleetKey::Portal {
-                let all = ui.put(
+                let all = crate::management::metal_action(
+                    ui,
+                    a,
                     area(2., y + 32., width - 3., 32.),
-                    Button::new("All local warships to Antares"),
+                    "All local warships to Antares",
+                    true,
                 );
                 if all.clicked() {
                     action = Some(FleetAction::Order(PlayerCommand::LaunchPortal {
@@ -413,7 +419,7 @@ fn scroll_rows(ui: &mut Ui, a: &Art, p: Panel, rows: usize, first: &mut usize, u
         }
     }
     let track = area(191., 66., 15., 106.);
-    picture(ui, &a.panels[&PanelArt::FleetScroll], track);
+    a.panel(ui, PanelArt::FleetScroll, track);
     let response = ui.interact(track, ui.id().with("fleet scroll"), Sense::click_and_drag());
     if response.is_pointer_button_down_on()
         && let Some(pos) = response.interact_pointer_pos()

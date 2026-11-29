@@ -60,7 +60,7 @@ impl Session<'_> {
         line
     }
     fn text(&self, ui: &Ui, rect: Rect, label: &str, height: f32, color: Color32) {
-        self.a.fonts[3].paint(
+        self.a.text.large.paint(
             ui.painter(),
             rect,
             label,
@@ -79,7 +79,7 @@ impl Session<'_> {
         } else {
             GOLD
         };
-        self.a.fonts[3].paint_aligned(
+        self.a.text.large.paint_aligned(
             ui.painter(),
             rect.shrink2(vec2(3., 0.)),
             label.trim(),
@@ -427,8 +427,10 @@ impl Chamber {
                             Color32::WHITE,
                         );
                     }
-                    let lines = a.fonts[3]
-                        .wrap(&caption, 17., 550.)
+                    let lines = a
+                        .text
+                        .large
+                        .wrap(ui.painter(), &caption, 17., 550.)
                         .unwrap_or_else(|| vec![caption.clone()]);
                     for (i, line) in lines.iter().enumerate() {
                         let y = 469. - (lines.len() - i) as f32 * 21.;

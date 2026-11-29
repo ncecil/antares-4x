@@ -47,18 +47,7 @@ pub fn face(
 ) -> Response {
     let response = ui.interact(hit, ui.id().with(label), Sense::click());
     crate::feedback::hover(&response, label);
-    let held = response.is_pointer_button_down_on() && response.contains_pointer();
-    let tint = if ui.is_enabled() {
-        Color32::WHITE
-    } else {
-        Color32::from_gray(120)
-    };
-    ui.painter()
-        .image(frames[usize::from(held)].id(), painted, UV, tint);
-    if response.has_focus() {
-        ui.painter()
-            .rect_stroke(hit, 1., Stroke::new(1_f32, AMBER), StrokeKind::Inside);
-    }
+    crate::chrome::keys::framed(ui.painter(), painted, &response, frames, label, false);
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), label));
     response.on_hover_text(label)
 }
@@ -339,7 +328,7 @@ impl GameMenu {
                         let size = a.game_keys[i][0].size_vec2();
                         let rect = p.area(x, y, size.x, size.y);
                         if pending.is_some() {
-                            picture(ui, &a.game_keys[i][0], rect);
+                            crate::chrome::keys::paint(ui.painter(), rect, label, 0, false);
                         } else if face(ui, rect, rect, &a.game_keys[i], label).activated()
                             || ui.input_mut(|v| {
                                 v.consume_key(
@@ -358,6 +347,15 @@ impl GameMenu {
                                 _ => close = true,
                             }
                         }
+                    }
+                    for (label, y) in [("Music", 168.), ("Sound FX", 233.)] {
+                        let rect = p.area(61., y, 154., 22.);
+                        crate::chrome::inscriptions::glass(
+                            ui.painter(),
+                            rect,
+                            label,
+                            rect.height() * 0.88,
+                        );
                     }
                     for (music, y) in [(true, 194.), (false, 216.)] {
                         let area = p.area(62., y, 155., 12.);

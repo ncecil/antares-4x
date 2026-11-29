@@ -102,15 +102,16 @@ pub fn survey_card(ui: &Ui, bounds: Rect, body: Rect, lines: &[String], scale: f
         .painter()
         .with_clip_rect(bounds.intersect(ui.clip_rect()));
     let pad = 4. * scale;
-    let line_height = (13. * scale).min((bounds.height() - 2. * pad) / lines.len().max(1) as f32);
+    let line_height = (13.8 * scale).min((bounds.height() - 2. * pad) / lines.len().max(1) as f32);
     let mut rows = Vec::with_capacity(lines.len());
     for (i, text) in lines.iter().enumerate() {
-        let color = if i == 0 {
-            Color32::WHITE
+        use crate::lettering::{EMPHASIS, Face, READOUT};
+        let (face, size, ink) = if i == 0 {
+            (Face::Emphasis, 1.12, EMPHASIS)
         } else {
-            Color32::from_rgb(167, 198, 226)
+            (Face::Body, 1.10, READOUT)
         };
-        let layout = |h| p.layout_no_wrap(text.clone(), FontId::proportional(h), color);
+        let layout = |h| p.layout_no_wrap(text.clone(), face.font(h * size), ink);
         let mut row = layout(line_height * 0.86);
         let max_width = bounds.width() - 2. * pad;
         if row.size().x > max_width {

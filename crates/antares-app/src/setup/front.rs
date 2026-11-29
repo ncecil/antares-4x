@@ -22,7 +22,7 @@ impl Setup {
                 a.backdrop(ui.painter(), ui.max_rect(), Vec2::ZERO);
                 let p = Panel::scene(ui);
                 if self.page == Page::Title {
-                    picture(ui, &a.panels[&PanelArt::Title], p.rect);
+                    a.panel(ui, PanelArt::Title, p.rect);
                     let elapsed = ui.input(|i| i.time);
                     let clip = p.area(66., 179., 289., 244.);
                     let painter = ui.painter().with_clip_rect(clip);
@@ -40,7 +40,7 @@ impl Setup {
                         );
                         for (x, width, text) in [(66., 140., role), (210., 145., name)] {
                             let line = p.area(x, y, width, 14.);
-                            a.fonts[1].paint_aligned(
+                            a.text.body.paint_aligned(
                                 &painter,
                                 line,
                                 text,
@@ -52,13 +52,11 @@ impl Setup {
                         if !role.is_empty() && !name.is_empty() {
                             let area = p.area(66., y, 140., 14.);
                             let start = area.left()
-                                + a.fonts[1]
-                                    .width(role, area.height() * 0.82)
-                                    .unwrap_or(area.width())
+                                + a.text.body.width(ui.painter(), role, area.height() * 0.82)
                                 + 4. * p.rect.height() / 480.;
                             if start < area.right() {
                                 let dots = Rect::from_min_max(pos2(start, area.top()), area.max);
-                                a.fonts[1].paint_aligned(
+                                a.text.body.paint_aligned(
                                     &painter.with_clip_rect(dots.intersect(clip)),
                                     Rect::from_min_size(
                                         dots.min,
@@ -92,12 +90,7 @@ impl Setup {
                             row.disable();
                         }
                         let hit = plate(&mut row, area, name, name);
-                        let face = if !enabled {
-                            2
-                        } else {
-                            usize::from(hit.hovered() || hit.has_focus())
-                        };
-                        picture(ui, &a.title_faces[i * 3 + face], area);
+                        crate::chrome::keys::response(ui.painter(), area, &hit, name, false);
                         if enabled
                             && (hit.activated()
                                 || title_shortcut == Some(key)
@@ -151,7 +144,7 @@ impl Setup {
                             .rect_filled(rect, 4., Color32::from_rgb(19, 25, 31));
                         let mut child = ui.new_child(UiBuilder::new().max_rect(rect.shrink(7.)));
                         let (_, head) = child.allocate_space(vec2(child.available_width(), 22.));
-                        a.fonts[1].paint(
+                        a.text.body.paint(
                             child.painter(),
                             head,
                             "Could not open campaign",
@@ -178,9 +171,9 @@ impl Setup {
                     }
                     return action;
                 }
-                picture(ui, &a.panels[&PanelArt::SetupBase], p.rect);
+                a.panel(ui, PanelArt::SetupBase, p.rect);
                 let p = Panel::new(p.area(15., 5., 640., 480.), vec2(640., 480.));
-                picture(ui, &a.panels[&PanelArt::GalaxySetup], p.rect);
+                a.panel(ui, PanelArt::GalaxySetup, p.rect);
                 let sizes = {
                     let mut values: Vec<_> = c.sizes().values().collect();
                     values
@@ -251,7 +244,7 @@ impl Setup {
                     if let Some(entry) = entry {
                         picture(ui, &a.setup_icons[entry - 1], icon);
                     } else {
-                        a.fonts[1].paint_plain(
+                        a.text.body.paint_plain(
                             ui.painter(),
                             icon,
                             &label,
@@ -266,7 +259,7 @@ impl Setup {
                         100.,
                         18.,
                     );
-                    a.fonts[1].paint(
+                    a.text.body.paint(
                         ui.painter(),
                         caption,
                         &label,
@@ -345,14 +338,13 @@ impl Setup {
                                 let (rect, _) =
                                     ui.allocate_exact_size(vec2(288., 151.) * r, Sense::hover());
                                 let p = Panel::new(rect, vec2(288., 151.));
-                                picture(ui, &a.panels[&PanelArt::SystemName], rect);
+                                a.panel(ui, PanelArt::SystemName, rect);
                                 let title = p.area(14., 9., 260., 25.);
-                                a.fonts[2].paint(
+                                crate::lettering::header(
                                     ui.painter(),
                                     title,
                                     "Galaxy seed",
                                     title.height() * 0.8,
-                                    AMBER,
                                 );
                                 ui.put(
                                     p.area(28., 48., 232., 25.),

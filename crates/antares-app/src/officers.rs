@@ -71,7 +71,9 @@ const BLUE: Color32 = Color32::from_rgb(152, 198, 232);
 fn line(ui: &Ui, p: Panel, a: &Art, xy: [f32; 4], text: &str, align: Align) {
     let [x, y, w, h] = xy;
     let r = p.area(x, y, w, h);
-    a.fonts[1].paint_aligned(ui.painter(), r, text, r.height() * 0.82, BLUE, align);
+    a.text
+        .body
+        .paint_aligned(ui.painter(), r, text, r.height() * 0.82, BLUE, align);
 }
 fn display_skills<'a>(c: &'a ContentRegistry, o: &Officer) -> Vec<(&'a SkillRule, usize)> {
     let mut skills: Vec<_> = o.skills(c).collect();
@@ -102,13 +104,15 @@ fn skill_row(
         r.min + vec2(size * 1.3, 0.),
         r.max - vec2(r.width() * 0.19, 0.),
     );
-    a.fonts[1].paint_aligned(ui.painter(), txt, name, size * 0.82, BLUE, Align::Min);
+    a.text
+        .body
+        .paint_aligned(ui.painter(), txt, name, size * 0.82, BLUE, Align::Min);
     let val = if (rule.kind, rule.bit) == (1, 4) {
         "Survey".into()
     } else {
         format!("{value:+}")
     };
-    a.fonts[1].paint_aligned(
+    a.text.body.paint_aligned(
         ui.painter(),
         Rect::from_min_max(pos2(txt.right(), r.top()), r.max),
         &val,

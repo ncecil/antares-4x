@@ -492,7 +492,7 @@ impl Battlefield {
                         );
                         let name = a.weapon_name(&bank.fit.weapon, available);
                         let r = plate(ui, field, i, &caption).on_hover_text(&info);
-                        a.fonts[1].paint_aligned(
+                        a.text.body.paint_aligned(
                             ui.painter(),
                             field,
                             &caption,
@@ -561,7 +561,7 @@ impl Battlefield {
                     .add_enabled_ui(enabled, |ui| face(ui, rect, rect, pair, label))
                     .inner;
                 if latched {
-                    picture(ui, &pair[1], rect);
+                    crate::chrome::keys::framed(ui.painter(), rect, &r, pair, label, true);
                 }
                 if r.secondary_clicked() {
                     if i == 8 {
@@ -773,28 +773,26 @@ impl Battlefield {
                     let rect = Rect::from_min_size(full.min, size * scale);
                     picture(ui, tex, rect);
                     let panel = Panel::new(rect, tex.size_vec2());
-                    if plate(
-                        ui,
-                        panel.area(45., 1., 76., 24.),
-                        "orders",
-                        "Return to orders (O)",
-                    )
-                    .clicked()
-                    {
+                    let orders = panel.area(45., 1., 76., 24.);
+                    let hit = plate(ui, orders, "orders", "Return to orders (O)");
+                    crate::chrome::keys::response(ui.painter(), orders, &hit, "Orders", false);
+                    if hit.clicked() {
                         self.options = false;
                     }
-                    if ui
+                    let scuttle = panel.area(30., 47., 110., 26.);
+                    let hit = ui
                         .add_enabled_ui(friendly && active.ship.ship_id().is_some(), |ui| {
-                            plate(
-                                ui,
-                                panel.area(30., 47., 110., 26.),
-                                "scuttle",
-                                "Self-destruct active ship",
-                            )
+                            plate(ui, scuttle, "scuttle", "Self-destruct active ship")
                         })
-                        .inner
-                        .clicked()
-                    {
+                        .inner;
+                    crate::chrome::keys::response(
+                        ui.painter(),
+                        scuttle,
+                        &hit,
+                        "Self-destruct",
+                        false,
+                    );
+                    if hit.clicked() {
                         self.scuttle = true;
                         self.options = false;
                     }
@@ -825,6 +823,17 @@ impl Battlefield {
                                 a.battle_light[0].size_vec2().x,
                                 a.battle_light[0].size_vec2().y,
                             ),
+                        );
+                        let text = panel.area(34., y - 2., 126., 15.);
+                        ui.painter()
+                            .rect_filled(text, 0., Color32::from_rgb(16, 20, 27));
+                        a.text.body.paint_plain(
+                            ui.painter(),
+                            text,
+                            label,
+                            text.height(),
+                            crate::lettering::READOUT,
+                            Align::Min,
                         );
                         let r = plate(ui, panel.area(12., y - 3., 146., 16.), label, label)
                             .on_hover_text(format!("{label} · {}", if on { "on" } else { "off" }));

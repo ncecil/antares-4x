@@ -1,6 +1,6 @@
 //! Manual rows and the reserved Continue checkpoint use fixed paths in the active profile.
 use crate::{
-    art::{Panel, PanelArt, picture, plate},
+    art::{Panel, PanelArt, plate},
     management::{PointerEnter, field, metal_action},
     *,
 };
@@ -187,13 +187,13 @@ impl Slots {
                         .min((ctx.screen_rect().width() - 16.) / 279.);
                     let (r, _) = ui.allocate_exact_size(vec2(279., 378.) * scale, Sense::hover());
                     let p = Panel::new(r, vec2(279., 378.));
-                    picture(
+                    a.panel(
                         ui,
-                        &a.panels[&if self.save {
+                        if self.save {
                             PanelArt::SaveSlots
                         } else {
                             PanelArt::LoadSlots
-                        }],
+                        },
                         p.area(0., 0., 279., 378.),
                     );
                     for (i, row) in self.rows.iter().enumerate() {
@@ -247,7 +247,7 @@ impl Slots {
                             [(head.as_str(), 0., 14.), (row.detail.as_str(), 14., 12.)]
                         {
                             let r = p.area(34., y + dy, 210., h);
-                            a.fonts[1].paint_aligned(
+                            a.text.body.paint_aligned(
                                 ui.painter(),
                                 r,
                                 text,

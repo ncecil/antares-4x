@@ -182,6 +182,7 @@ impl Client {
         names.apply(&mut catalog.rules);
         let setup = Setup::new(&catalog.rules);
         let mut art = Art::new(ctx, &atlas, names.hull_plurals());
+        chrome::keys::register_frames(ctx, &art);
         art.weapon_names = names.combat_weapon_names();
         art.set_portraits(ctx, catalog.portraits);
         let prefs = preferences::Preferences::read();
@@ -414,7 +415,7 @@ impl eframe::App for Client {
                         .rect_filled(frame, 0., Color32::from_rgb(12, 20, 27));
                     self.art.bezel(ui.painter(), frame);
                     let caption = p.area(189., 216., 262., 48.);
-                    self.art.fonts[2].paint_plain(
+                    self.art.text.emphasis.paint_plain(
                         ui.painter(),
                         caption,
                         "Generating galaxy...",
@@ -710,11 +711,10 @@ impl eframe::App for Client {
                     .and_then(|campaign| campaign.notice_space(ctx.screen_rect()))
                     .unwrap_or((ctx.screen_rect(), None));
                 let limit = (space.width() * 0.46).clamp(160., 550.);
-                let font = &self.art.fonts[1];
+                let font = &self.art.text.body;
                 let height = (ctx.screen_rect().height() / 44.).clamp(14., 22.);
                 let width = font
-                    .width(message, height)
-                    .unwrap_or(limit)
+                    .width(&ctx.debug_painter(), message, height)
                     .clamp(98., limit);
                 let measure = ctx.debug_painter();
                 let lines = font.lines(&measure, message, height, width);
@@ -767,15 +767,6 @@ fn title_case(s: &str) -> String {
         .map(|c| c.to_uppercase().collect::<String>() + letters.as_str())
         .unwrap_or_default()
 }
-fn primary(label: &str) -> Button<'_> {
-    Button::new(
-        RichText::new(label)
-            .strong()
-            .color(Color32::from_rgb(8, 25, 32)),
-    )
-    .fill(ACCENT)
-}
-
 #[cfg(test)]
 mod campaign_identity_tests {
     use super::*;

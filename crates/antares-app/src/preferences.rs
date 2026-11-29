@@ -152,7 +152,7 @@ impl Preferences {
                 let scale = (ctx.screen_rect().height() / 480.).clamp(1., 1.8);
                 let (r, _) = ui.allocate_exact_size(size * scale, Sense::hover());
                 let p = Panel::new(r, size);
-                picture(ui, &a.panels[&PanelArt::GameSettings], r);
+                a.panel(ui, PanelArt::GameSettings, r);
                 for (i, (label, value, help)) in switches.into_iter().enumerate() {
                     let y = 41. + 17. * i as f32;
                     let area = p.area(26., y - 1., 226., 16.);
@@ -172,7 +172,7 @@ impl Preferences {
                     } else {
                         art::MUTED
                     };
-                    a.fonts[1].paint_aligned(
+                    a.text.body.paint_aligned(
                         ui.painter(),
                         text,
                         label,

@@ -1,6 +1,6 @@
 //! All writers lock the same companion file before reading and replacing the profile.
 use crate::{
-    art::{Art, PanelArt, picture, plate},
+    art::{Art, PanelArt, plate},
     endgame::{fresh_key, rail_text, stage},
     management::{PointerEnter, frame_dialog, metal_action},
 };
@@ -182,7 +182,7 @@ impl Hall {
             .frame(Frame::NONE.fill(Color32::BLACK))
             .show(ctx, |ui| {
                 let (page, rail) = stage(ui, a);
-                picture(ui, &a.panels[&PanelArt::Hall], page.rect);
+                a.panel(ui, PanelArt::Hall, page.rect);
                 let hit = ui.interact(page.rect, ui.id().with("leave ranking"), Sense::click());
                 hit.widget_info(|| {
                     WidgetInfo::labeled(WidgetType::Button, true, "Return to main menu")
@@ -232,7 +232,9 @@ impl Hall {
                         } else {
                             field
                         };
-                        a.fonts[3].paint_aligned(ui.painter(), rect, &text, height, color, align);
+                        a.text
+                            .large
+                            .paint_aligned(ui.painter(), rect, &text, height, color, align);
                     }
                 }
                 let hint = detail.unwrap_or_else(|| match (campaign, placement) {
@@ -295,14 +297,7 @@ fn hall_notice(ctx: &Context, a: &Art, title: &str, text: &str) -> bool {
 
 // Keep names readable in the narrow engraved cells. Hover or focus reveals the full row on the rail.
 fn abbreviated(ui: &Ui, a: &Art, field: &str, height: f32, width: f32) -> String {
-    let measure = |s: &str| {
-        a.fonts[3].width(s, height).unwrap_or_else(|| {
-            ui.painter()
-                .layout_no_wrap(s.to_owned(), FontId::proportional(height), Color32::WHITE)
-                .size()
-                .x
-        })
-    };
+    let measure = |s: &str| a.text.large.width(ui.painter(), s, height);
     if measure(field) <= width {
         return field.to_owned();
     }

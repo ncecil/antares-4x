@@ -3,8 +3,6 @@ use super::{Chrome, released};
 use crate::art::{Panel, UV};
 use eframe::egui::*;
 
-const PHOSPHOR: Color32 = Color32::from_rgb(169, 203, 238);
-
 pub(super) fn load(ctx: &Context) -> TextureHandle {
     let im = image::load_from_memory(include_bytes!("../../assets/orbital-console.png"))
         .expect("built-in orbital console")
@@ -34,20 +32,12 @@ impl Chrome {
         ui.painter()
             .image(self.orbital.id(), panel.rect, UV, Color32::WHITE);
         let glass = panel.area(16., 11., 315., 23.);
-        legend(ui, glass, title, glass.height() * 0.81, PHOSPHOR);
+        crate::lettering::header(ui.painter(), glass, title, glass.height() * 0.84);
     }
 
     pub fn orbital_key(&self, ui: &mut Ui, panel: &Panel, caption: &str, help: &str) -> bool {
         let area = panel.area(263., 236., 67., 23.);
-        let key = self.blank_key(ui, area, help, false, |p, face, height, ink| {
-            p.text(
-                face.center(),
-                Align2::CENTER_CENTER,
-                caption,
-                FontId::proportional(height),
-                ink,
-            );
-        });
+        let key = self.blank_key(ui, area, help, caption, false);
         released(&key)
     }
 }

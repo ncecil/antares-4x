@@ -172,17 +172,6 @@ impl Roster {
                         selected,
                         enabled,
                     );
-                    if !enabled
-                        && let Some(dim) = match idx {
-                            6 => Some(0),
-                            7 => Some(1),
-                            8 => Some(2),
-                            11 => Some(3),
-                            _ => None,
-                        }
-                    {
-                        picture(ui, &a.roster_marks[dim], hit.rect);
-                    }
                     hit.clicked()
                 };
                 let groups: Vec<_> = g
@@ -453,7 +442,7 @@ impl Roster {
                     let ink = Color32::from_rgb(180, 199, 214);
                     let line = |x, y, width, h, text: &str| {
                         let rect = p.area(x, y, width, h);
-                        a.fonts[2].paint_aligned(
+                        a.text.emphasis.paint_aligned(
                             ui.painter(),
                             rect,
                             text,
@@ -547,8 +536,10 @@ impl Roster {
                         let body = entry
                             .and_then(|i| a.help_topics.get(i))
                             .unwrap_or(&hull.name);
-                        let lines = a.fonts[2]
-                            .wrap(body, 15., 293.)
+                        let lines = a
+                            .text
+                            .emphasis
+                            .wrap(ui.painter(), body, 15., 293.)
                             .unwrap_or_else(|| vec![body.clone()]);
                         for (i, text) in lines.iter().take(10).enumerate() {
                             line(18., 292. + 16. * i as f32, 293., 16., text);

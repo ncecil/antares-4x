@@ -62,11 +62,13 @@ impl Designer {
                     Station::Shield => "Select shield",
                     Station::Hull => "Select hull",
                 };
-                if !matches!(station, Station::Weapon { .. } | Station::Special(_)) {
-                    let header = p.area(48., 10., 540., 28.);
-                    ui.painter().rect_filled(header, 1., INK);
-                    label(ui, a, header, title, r.height(), Color32::WHITE);
-                }
+                let header = p.area(48., 10., 540., 28.);
+                crate::chrome::inscriptions::glass(
+                    ui.painter(),
+                    header,
+                    title,
+                    header.height() * 0.85,
+                );
                 let list = p.area(24., 57., 586., if weapon { 138. } else { 165. });
                 let mut rows = ui.new_child(UiBuilder::new().max_rect(list));
                 let mut chosen = false;

@@ -127,7 +127,6 @@ pub struct Art {
     pub news_title: String,
     pub antaran_threats: Vec<String>,
     pub textbox: Vec<TextureHandle>,
-    pub textbox_pressed: TextureHandle,
     pub antaran_room: Vec<TextureHandle>,
     pub antares_planet: TextureHandle,
     pub monster_hulls: std::collections::BTreeMap<usize, Vec<TextureHandle>>,
@@ -191,15 +190,14 @@ pub struct Art {
     fields: Vec<TextureHandle>,
     markers: Vec<TextureHandle>,
     pub console: TextureHandle,
-    pub fonts: Vec<super::lettering::Lettering>,
-    pub stock_fonts: super::lettering::StockFonts,
+
+    pub text: super::lettering::Typography,
     pub cursor: TextureHandle,
     pub belts: [TextureHandle; 5],
     pub system_flags: Vec<TextureHandle>,
     pub fleet_keys: BTreeMap<usize, [TextureHandle; 2]>,
     pub gas_giant: TextureHandle,
     pub gas_giant_size: Vec2,
-    pub race_buttons: Vec<[TextureHandle; 2]>,
     pub custom_keys: Vec<[TextureHandle; 2]>,
     pub banner_faces: Vec<TextureHandle>,
     pub trait_labels: Vec<String>,
@@ -269,7 +267,6 @@ impl Art {
     }
 
     pub fn new(ctx: &Context, a: &AssetAtlas, hull_plurals: BTreeMap<String, String>) -> Self {
-        super::lettering::install_fallback(ctx);
         let buffer = |i: &RgbaImage| {
             ColorImage::from_rgba_unmultiplied([i.width as usize, i.height as usize], &i.pixels)
         };
@@ -483,7 +480,6 @@ impl Art {
             news_title: a.news_title.clone(),
             antaran_threats: a.antaran_threats.clone(),
             textbox: textures("News message box", &a.textbox),
-            textbox_pressed: pixel_art("News message OK".into(), &a.textbox_pressed),
             antaran_room: a
                 .antaran_room
                 .iter()
@@ -726,18 +722,7 @@ impl Art {
                 .enumerate()
                 .map(|(i, s)| pixel_art(format!("fleet marker {i}"), s))
                 .collect(),
-            fonts: a
-                .fonts
-                .iter()
-                .enumerate()
-                .map(|(i, f)| {
-                    super::lettering::Lettering::new(
-                        f,
-                        pixel_art(format!("Installed lettering {i}"), &f.sheet),
-                    )
-                })
-                .collect(),
-            stock_fonts: super::lettering::StockFonts::new(ctx, a),
+            text: super::lettering::Typography::new(),
             belts: celestial_strip(
                 ctx,
                 "Asteroid belt",
@@ -765,7 +750,6 @@ impl Art {
             gas_giant_size: visible_bounds(&a.gas_giant).size(),
             cursor: pixel_art("Strategic pointer".into(), &a.cursor),
             volume_bar: pixel_art("Volume level".into(), &a.volume_bar),
-            race_buttons: button_textures("Race template", &a.race_buttons),
             custom_keys: button_textures("Race editor", &a.custom_keys),
             banner_faces: a
                 .banner_faces
@@ -813,6 +797,11 @@ impl Art {
                 })
                 .collect(),
         }
+    }
+    pub fn panel(&self, ui: &Ui, kind: PanelArt, rect: Rect) {
+        let texture = &self.panels[&kind];
+        picture(ui, texture, rect);
+        crate::chrome::inscriptions::paint(ui, Panel::new(rect, texture.size_vec2()), kind);
     }
     pub fn backdrop(&self, p: &Painter, rect: Rect, scroll: Vec2) {
         p.rect_filled(rect, 0., Color32::from_rgb(5, 9, 18));

@@ -49,7 +49,7 @@ pub fn page(ui: &mut Ui, a: &Art, background: PanelArt) -> Panel {
     let (rect, _) = ui.allocate_exact_size(ui.ctx().screen_rect().size(), Sense::hover());
     ui.painter().rect_filled(rect, 0., Color32::BLACK);
     let p = Panel::scene_rect(rect);
-    picture(ui, &a.panels[&background], p.rect);
+    a.panel(ui, background, p.rect);
     p
 }
 pub fn field(
@@ -68,25 +68,11 @@ pub fn field(
         child.disable();
     }
     let hit = plate(&mut child, rect, label, label);
-    let down = hit.is_pointer_button_down_on() && hit.contains_pointer();
-    ui.painter().image(
-        faces[usize::from(selected ^ down)].id(),
-        rect,
-        UV,
-        if enabled {
-            Color32::WHITE
-        } else {
-            Color32::from_gray(100)
-        },
-    );
-    if hit.has_focus() {
-        ui.painter()
-            .rect_stroke(rect, 1., Stroke::new(1_f32, AMBER), StrokeKind::Inside);
-    }
+    crate::chrome::keys::framed(ui.painter(), rect, &hit, faces, label, selected);
     hit.on_hover_text(label)
 }
 pub fn label(ui: &Ui, a: &Art, r: Rect, text: impl AsRef<str>, height: f32, color: Color32) {
-    a.fonts[1].paint(
+    a.text.body.paint(
         ui.painter(),
         r,
         text.as_ref(),
@@ -161,54 +147,17 @@ pub fn stars(
     picked
 }
 
-/// Extend the blank metal shoulders of an installed key around a variable-width label.
-pub fn metal_action(ui: &mut Ui, a: &Art, rect: Rect, name: &str, enabled: bool) -> Response {
+/// A labeled command key whose hit target follows the enclosing panel.
+pub fn metal_action(ui: &mut Ui, _a: &Art, rect: Rect, name: &str, enabled: bool) -> Response {
+    key_at(ui, rect, name, enabled)
+}
+fn key_at(ui: &mut Ui, rect: Rect, name: &str, enabled: bool) -> Response {
     let mut child = ui.new_child(UiBuilder::new().id_salt(name).max_rect(rect));
     if !enabled {
         child.disable();
     }
     let hit = plate(&mut child, rect, name, name);
-    let tex = &a.answer_keys[0][usize::from(hit.is_pointer_button_down_on())];
-    let tint = if enabled {
-        Color32::WHITE
-    } else {
-        Color32::GRAY
-    };
-    let paint = ui.painter();
-    let side = (rect.height() * 0.28).min(rect.width() * 0.2);
-    let l = rect.left();
-    let r = rect.right();
-    for (x1, x2, u, v) in [
-        (l, l + side, 0., 0.13),
-        (l + side, r - side, 0.13, 0.16),
-        (r - side, r, 0.87, 1.),
-    ] {
-        paint.image(
-            tex.id(),
-            Rect::from_min_max(pos2(x1, rect.top()), pos2(x2, rect.bottom())),
-            Rect::from_min_max(pos2(u, 0.), pos2(v, 1.)),
-            tint,
-        );
-    }
-    paint.rect_filled(
-        rect.shrink2(vec2(side * 0.8, rect.height() * 0.19)),
-        1.,
-        Color32::from_black_alpha(if enabled { 140 } else { 85 }),
-    );
-    a.fonts[2].paint(
-        paint,
-        rect.shrink2(vec2(side * 0.65, 2.)),
-        name,
-        rect.height() * 0.61,
-        if enabled {
-            Color32::WHITE
-        } else {
-            Color32::GRAY
-        },
-    );
-    if hit.has_focus() {
-        paint.rect_stroke(rect, 1., Stroke::new(1_f32, AMBER), StrokeKind::Inside);
-    }
+    crate::chrome::keys::response(ui.painter(), rect, &hit, name, false);
     hit
 }
 
@@ -238,7 +187,7 @@ fn scaled_frame<T>(
             .min((screen.x - 16.) / base.x)
             .min((screen.y - 16.) / base.y);
         let (rect, _) = ui.allocate_exact_size(base * scale, Sense::hover());
-        picture(ui, &a.panels[&PanelArt::Confirmation], rect);
+        a.panel(ui, PanelArt::Confirmation, rect);
         ui.style_mut().override_font_id = Some(FontId::proportional(14. * scale));
         body(ui, Panel::new(rect, vec2(313., 227.)))
     })
@@ -267,33 +216,33 @@ pub fn utility_dialog<T>(
         child.visuals_mut().override_text_color = Some(Color32::from_gray(227));
         child.style_mut().override_font_id = Some(FontId::proportional(15. * scale));
         let (_, header) = child.allocate_space(vec2(child.available_width(), 28. * scale));
-        a.fonts[2].paint(
-            child.painter(),
-            header,
-            title,
-            header.height() * 0.82,
-            AMBER,
-        );
+        crate::lettering::header(child.painter(), header, title, header.height() * 0.82);
         body(&mut child)
     })
 }
 
-pub fn action_key(ui: &mut Ui, a: &Art, label: &str, enabled: bool) -> Response {
+pub fn action_key(ui: &mut Ui, _a: &Art, label: &str, enabled: bool) -> Response {
+    button(ui, label, enabled)
+}
+pub fn button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
     let font_height = ui
         .style()
         .override_font_id
         .as_ref()
         .map_or_else(|| ui.text_style_height(&TextStyle::Body), |font| font.size);
     let h = (font_height * 1.55).max(25.);
-    let w = a.fonts[2].width(label, h * 0.61).unwrap_or_else(|| {
-        ui.painter()
-            .layout_no_wrap(label.into(), FontId::proportional(h * 0.61), Color32::WHITE)
-            .size()
-            .x
-    });
+    let w = ui
+        .painter()
+        .layout_no_wrap(
+            label.to_uppercase(),
+            crate::lettering::Face::Engraved.font(h * 0.54),
+            Color32::WHITE,
+        )
+        .size()
+        .x;
     let (id, rect) = ui.allocate_space(vec2((w + h * 0.8).max(45.).min(ui.max_rect().width()), h));
     let mut row = ui.new_child(UiBuilder::new().id_salt(id).max_rect(rect));
-    metal_action(&mut row, a, rect, label, enabled)
+    key_at(&mut row, rect, label, enabled)
 }
 
 pub fn choice_menu(ui: &mut Ui, a: &Art, id: &str, caption: &str, body: impl FnOnce(&mut Ui)) {
@@ -325,7 +274,7 @@ pub fn choice_menu(ui: &mut Ui, a: &Art, id: &str, caption: &str, body: impl FnO
 
 pub fn switch(ui: &mut Ui, a: &Art, caption: &str, value: &mut bool) -> Response {
     let h = ui.text_style_height(&TextStyle::Body).max(18.);
-    let w = a.fonts[1].width(caption, h).unwrap_or(95.);
+    let w = a.text.body.width(ui.painter(), caption, h);
     let (id, rect) = ui.allocate_space(vec2(30. + w, h + 4.));
     let mut hit = plate(ui, rect, id, caption);
     if hit.clicked() {
@@ -340,7 +289,7 @@ pub fn switch(ui: &mut Ui, a: &Art, caption: &str, value: &mut bool) -> Response
         &a.session_keys[0][usize::from(*value)],
         Rect::from_center_size(rect.left_center() + vec2(12., 0.), vec2(22., 12.)),
     );
-    a.fonts[1].paint_aligned(
+    a.text.body.paint_aligned(
         ui.painter(),
         Rect::from_min_max(rect.min + vec2(28., 0.), rect.max),
         caption,
@@ -421,7 +370,9 @@ fn centered_paragraph(ui: &Ui, a: &Art, rect: Rect, message: &str, height: f32, 
             if line.contains('\t') {
                 Some(vec![line.to_owned()])
             } else {
-                a.fonts[2].wrap(line, height, rect.width())
+                a.text
+                    .emphasis
+                    .wrap(ui.painter(), line, height, rect.width())
             }
         })
         .collect();
@@ -438,8 +389,15 @@ fn centered_paragraph(ui: &Ui, a: &Art, rect: Rect, message: &str, height: f32, 
                 let split = r.left() + r.width() * 0.8;
                 let left = Rect::from_min_max(r.min, pos2(split, r.bottom()));
                 let right = Rect::from_min_max(pos2(split, r.top()), r.max);
-                a.fonts[2].paint_aligned(ui.painter(), left, label.trim(), step, color, Align::Min);
-                a.fonts[2].paint_aligned(
+                a.text.emphasis.paint_aligned(
+                    ui.painter(),
+                    left,
+                    label.trim(),
+                    step,
+                    color,
+                    Align::Min,
+                );
+                a.text.emphasis.paint_aligned(
                     ui.painter(),
                     right,
                     value.trim(),
@@ -448,7 +406,7 @@ fn centered_paragraph(ui: &Ui, a: &Art, rect: Rect, message: &str, height: f32, 
                     Align::Max,
                 );
             } else {
-                a.fonts[2].paint(ui.painter(), r, line, step, color);
+                a.text.emphasis.paint(ui.painter(), r, line, step, color);
             }
         }
     } else {
@@ -471,7 +429,7 @@ pub fn reading(ui: &mut Ui, a: &Art, text: &str) {
         .max(16.);
     read_lines(
         ui,
-        &a.fonts[1],
+        &a.text.body,
         text,
         h,
         Color32::from_gray(228),
@@ -506,7 +464,7 @@ pub fn notice(ctx: &Context, a: &Art, id: &str, title: &str, body: &str) -> bool
         let scale = (screen.y / 480.).min(screen.x / 392.);
         let font = 13. * scale;
         let width = 336. * scale;
-        let lines = a.fonts[1].wrap(body, font, width);
+        let lines = a.text.body.wrap(ui.painter(), body, font, width);
         let body_height = lines
             .as_ref()
             .map_or(120., |v| v.len() as f32 * 15.)
@@ -533,7 +491,7 @@ pub fn notice(ctx: &Context, a: &Art, id: &str, title: &str, body: &str) -> bool
             };
             ui.painter().image(part.id(), r, uv, Color32::WHITE);
         }
-        a.fonts[2].paint(
+        a.text.emphasis.paint(
             ui.painter(),
             p.area(24., 11., 332., 24.),
             title,
@@ -552,9 +510,9 @@ pub fn notice(ctx: &Context, a: &Art, id: &str, title: &str, body: &str) -> bool
             key.size_vec2().x,
             key.size_vec2().y,
         );
-        picture(ui, key, key_rect);
-        plate(ui, key_rect, (id, "close"), "Close").activated()
-            || ui.input(|i| i.key_pressed(Key::Enter))
+        let close = plate(ui, key_rect, (id, "close"), "Close");
+        crate::chrome::keys::response(ui.painter(), key_rect, &close, "Close", false);
+        close.activated() || ui.input(|i| i.key_pressed(Key::Enter))
     });
     modal.inner || modal.should_close()
 }

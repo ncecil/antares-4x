@@ -41,9 +41,9 @@ impl Caption {
     fn new(ui: &Ui, s: &Stage, a: &Art, text: &str, silent: bool, raid: bool) -> Self {
         let broadcast = !silent && !raid;
         let font = if broadcast {
-            &a.stock_fonts.news
+            &a.text.news
         } else {
-            &a.fonts[3]
+            &a.text.large
         };
         let size = if broadcast {
             font.native_height()
@@ -90,7 +90,7 @@ impl Caption {
                 vec2(rect.width(), line_height),
             );
             if self.broadcast {
-                a.stock_fonts.news.paint_stock(
+                a.text.news.paint_ink(
                     ui.painter(),
                     bounds,
                     line,
@@ -99,7 +99,7 @@ impl Caption {
                     Align::Center,
                 );
             } else {
-                a.fonts[3].paint_plain(
+                a.text.large.paint_plain(
                     ui.painter(),
                     bounds,
                     line,
@@ -132,25 +132,22 @@ fn text_box(ui: &Ui, s: &Stage, a: &Art, caption: &Caption, page: usize, title: 
         Color32::WHITE,
     );
     picture(ui, &a.textbox[2], s.at(130., y + 42. + body, 380., 43.));
-    a.fonts[3].paint(
+    crate::lettering::header(
         ui.painter(),
         s.at(140., y + 9., 360., 30.),
         title,
         19. * s.scale,
-        Color32::WHITE,
     );
     let key = s.at(288., y + body + 58., 108., 19.);
     let pressed = ui.input(|i| {
         i.pointer.primary_down() && i.pointer.interact_pos().is_some_and(|p| key.contains(p))
     });
-    picture(
-        ui,
-        if pressed {
-            &a.textbox_pressed
-        } else {
-            &a.textbox[3]
-        },
+    crate::chrome::keys::paint(
+        ui.painter(),
         key,
+        "Continue",
+        if pressed { 3 } else { 0 },
+        ui.is_enabled(),
     );
     caption.paint(
         ui,
@@ -248,11 +245,7 @@ impl News {
         audio: &mut Audio,
         report: &Report,
     ) -> bool {
-        picture(
-            ui,
-            &a.panels[&PanelArt::RaidFrame],
-            stage.at(166., 122., 313., 237.),
-        );
+        a.panel(ui, PanelArt::RaidFrame, stage.at(166., 122., 313., 237.));
         let film = self.film.get_or_insert_with(|| {
             Film::open(&a.data_dir, "ANATKFIN.LBX", audio).map_err(|e| e.to_string())
         });

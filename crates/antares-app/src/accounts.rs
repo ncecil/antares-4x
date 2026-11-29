@@ -153,12 +153,12 @@ impl Account {
                     let size = vec2(290., 206.);
                     let (rect, _) = ui.allocate_exact_size(size * unit, Sense::hover());
                     let p = Panel::new(rect, size);
-                    picture(ui, &art.panels[&PanelArt::FreighterQuantity], rect);
+                    art.panel(ui, PanelArt::FreighterQuantity, rect);
                     let prompt = p.area(19., 18., 252., 92.);
-                    let font = &art.fonts[2];
+                    let font = &art.text.emphasis;
                     let h = 15. * unit;
                     let lines = font
-                        .wrap(&art.freight_labels[1], h, prompt.width())
+                        .wrap(ui.painter(), &art.freight_labels[1], h, prompt.width())
                         .unwrap_or_default();
                     for (i, line) in lines.iter().enumerate() {
                         font.paint_aligned(
@@ -258,7 +258,7 @@ impl Account {
                     art.bezel(ui.painter(), rect);
                     let dismiss = ui.interact(rect, ui.id().with("dismiss"), Sense::click());
                     let p = Panel::new(rect, vec2(372., 194.));
-                    art.fonts[2].paint(
+                    art.text.emphasis.paint(
                         ui.painter(),
                         p.area(22., 20., 328., 23.),
                         title,
@@ -306,6 +306,8 @@ fn budget(ui: &mut Ui, g: &GameState, art: &Art, command: &mut Option<PlayerComm
         ),
         Color32::WHITE,
     );
+    let header = p.area(63., 14., 160., 23.);
+    crate::chrome::inscriptions::glass(ui.painter(), header, "Set Tax Rate", header.height() * 0.9);
     let rate = g.empires()[&owner].tax_percent;
     let enter = ui.input(|i| i.key_pressed(Key::Enter));
     for (i, (x, shortcut)) in [
@@ -334,11 +336,7 @@ fn budget(ui: &mut Ui, g: &GameState, art: &Art, command: &mut Option<PlayerComm
                 format!("{n}% industry tax"),
             )
         });
-        picture(
-            ui,
-            &frames[usize::from(n == rate || resp.is_pointer_button_down_on())],
-            r,
-        );
+        crate::chrome::keys::response(ui.painter(), r, &resp, &format!("{n}%"), n == rate);
         if resp.clicked_by(PointerButton::Primary)
             || (enter && resp.contains_pointer())
             || ui.input(|i| i.key_pressed(shortcut))
@@ -496,7 +494,9 @@ pub fn quote(ctx: &Context, art: &Art, lines: &[String], allowed: bool) -> (Opti
             for (i, line) in lines.iter().enumerate() {
                 let rect =
                     Rect::from_min_size(area.min + vec2(0., i as f32 * h), vec2(area.width(), h));
-                art.fonts[2].paint(ui.painter(), rect, line, p.rect.height() * 0.071, AMBER);
+                art.text
+                    .emphasis
+                    .paint(ui.painter(), rect, line, p.rect.height() * 0.071, AMBER);
             }
         }
         let mut answer = None;

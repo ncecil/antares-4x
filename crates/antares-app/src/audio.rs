@@ -504,14 +504,16 @@ impl Audio {
                 ] {
                     ui.horizontal(|ui| {
                         let (_, r) = ui.allocate_space(egui::vec2(64., 24.));
-                        a.fonts[1].paint(ui.painter(), r, label, 18., egui::Color32::WHITE);
+                        a.text
+                            .body
+                            .paint(ui.painter(), r, label, 18., egui::Color32::WHITE);
                         let (area, _) =
                             ui.allocate_exact_size(egui::vec2(150., 13.), egui::Sense::hover());
                         ui.painter()
                             .rect_filled(area, 0., egui::Color32::from_rgb(13, 25, 22));
                         *value = crate::console::volume_bar(ui, a, area, label, *value, true).0;
                         let (_, number) = ui.allocate_space(egui::vec2(34., 22.));
-                        a.fonts[1].paint_plain(
+                        a.text.body.paint_plain(
                             ui.painter(),
                             number,
                             &value.to_string(),

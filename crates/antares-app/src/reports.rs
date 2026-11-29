@@ -232,7 +232,7 @@ impl Summary {
                 let native = a.panels[&PanelArt::TurnSummary].size_vec2();
                 let (r, _) = ui.allocate_exact_size(native * scale, Sense::hover());
                 let p = Panel::new(r, native);
-                picture(ui, &a.panels[&PanelArt::TurnSummary], r);
+                a.panel(ui, PanelArt::TurnSummary, r);
                 let area = p.area(17., 49., 332., 268.);
                 let mut body = ui.new_child(UiBuilder::new().max_rect(area));
                 body.set_clip_rect(body.clip_rect().intersect(area));
@@ -262,7 +262,7 @@ impl Summary {
                                 result
                             });
                             let text = localized.as_deref().unwrap_or(&row.text);
-                            let font = &a.fonts[3];
+                            let font = &a.text.large;
                             let height = 13. * scale;
                             let step = 15. * scale;
                             let indent = 13. * scale;
@@ -587,8 +587,8 @@ impl Discovery {
                             .show(&mut child, |ui| {
                                 let green = Color32::from_rgb(82, 224, 53);
                                 for (message, font) in [
-                                    (tech.name.as_str(), &a.fonts[2]),
-                                    (desc.unwrap_or_default(), &a.fonts[1]),
+                                    (tech.name.as_str(), &a.text.emphasis),
+                                    (desc.unwrap_or_default(), &a.text.body),
                                 ] {
                                     let h = font.native_height() * scale;
                                     let lines =
@@ -627,10 +627,10 @@ impl Discovery {
                 let title = c.research_field(&tech.id).map_or(&tech.name, |f| &f.name);
                 let caption = a.discovery_caption.replace('\u{89}', title);
                 let rect = p.area(145., 420., 380., 60.);
-                let h = a.fonts[3].native_height() * p.rect.height() / 480.;
-                if let Some(lines) = a.fonts[3].wrap(&caption, h, rect.width()) {
+                let h = a.text.large.native_height() * p.rect.height() / 480.;
+                if let Some(lines) = a.text.large.wrap(ui.painter(), &caption, h, rect.width()) {
                     for (i, line) in lines.iter().enumerate() {
-                        a.fonts[3].paint(
+                        a.text.large.paint(
                             ui.painter(),
                             Rect::from_min_size(
                                 rect.min + vec2(0., i as f32 * h),
@@ -642,7 +642,9 @@ impl Discovery {
                         );
                     }
                 } else {
-                    a.fonts[3].paint(ui.painter(), rect, &caption, h, Color32::LIGHT_GREEN);
+                    a.text
+                        .large
+                        .paint(ui.painter(), rect, &caption, h, Color32::LIGHT_GREEN);
                 }
                 acknowledge(ui, ui.max_rect(), &tech.id, "Acknowledge discovery")
             })

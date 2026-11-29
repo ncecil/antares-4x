@@ -110,7 +110,7 @@ fn text(
 fn paint_audience_speech(ui: &Ui, p: Panel, a: &Art, speech: &str) {
     let caption = p.area(12., 401., 616., 68.);
     let height = p.rect.height() * 0.037;
-    let font = &a.fonts[3];
+    let font = &a.text.large;
     let lines = font.lines(ui.painter(), speech, height, caption.width());
     let step = height.min(caption.height() / lines.len().max(1) as f32);
     let clip = ui.painter().with_clip_rect(caption);
@@ -142,7 +142,9 @@ fn choice(ui: &mut Ui, a: &Art, value: &str, enabled: bool) -> bool {
     } else {
         Color32::from_rgb(150, 236, 109)
     };
-    a.fonts[3].paint_aligned(ui.painter(), r, value, r.height() * 0.88, col, Align::LEFT);
+    a.text
+        .large
+        .paint_aligned(ui.painter(), r, value, r.height() * 0.88, col, Align::LEFT);
     resp.activated()
 }
 impl Races {
@@ -408,7 +410,7 @@ impl Races {
     ) -> Option<Action> {
         let owner = g.player_empire();
         let mut action = None;
-        picture(ui, &a.panels[&PanelArt::Relations], p.rect);
+        a.panel(ui, PanelArt::Relations, p.rect);
         let green = Color32::from_rgb(97, 220, 78);
         let race = g.empires()[&owner].race(c);
         let icon = race
@@ -510,6 +512,19 @@ impl Races {
                     19.,
                     green,
                 );
+                for (j, (dx, caption)) in [(0., "Espionage"), (76., "Sabotage"), (149., "Hide")]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let size = a.relations_keys[4 + j * 7 + i][0].size_vec2();
+                    crate::chrome::keys::paint(
+                        ui.painter(),
+                        p.area(sx + dx, y + 76., size.x, size.y),
+                        caption,
+                        0,
+                        false,
+                    );
+                }
                 continue;
             };
             let rel = g.relationship(owner, e.id).unwrap();
@@ -926,7 +941,7 @@ impl Races {
         if let Some(counter) = counter {
             let labels = &a.counteroffer_labels;
             let title = p.area(10., 117., 245., 21.);
-            a.fonts[3].paint_aligned(
+            a.text.large.paint_aligned(
                 ui.painter(),
                 title,
                 &labels[2 + counter.id as usize % 2],
@@ -942,7 +957,7 @@ impl Races {
                 } else {
                     Color32::from_rgb(150, 236, 109)
                 };
-                a.fonts[3].paint_aligned(
+                a.text.large.paint_aligned(
                     ui.painter(),
                     rect,
                     label,
@@ -1087,7 +1102,7 @@ impl Races {
         a: &Art,
         e: &Empire,
     ) {
-        picture(ui, &a.panels[&PanelArt::RaceReport], p.rect);
+        a.panel(ui, PanelArt::RaceReport, p.rect);
         let owner = g.player_empire();
         let r = g.relationship(owner, e.id).unwrap();
         let race = e.race(c);

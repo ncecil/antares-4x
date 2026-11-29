@@ -42,7 +42,7 @@ pub(super) fn paint_stage_rail(ui: &Ui, a: &Art, rail: Panel) {
 }
 
 pub(super) fn rail_text(ui: &Ui, a: &Art, rail: Panel, x: f32, width: f32, caption: &str) {
-    a.fonts[2].paint(
+    a.text.emphasis.paint(
         ui.painter(),
         rail.area(x, 4., width, 24.),
         caption,
@@ -96,10 +96,13 @@ fn activate(ui: &Ui, hit: &Response) -> bool {
 
 pub(super) fn dialog_text(ui: &mut Ui, p: Panel, a: &Art, title: &str, body: &str) {
     let header = p.area(32., 27., 249., 37.);
-    a.fonts[3].paint(ui.painter(), header, title, header.height() * 0.59, AMBER);
+    crate::lettering::header(ui.painter(), header, title, header.height() * 0.59);
     let rect = p.area(36., 70., 241., 86.);
     let height = rect.height() / 4.6;
-    if let Some(lines) = a.fonts[2].wrap(body, height, rect.width())
+    if let Some(lines) = a
+        .text
+        .emphasis
+        .wrap(ui.painter(), body, height, rect.width())
         && lines.len() <= 4
     {
         let top = rect.center().y - lines.len() as f32 * height * 0.58;
@@ -108,7 +111,9 @@ pub(super) fn dialog_text(ui: &mut Ui, p: Panel, a: &Art, title: &str, body: &st
                 pos2(rect.left(), top + i as f32 * height * 1.16),
                 vec2(rect.width(), height),
             );
-            a.fonts[2].paint(ui.painter(), r, line, height, Color32::WHITE);
+            a.text
+                .emphasis
+                .paint(ui.painter(), r, line, height, Color32::WHITE);
         }
     } else {
         let mut inner = ui.new_child(UiBuilder::new().max_rect(rect));
@@ -256,7 +261,7 @@ impl Presentation {
                         }
                     }
                     if let Some(err) = &self.diagnostic {
-                        a.fonts[3].paint(
+                        a.text.large.paint(
                             ui.painter(),
                             stage.area(16., 185., 608., 44.),
                             err,

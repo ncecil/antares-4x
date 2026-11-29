@@ -113,7 +113,12 @@ impl Chrome {
             false,
             |p, phase, tint| {
                 self.frame
-                    .draw(p, socket, [112., 152. + 23. * phase as f32, 76., 21.], tint)
+                    .draw(p, socket, [112., 152. + 23. * phase as f32, 76., 21.], tint);
+                let face = Rect::from_center_size(
+                    socket.center() + vec2(0., (phase as f32 * 0.35 - 0.9) * unit),
+                    vec2(43., 15.) * unit,
+                );
+                super::keys::legend(p, face, "Game", 11.6 * unit, phase >= 2, tint);
             },
         )
     }

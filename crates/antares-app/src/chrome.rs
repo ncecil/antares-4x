@@ -1,9 +1,11 @@
 //! Authored hardware uses fixed hit areas while the painted cap moves within its socket.
 mod console_frame;
+pub mod inscriptions;
+pub mod keys;
 pub mod orbital;
 pub use console_frame::readout;
 
-use crate::{art::AMBER, lettering::Lettering};
+use crate::art::AMBER;
 use eframe::egui::*;
 
 const DECK_HEIGHT: f32 = 60.;
@@ -91,6 +93,15 @@ impl Chrome {
                     patch(6, phase, false)
                 };
                 self.paint(p, foot, source, tint);
+                let center = foot.lerp_inside(vec2(0.525, 0.45 + 0.012 * phase as f32));
+                keys::legend(
+                    p,
+                    Rect::from_center_size(center, hit.size() * 0.8),
+                    "TURN",
+                    foot.height() * 0.25,
+                    phase >= 2,
+                    tint,
+                );
             },
         )
     }
@@ -116,63 +127,26 @@ impl Chrome {
         }
     }
 
-    pub fn workstation_key(
-        &self,
-        ui: &mut Ui,
-        hit: Rect,
-        label: &str,
-        latched: bool,
-        font: &Lettering,
-    ) -> Response {
-        self.blank_key(ui, hit, label, latched, |p, face, height, ink| {
-            font.paint_aligned(p, face, label, height, ink, Align::Center);
-        })
+    pub fn workstation_key(&self, ui: &mut Ui, hit: Rect, label: &str, latched: bool) -> Response {
+        self.blank_key(ui, hit, label, label, latched)
     }
 
     fn blank_key(
         &self,
         ui: &mut Ui,
         hit: Rect,
-        label: &str,
+        help: &str,
+        caption: &str,
         latched: bool,
-        legend: impl FnOnce(&Painter, Rect, f32, Color32),
     ) -> Response {
         pressure_key(
             ui,
-            ui.id().with(("pressure switch", label)),
+            ui.id().with(("pressure switch", help)),
             hit,
-            label,
+            help,
             latched,
             |p, phase, tint| {
-                let y = (2 + phase) as f32 * DECK_HEIGHT;
-                // Scale the cap ends uniformly and extend its blank face under the live legend.
-                let side = (hit.height() * 9. / 41.).min(hit.width() / 3.);
-                let xs = [
-                    hit.left(),
-                    hit.left() + side,
-                    hit.right() - side,
-                    hit.right(),
-                ];
-                for (i, (u, v)) in [(700., 709.), (709., 769.), (769., 778.)]
-                    .into_iter()
-                    .enumerate()
-                {
-                    self.paint(
-                        p,
-                        Rect::from_x_y_ranges(xs[i]..=xs[i + 1], hit.y_range()),
-                        Rect::from_x_y_ranges(u..=v, y..=y + 41.),
-                        tint,
-                    );
-                }
-                let face = hit
-                    .shrink2(vec2(side, 0.))
-                    .translate(vec2(0., hit.height() * (phase as f32 / 3. * 0.065 - 0.035)));
-                let ink = if phase >= 2 {
-                    Color32::from_rgb(255, 200, 111)
-                } else {
-                    Color32::from_rgb(220, 217, 215)
-                };
-                legend(p, face, hit.height() * 0.50, ink);
+                keys::paint(p, hit, caption, phase, tint == Color32::WHITE);
             },
         )
     }
@@ -381,6 +355,18 @@ impl DeckLayout {
                 if phase > 0 {
                     chrome.paint(p, dest, patch(index, phase, self.low), tint);
                 }
+                let face = Rect::from_center_size(
+                    dest.lerp_inside(vec2(0.5, (24. + phase as f32 * 0.8) / 60.)),
+                    vec2(77., 16.) * self.scale,
+                );
+                keys::legend(
+                    p,
+                    face,
+                    ["Colonies", "Planets", "Fleets", "Leaders", "Races", "Info"][index],
+                    14. * self.scale,
+                    phase >= 2,
+                    tint,
+                );
             },
         )
     }

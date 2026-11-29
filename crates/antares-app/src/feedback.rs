@@ -299,7 +299,7 @@ impl Feedback {
             let mut body = |ui: &mut Ui| {
                 if let Some(issue) = &active.issue {
                     if let Some(art) = art {
-                        management::read_lines(ui, &art.fonts[1], issue, 15., AMBER, Align::Min);
+                        management::read_lines(ui, &art.text.body, issue, 15., AMBER, Align::Min);
                     } else {
                         ui.colored_label(AMBER, issue);
                     }
@@ -314,10 +314,7 @@ impl Feedback {
                     input.request_focus();
                 }
                 ui.horizontal(|ui| {
-                    let button = |ui: &mut Ui, label, enabled| match art {
-                        Some(art) => management::action_key(ui, art, label, enabled),
-                        None => ui.add_enabled(enabled, Button::new(label)),
-                    };
+                    let button = management::button;
                     let save = button(ui, "Save note", !draft.trim().is_empty()).clicked()
                         || !draft.trim().is_empty()
                             && ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Enter));
@@ -421,14 +418,15 @@ impl Feedback {
                         .inner_margin(8)
                         .show(ui, |ui| {
                             if let Some(art) = art {
-                                let width = art.fonts[1]
-                                    .width(&text, 16.)
-                                    .unwrap_or(420.)
+                                let width = art
+                                    .text
+                                    .body
+                                    .width(ui.painter(), &text, 16.)
                                     .clamp(105., 420.);
                                 ui.set_width(width);
                                 management::read_lines(
                                     ui,
-                                    &art.fonts[1],
+                                    &art.text.body,
                                     &text,
                                     16.,
                                     ink,

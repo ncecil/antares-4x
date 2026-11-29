@@ -128,7 +128,7 @@ impl Bay {
                 } else {
                     PanelArt::RefitBay
                 };
-                picture(ui, &a.panels[&panel], p.area(147., 6., 348., 470.));
+                a.panel(ui, panel, p.area(147., 6., 348., 470.));
                 if let Some((r, v)) = head {
                     self.templates = false;
                     for rect in [
@@ -254,7 +254,7 @@ impl Bay {
                                 } else {
                                     Color32::WHITE
                                 };
-                                a.fonts[1].paint_aligned(
+                                a.text.body.paint_aligned(
                                     ui.painter(),
                                     rect,
                                     &name,

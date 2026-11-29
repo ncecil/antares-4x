@@ -122,7 +122,7 @@ impl Deployment {
         } else {
             String::new()
         };
-        art.fonts[1].paint_aligned(
+        art.text.body.paint_aligned(
             ui.painter(),
             rect.shrink(2.),
             &tag,
@@ -194,7 +194,7 @@ impl Deployment {
                 picture(ui, tex, rect)
             }
             let count = Rect::from_min_size(rect.right_top(), vec2(37., rect.height()));
-            art.fonts[1].paint_plain(
+            art.text.body.paint_plain(
                 ui.painter(),
                 count,
                 &n.to_string(),

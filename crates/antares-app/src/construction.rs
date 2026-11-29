@@ -153,7 +153,7 @@ impl Construction {
                             a.ship_variant(hull, livery, livery, fit.picture_variant),
                             Rect::from_min_size(row.min, vec2(width, row.height())),
                         );
-                        a.fonts[1].paint_aligned(
+                        a.text.body.paint_aligned(
                             ui.painter(),
                             Rect::from_min_max(row.min + vec2(width + 3., 0.), row.max),
                             &name,
@@ -340,7 +340,7 @@ impl Construction {
                                 ui.painter()
                                     .rect_filled(rect, 2., Color32::from_white_alpha(30));
                             }
-                            a.fonts[2].paint_aligned(
+                            a.text.emphasis.paint_aligned(
                                 ui.painter(),
                                 rect,
                                 &name,
@@ -404,7 +404,7 @@ impl Construction {
                 );
             }
             let line = |rect: Rect, text: &str| {
-                a.fonts[2].paint_aligned(
+                a.text.emphasis.paint_aligned(
                     ui.painter(),
                     rect,
                     text,
@@ -521,7 +521,7 @@ impl Construction {
                 .show(&mut details, |ui| super::management::reading(ui, a, body));
             if let Some(text) = &self.warning {
                 let row = p.area(208., 237., 249., 20.);
-                a.fonts[1].paint(
+                a.text.body.paint(
                     ui.painter(),
                     row,
                     text,
@@ -530,7 +530,7 @@ impl Construction {
                 );
             } else if self.row.is_some() {
                 let row = p.area(208., 237., 249., 20.);
-                a.fonts[1].paint_plain(
+                a.text.body.paint_plain(
                     ui.painter(),
                     row,
                     "Choose an offer or a queue slot.",
@@ -541,12 +541,11 @@ impl Construction {
             }
         }
         let heading = p.area(232., 308., 201., 16.);
-        a.fonts[2].paint(
+        crate::lettering::header(
             ui.painter(),
             heading,
             &a.officer_labels[210].replace("%s", &colony.name),
             heading.height() * 0.87,
-            AMBER,
         );
         let mut chosen = None;
         ui.scope_builder(
@@ -575,7 +574,7 @@ impl Construction {
                                     StrokeKind::Inside,
                                 );
                             }
-                            a.fonts[2].paint(
+                            a.text.emphasis.paint(
                                 ui.painter(),
                                 rect,
                                 label,
@@ -616,9 +615,7 @@ impl Construction {
                 continue;
             }
             let active = (i == 1 && self.auto_build) || (i == 5 && self.repeat);
-            let resp = a
-                .chrome
-                .workstation_key(ui, rect, label, active, &a.fonts[2]);
+            let resp = a.chrome.workstation_key(ui, rect, label, active);
             if crate::chrome::released(&resp) {
                 match i {
                     0 => return self.cancel(),

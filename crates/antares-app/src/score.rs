@@ -96,7 +96,7 @@ impl ScoreCard {
     }
 
     pub fn paint(&mut self, ui: &mut Ui, p: Panel, a: &Art, g: &GameState) {
-        picture(ui, &a.panels[&PanelArt::Score], p.rect);
+        a.panel(ui, PanelArt::Score, p.rect);
         let scale = p.rect.height() / 480.;
         let s = &self.score;
         let elapsed = g.turn() - 1;
@@ -181,7 +181,7 @@ impl ScoreCard {
                 fitted(ui, tex, p.area(x + 1., y + 1., 33., 38.));
             }
             picture(ui, &a.score_portraits[0], p.area(x, y, 35., 40.));
-            a.fonts[1].paint(
+            a.text.body.paint(
                 ui.painter(),
                 p.area(x + 1., y + 27., 33., 11.),
                 name,
@@ -189,7 +189,7 @@ impl ScoreCard {
                 Color32::WHITE,
             );
             if let Some(date) = date {
-                a.fonts[1].paint(
+                a.text.body.paint(
                     ui.painter(),
                     p.area(x + 1., y + 1., 33., 10.),
                     date,
@@ -240,13 +240,15 @@ fn score_line(ui: &Ui, rect: Rect, a: &Art, label: &str, value: &str, color: Col
     let value_box = Rect::from_min_max(rect.min + vec2(280. * scale, 0.), rect.max);
     let text_h = rect.height().min(17. * scale);
     // Stop the leaders at the measured glyph edges so wide totals and mod text stay legible.
-    let left = a.fonts[3]
-        .width(label, text_h)
-        .unwrap_or(label_box.width())
+    let left = a
+        .text
+        .large
+        .width(ui.painter(), label, text_h)
         .min(label_box.width());
-    let right = a.fonts[3]
-        .width(value, text_h)
-        .unwrap_or(value_box.width())
+    let right = a
+        .text
+        .large
+        .width(ui.painter(), value, text_h)
         .min(value_box.width());
     let dot = scale;
     let mut x = rect.left() + left + 3. * dot;
@@ -258,6 +260,10 @@ fn score_line(ui: &Ui, rect: Rect, a: &Art, label: &str, value: &str, color: Col
         );
         x += 4. * dot;
     }
-    a.fonts[3].paint_aligned(ui.painter(), label_box, label, text_h, color, Align::Min);
-    a.fonts[3].paint_aligned(ui.painter(), value_box, value, text_h, color, Align::Max);
+    a.text
+        .large
+        .paint_aligned(ui.painter(), label_box, label, text_h, color, Align::Min);
+    a.text
+        .large
+        .paint_aligned(ui.painter(), value_box, value, text_h, color, Align::Max);
 }

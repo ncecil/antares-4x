@@ -48,7 +48,7 @@ pub fn tech_name<'a>(c: &'a ContentRegistry, id: &'a str) -> &'a str {
         .map_or(if id == "none" { "None" } else { id }, |t| t.name.as_str())
 }
 fn text(ui: &Ui, a: &Art, r: Rect, value: impl AsRef<str>, color: Color32) {
-    a.fonts[1].paint_aligned(
+    a.text.body.paint_aligned(
         ui.painter(),
         r,
         value.as_ref(),
@@ -159,7 +159,7 @@ impl Designer {
         cmd: &mut Option<PlayerCommand>,
     ) -> bool {
         let p = Panel::scene(ui);
-        picture(ui, &a.panels[&PanelArt::Designer], p.rect);
+        a.panel(ui, PanelArt::Designer, p.rect);
         let mut parent = ui.new_child(UiBuilder::new().max_rect(p.rect));
         if self.station.is_some() {
             parent.disable();

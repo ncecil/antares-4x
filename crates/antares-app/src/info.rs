@@ -115,13 +115,11 @@ impl Info {
                 );
                 ledger(ui, p, a, g, c);
                 let title = tabs.iter().find(|t| t.0 == self.tab).unwrap().2;
-                label(
-                    ui,
-                    a,
+                crate::lettering::header(
+                    ui.painter(),
                     p.area(220., 25., 390., 32.),
                     title,
                     p.rect.height() * 0.05,
-                    Color32::LIGHT_GREEN,
                 );
                 let pane = p.area(222., 61., 383., 352.);
                 let mut content = ui.new_child(
@@ -573,7 +571,7 @@ fn statistics(
             ScrollArea::vertical().show(&mut content, |ui| {
                 let h = (p.rect.height() * 0.025).clamp(12., 21.);
                 let read = |ui: &mut Ui, text: &str, ink| {
-                    crate::management::read_lines(ui, &a.fonts[3], text, h, ink, Align::Min);
+                    crate::management::read_lines(ui, &a.text.large, text, h, ink, Align::Min);
                 };
                 read(
                     ui,

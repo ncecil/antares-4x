@@ -38,23 +38,21 @@ def render_poses(folder):
         bpy.context.view_layer.update()
         bpy.ops.render.render(write_still=True)
 
+    for name in NAMES:
+        bpy.data.objects[name + " | inset legend"].hide_render = True
+    # The client typesets legends on the moving faces at display resolution.
     for housing in ("full", "low"):
         low = housing == "low"
         bpy.data.collections["Full sill"].hide_render = low
         bpy.data.collections["Low sill"].hide_render = not low
         scene.render.film_transparent = low
-        render(housing)
-        for i, name in enumerate(NAMES):
-            switch = bpy.data.objects[name + " | pressure switch"]
-            for phase in (1, 2, 3):
+        for phase in range(4):
+            for name in NAMES:
+                switch = bpy.data.objects[name + " | pressure switch"]
                 switch["Press"] = phase / 3
                 switch.update_tag()
-                render(f"{housing}-{i}-{phase}")
-            switch["Press"] = 0.
-            switch.update_tag()
+            render(housing if phase == 0 else f"{housing}-{phase}")
 
-    # The production workstation draws its own text on a blank metal switch.
-    bpy.data.objects["TURN | inset legend"].hide_render = True
     switch = bpy.data.objects["TURN | pressure switch"]
     for phase in range(4):
         switch["Press"] = phase / 3
@@ -85,15 +83,16 @@ def export():
             for phase in (1, 2, 3):
                 y = (1 + style * 3 + phase) * 60 * SCALE
                 for i, (left, width) in enumerate(zip(PATCH_LEFT, PATCH_WIDTH)):
-                    with Image.open(folder / f"{housing}-{i}-{phase}.png") as im:
+                    with Image.open(folder / f"{housing}-{phase}.png") as im:
                         atlas.paste(crop(im, left, 0, left + width, 60), (i * 94 * SCALE, y))
+        switches = Image.new("RGBA", (78 * SCALE, 4 * 41 * SCALE))
         for phase in range(4):
-            y = (2 + phase) * 60 * SCALE
             with Image.open(folder / f"blank-{phase}.png") as im:
-                atlas.paste(crop(im, 869, 10, 947, 51), (700 * SCALE, y))
+                switches.paste(crop(im, 869, 10, 947, 51), (0, phase * 41 * SCALE))
         with Image.open(folder / "bed.png") as bed:
             atlas.paste(bed, (792 * SCALE, 120 * SCALE))
         target = HERE.parents[1] / "crates/antares-app/assets/command-deck.png"
+        switches.save(target.parent / "keys" / "switch.png", optimize=True)
         temporary = target.with_suffix(".tmp.png")
         atlas.save(temporary, optimize=True)
         temporary.replace(target)

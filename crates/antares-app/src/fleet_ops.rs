@@ -288,7 +288,7 @@ impl FleetOps {
                         let label = format!("{} · {}", s.name, place);
                         let (_, rect) = ui.allocate_space(vec2(ui.available_width(), 25.));
                         let hit = crate::art::plate(ui, rect, s.id, &label);
-                        a.fonts[1].paint_aligned(
+                        a.text.body.paint_aligned(
                             ui.painter(),
                             rect,
                             &label,
@@ -325,7 +325,7 @@ impl FleetOps {
                             ui.horizontal(|ui| {
                                 let width = (ui.available_width() - 120.).max(55.);
                                 let (_, cell) = ui.allocate_space(vec2(width, 25.));
-                                a.fonts[1].paint_plain(
+                                a.text.body.paint_plain(
                                     ui.painter(),
                                     cell,
                                     &format!("{} · {}", col.name, r.name),

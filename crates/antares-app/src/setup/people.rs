@@ -3,7 +3,9 @@ use crate::art::{LIVERIES, Panel, PanelArt, fitted, picture, plate};
 use crate::management::{PointerEnter, field, metal_action};
 
 fn caption(ui: &Ui, a: &Art, r: Rect, text: &str, color: Color32) {
-    a.fonts[1].paint(ui.painter(), r, text, r.height() * 0.84, color);
+    a.text
+        .body
+        .paint(ui.painter(), r, text, r.height() * 0.84, color);
 }
 
 impl Setup {
@@ -17,7 +19,7 @@ impl Setup {
             .frame(Frame::NONE)
             .show(ctx, |ui| {
                 let p = Panel::scene(ui);
-                picture(ui, &a.panels[&PanelArt::SetupBase], p.rect);
+                a.panel(ui, PanelArt::SetupBase, p.rect);
                 let page = self.page;
                 match page {
                     Page::Race => self.templates(ui, p, c, a),
@@ -35,9 +37,9 @@ impl Setup {
                     Page::Naming | Page::HomeName => {
                         let ruler = page == Page::Naming;
                         let panel = Panel::new(p.area(176., 164., 288., 151.), vec2(288., 151.));
-                        picture(ui, &a.panels[&PanelArt::SystemName], panel.rect);
+                        a.panel(ui, PanelArt::SystemName, panel.rect);
                         let title = panel.area(12., 9., 264., 30.);
-                        a.fonts[2].paint(
+                        crate::lettering::header(
                             ui.painter(),
                             title,
                             if ruler {
@@ -46,7 +48,6 @@ impl Setup {
                                 &a.system_labels[257]
                             },
                             title.height() * 0.76,
-                            Color32::WHITE,
                         );
                         let input = panel.area(28., 50., 232., 30.);
                         let field = ui.put(
@@ -108,16 +109,7 @@ impl Setup {
             let x = 351. + 126. * (i / 7) as f32;
             let y = 90. + 48. * (i % 7) as f32;
             let area = p.area(x, y, 123., 45.);
-            let hit = if let Some(frames) = r.original_index.and_then(|j| a.race_buttons.get(j)) {
-                picture(ui, &frames[0], area);
-                let hit = plate(ui, area, ("race", &r.id), &r.name);
-                if hit.hovered() || hit.has_focus() {
-                    picture(ui, &frames[1], area);
-                }
-                hit
-            } else {
-                metal_action(ui, a, area, &r.name, true)
-            };
+            let hit = metal_action(ui, a, area, &r.name, true);
             if hit.hovered() || hit.has_focus() {
                 preview = r;
                 self.preview_race = Some(r.id.clone());
@@ -127,11 +119,8 @@ impl Setup {
             }
         }
         let r = p.area(485., 378., 123., 45.);
-        picture(ui, &a.race_buttons[13][0], r);
         let custom = plate(ui, r, "arm custom", "Customize a race template");
-        if self.custom_armed || custom.hovered() {
-            picture(ui, &a.race_buttons[13][1], r);
-        }
+        crate::chrome::keys::response(ui.painter(), r, &custom, "Custom", self.custom_armed);
         if custom.activated() {
             self.custom_armed = !self.custom_armed;
         }
@@ -142,16 +131,22 @@ impl Setup {
         };
         let title = &a.panels[&kind];
         let size = title.size_vec2();
-        picture(ui, title, p.area(x, y, size.x, size.y));
+        let r = p.area(x, y, size.x, size.y);
+        crate::lettering::header(
+            ui.painter(),
+            r,
+            if self.custom_armed {
+                "Select Race Picture"
+            } else {
+                "Select Race"
+            },
+            r.height() * 0.84,
+        );
         let portrait = p.area(54., 63., 290., 253.);
         if let Some(t) = a.portrait(preview) {
             fitted(ui, t, portrait);
         }
-        picture(
-            ui,
-            &a.panels[&PanelArt::PortraitFrame],
-            p.area(48., 58., 300., 262.),
-        );
+        a.panel(ui, PanelArt::PortraitFrame, p.area(48., 58., 300., 262.));
         if !self.custom_armed {
             let mut traits = Vec::new();
             for (i, &level) in preview.trait_levels.iter().enumerate().skip(1) {
@@ -178,14 +173,18 @@ impl Setup {
             description.push_str(&a.officer_labels[636 + government]);
             let area = p.area(50., 391., 295., 86.);
             let h = 13. * p.rect.height() / 480.;
-            if let Some(lines) = a.fonts[2].wrap(&description.replace('−', "-"), h, area.width())
-            {
+            if let Some(lines) = a.text.emphasis.wrap(
+                ui.painter(),
+                &description.replace('−', "-"),
+                h,
+                area.width(),
+            ) {
                 for (i, line) in lines.iter().enumerate() {
                     let row = Rect::from_min_size(
                         area.min + vec2(0., h * i as f32),
                         vec2(area.width(), h),
                     );
-                    a.fonts[2].paint_aligned(
+                    a.text.emphasis.paint_aligned(
                         ui.painter(),
                         row,
                         line,
@@ -209,12 +208,12 @@ impl Setup {
             self.template_page = (self.template_page + 1) % pages;
         }
         custom.context_menu(|ui| {
-            if ui
-                .add_enabled(
-                    Self::remembered_path().is_file(),
-                    Button::new("Recall last custom race"),
-                )
-                .clicked()
+            if crate::management::button(
+                ui,
+                "Recall last custom race",
+                Self::remembered_path().is_file(),
+            )
+            .clicked()
             {
                 if let Err(e) = self.recall(c) {
                     self.error = e;
@@ -253,7 +252,7 @@ impl Setup {
     }
 
     fn editor(&mut self, ui: &mut Ui, p: Panel, c: &ContentRegistry, a: &Art) {
-        picture(ui, &a.panels[&PanelArt::CustomRace], p.rect);
+        a.panel(ui, PanelArt::CustomRace, p.rect);
         let draft = self
             .founding
             .custom
@@ -332,11 +331,7 @@ impl Setup {
 
     fn banners(&mut self, ui: &mut Ui, p: Panel, c: &ContentRegistry, a: &Art) -> bool {
         let mut accepted = false;
-        picture(
-            ui,
-            &a.panels[&PanelArt::Banner],
-            p.area(55., 67., 534., 341.),
-        );
+        a.panel(ui, PanelArt::Banner, p.area(55., 67., 534., 341.));
         let race = &c.races()[&self.race];
         let selected = self.founding.banner.unwrap_or(race.color_rgb);
         for (i, color) in LIVERIES.iter().enumerate() {
@@ -421,7 +416,7 @@ pub(crate) fn trait_grid(
             )
         };
         let heading = p.area(x - 2., top - 24., 163., 21.);
-        a.fonts[2].paint_aligned(
+        a.text.emphasis.paint_aligned(
             ui.painter(),
             heading,
             &a.trait_labels[header],
@@ -458,7 +453,7 @@ pub(crate) fn trait_grid(
                 &a.custom_keys[if enabled || selected { 0 } else { 3 }][usize::from(selected)],
                 p.area(x, y, 14., 9.),
             );
-            a.fonts[1].paint_aligned(
+            a.text.body.paint_aligned(
                 ui.painter(),
                 p.area(x + 19., y - 2., if group == 10 { 134. } else { 112. }, 13.),
                 label,

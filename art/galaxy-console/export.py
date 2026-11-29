@@ -27,7 +27,7 @@ def render(folder):
     shop = open_workshop()
     scene, slab, screw, light = shop.scene, shop.slab, shop.screw, shop.light
     iron, steel, rubber, nickel = shop.iron, shop.steel, shop.rubber, shop.nickel
-    ink, oxide, font, glass = shop.ink, shop.oxide, shop.font, shop.glass
+    oxide, glass = shop.oxide, shop.glass
 
     # Complete right-hand tower. Five equal sockets occupy y=46..416.
     slab("Outer rail", 0, 0, 103, 420, 0, 5, 1.6, oxide)
@@ -92,23 +92,6 @@ def render(folder):
                     0.16,
                     oxide,
                 )
-        legend = bpy.data.curves.new("Game legend", "FONT")
-        legend.body, legend.align_x, legend.align_y = "GAME", "CENTER", "CENTER"
-        legend.font = font
-        legend.size, legend.space_character, legend.shear = 11.8, 1.06, 0.105
-        ob = bpy.data.objects.new("GAME", legend)
-        scene.collection.objects.link(ob)
-        ob.location = (150, -sy - 7.7, 5.08 - travel)
-        if phase:
-            backlit = ink.copy()
-            backlit.name = "Game legend backlight"
-            bs = backlit.node_tree.nodes["Principled BSDF"]
-            bs.inputs["Emission Color"].default_value = (1, 0.67, 0.33, 1)
-            bs.inputs["Emission Strength"].default_value = travel
-            legend.materials.append(backlit)
-        else:
-            legend.materials.append(ink)
-
     light("Port strip", (-125, 46, 225), (48, -110, 0), 480000, 75, 490)
     light("Edge return", (265, -310, 170), (60, -200, 0), 220000, 75, 350)
     bpy.ops.object.camera_add(location=(124, -210, 510), rotation=(0, 0, 0))

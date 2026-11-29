@@ -1,254 +1,16 @@
-use antares_assets::{AssetAtlas, BitmapFont, Palette};
+//! Scalable lettering shared by the strategic, management and tactical interfaces.
+
 use eframe::egui::*;
 
-pub struct ResearchInk {
-    pub body: Lettering,
-    pub title: Lettering,
-}
+pub const BLUE: Color32 = Color32::from_rgb(137, 166, 205);
+pub const READOUT: Color32 = Color32::from_rgb(184, 209, 226);
+pub const EMPHASIS: Color32 = Color32::from_rgb(231, 235, 236);
+const ENGRAVED: &str = "Antares Engraved";
+const HEADER: &str = "Chakra Petch";
+const SEMIBOLD: &str = "Barlow Semi Condensed Semibold";
 
-pub struct StockFonts {
-    pub research: [[ResearchInk; 3]; 2],
-    pub news: Lettering,
-}
-
-impl StockFonts {
-    pub fn new(ctx: &Context, assets: &AssetAtlas) -> Self {
-        let palettes = &assets.lettering_palettes;
-        let sheet = |style: usize, palette: &Palette, ramp: [u8; 8], name| {
-            let font = &assets.fonts[style - 1];
-            let image = font.colored_sheet(palette, ramp);
-            Lettering::new(
-                font,
-                ctx.load_texture(
-                    name,
-                    ColorImage::from_rgba_unmultiplied(
-                        [image.width as usize, image.height as usize],
-                        &image.pixels,
-                    ),
-                    TextureOptions::NEAREST,
-                ),
-            )
-        };
-        // The stock selectors assign separate normal, hovered and current-project banks.
-        let manual = [
-            [225, 228, 228, 228, 227, 227, 228, 229],
-            [225, 231, 231, 231, 229, 230, 231, 232],
-            [225, 232, 232, 232, 231, 232, 232, 232],
-        ];
-        let mandatory = [
-            [241, 244, 244, 244, 243, 243, 244, 245],
-            [241, 247, 247, 247, 245, 246, 247, 248],
-            [241, 248, 248, 248, 247, 248, 248, 249],
-        ];
-        Self {
-            research: [
-                (&palettes.research_manual, manual),
-                (&palettes.research_mandatory, mandatory),
-            ]
-            .map(|(palette, ramps)| {
-                ramps.map(|ramp| ResearchInk {
-                    body: sheet(3, palette, ramp, "Research lettering"),
-                    title: sheet(4, palette, ramp, "Research heading lettering"),
-                })
-            }),
-            news: sheet(
-                4,
-                &palettes.news,
-                [248, 254, 253, 251, 252, 253, 254, 255],
-                "GNN lettering",
-            ),
-        }
-    }
-}
-
-pub struct Lettering {
-    sheet: TextureHandle,
-    widths: [u8; 95],
-    cell: f32,
-    height: f32,
-    spacing: f32,
-}
-impl Lettering {
-    pub fn new(font: &BitmapFont, sheet: TextureHandle) -> Self {
-        Self {
-            sheet,
-            widths: font.widths,
-            cell: font.cell as f32,
-            height: font.height as f32,
-            spacing: font.spacing as f32,
-        }
-    }
-    pub fn native_height(&self) -> f32 {
-        self.height
-    }
-    fn glyph(&self, ch: char) -> Option<usize> {
-        let ch = match ch {
-            '·' => '.',
-            '–' | '—' | '−' => '-',
-            '×' => 'x',
-            '›' => '>',
-            '‹' => '<',
-            '’' | '‘' => '\'',
-            '“' | '”' => '"',
-            ch => ch,
-        };
-        let index = (ch as usize).checked_sub(32)?;
-        self.widths.get(index).filter(|&&width| width > 0)?;
-        Some(index)
-    }
-    pub fn width(&self, text: &str, height: f32) -> Option<f32> {
-        let mut units = 0.;
-        for ch in text.chars() {
-            units += f32::from(self.widths[self.glyph(ch)?]) + self.spacing;
-        }
-        Some((units - self.spacing).max(0.) * height / self.height)
-    }
-    /// Wrap installed glyphs at their painted width; let the client lay out Unicode with its fallback face.
-    pub fn wrap(&self, text: &str, height: f32, width: f32) -> Option<Vec<String>> {
-        let gap = (f32::from(self.widths[0]) + 2. * self.spacing) * height / self.height;
-        let mut lines = Vec::new();
-        for paragraph in text.split('\n') {
-            let mut line = String::new();
-            let mut used = 0.;
-            for word in paragraph.split_whitespace() {
-                let size = self.width(word, height)?;
-                if size > width {
-                    return None;
-                }
-                if !line.is_empty() {
-                    if used + gap + size > width {
-                        lines.push(std::mem::take(&mut line));
-                        used = 0.;
-                    } else {
-                        line.push(' ');
-                        used += gap;
-                    }
-                }
-                line.push_str(word);
-                used += size;
-            }
-            lines.push(line);
-        }
-        Some(lines)
-    }
-    pub fn lines(&self, painter: &Painter, text: &str, height: f32, width: f32) -> Vec<String> {
-        self.wrap(text, height, width).unwrap_or_else(|| {
-            painter
-                .layout(
-                    text.to_owned(),
-                    FontId::proportional(height),
-                    Color32::WHITE,
-                    width,
-                )
-                .rows
-                .iter()
-                .map(|row| row.text())
-                .collect()
-        })
-    }
-    /// Fit a centered single line. Switch the entire line to native type for Unicode.
-    pub fn paint(&self, p: &Painter, rect: Rect, text: &str, height: f32, color: Color32) {
-        self.paint_aligned(p, rect, text, height, color, Align::Center);
-    }
-    pub fn paint_aligned(
-        &self,
-        p: &Painter,
-        rect: Rect,
-        text: &str,
-        height: f32,
-        color: Color32,
-        horizontal: Align,
-    ) {
-        self.line(
-            p,
-            rect,
-            text,
-            height,
-            (color, Some(Color32::BLACK)),
-            horizontal,
-        );
-    }
-    pub fn paint_plain(
-        &self,
-        p: &Painter,
-        rect: Rect,
-        text: &str,
-        height: f32,
-        color: Color32,
-        horizontal: Align,
-    ) {
-        self.line(p, rect, text, height, (color, None), horizontal);
-    }
-    pub fn paint_stock(
-        &self,
-        p: &Painter,
-        rect: Rect,
-        text: &str,
-        height: f32,
-        outline: Option<Color32>,
-        horizontal: Align,
-    ) {
-        self.line(p, rect, text, height, (Color32::WHITE, outline), horizontal);
-    }
-    /// Dark ink on a light, metal key does not need an exterior black outline.
-    pub fn key_caption(&self, p: &Painter, rect: Rect, text: &str, height: f32, color: Color32) {
-        self.line(p, rect, text, height, (color, None), Align::Center);
-    }
-    fn line(
-        &self,
-        p: &Painter,
-        rect: Rect,
-        text: &str,
-        height: f32,
-        (color, outline): (Color32, Option<Color32>),
-        horizontal: Align,
-    ) {
-        if text.is_empty() {
-            return;
-        }
-        let p = p.with_clip_rect(p.clip_rect().intersect(rect));
-        let Some(width) = self.width(text, self.height) else {
-            let font = FontId::proportional(height);
-            let galley = p.layout_no_wrap(text.to_owned(), font, color);
-            let scale = (rect.size() / galley.size()).min_elem().min(1.);
-            let bounds = Align2([horizontal, Align::Center])
-                .align_size_within_rect(galley.size() * scale, rect);
-            let mut line = Shape::galley(Pos2::ZERO, galley, color);
-            line.transform(emath::TSTransform::new(bounds.min.to_vec2(), scale));
-            p.add(line);
-            return;
-        };
-        let scale = (height.min(rect.height()) / self.height).min(rect.width() / width.max(1.));
-        let dst = Align2([horizontal, Align::Center])
-            .align_size_within_rect(vec2(width, self.height) * scale, rect);
-        let mut at = dst.min;
-        for ch in text.chars() {
-            let n = self.glyph(ch).expect("glyph measured above");
-            let origin = vec2((n % 16) as f32 * self.cell, (n / 16) as f32 * self.height);
-            let size = vec2(f32::from(self.widths[n]) + 8., self.height);
-            let uv = Rect::from_min_max(
-                (origin / self.sheet.size_vec2()).to_pos2(),
-                ((origin + size) / self.sheet.size_vec2()).to_pos2(),
-            );
-            let lift = if ch == '·' {
-                self.height * scale * 0.27
-            } else {
-                0.
-            };
-            let dst = Rect::from_min_size(at - vec2(0., lift), size * scale);
-            if let Some(ink) = outline {
-                for offset in [vec2(1., 0.), vec2(-1., 0.), vec2(0., 1.), vec2(0., -1.)] {
-                    p.image(self.sheet.id(), dst.translate(offset), uv, ink);
-                }
-            }
-            p.image(self.sheet.id(), dst, uv, color);
-            at.x += (f32::from(self.widths[n]) + self.spacing) * scale;
-        }
-    }
-}
-
-/// Egui supplies Latin, Greek and Cyrillic. Add the platform's CJK face when installed.
-pub fn install_fallback(ctx: &Context) {
+pub fn install(ctx: &Context) {
+    let mut fonts = FontDefinitions::default();
     let paths = [
         "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
@@ -256,17 +18,257 @@ pub fn install_fallback(ctx: &Context) {
         "C:/Windows/Fonts/msyh.ttc",
     ];
     if let Some(data) = paths.iter().find_map(|path| std::fs::read(path).ok()) {
-        let mut fonts = FontDefinitions::default();
-        let name = "System CJK".to_owned();
         fonts
             .font_data
-            .insert(name.clone(), FontData::from_owned(data).into());
+            .insert("System CJK".into(), FontData::from_owned(data).into());
         fonts
             .families
-            .entry(FontFamily::Proportional)
-            .or_default()
-            .push(name);
-        ctx.set_fonts(fonts);
+            .get_mut(&FontFamily::Proportional)
+            .unwrap()
+            .push("System CJK".into());
+    }
+    for (name, data) in [
+        (
+            "Barlow Semi Condensed",
+            include_bytes!("../assets/fonts/BarlowSemiCondensed-Medium.ttf").as_slice(),
+        ),
+        (
+            SEMIBOLD,
+            include_bytes!("../assets/fonts/BarlowSemiCondensed-SemiBold.ttf").as_slice(),
+        ),
+        (
+            ENGRAVED,
+            include_bytes!("../assets/fonts/AntaresEngraved.ttf").as_slice(),
+        ),
+        (
+            HEADER,
+            include_bytes!("../assets/fonts/ChakraPetch-Bold.ttf").as_slice(),
+        ),
+    ] {
+        fonts
+            .font_data
+            .insert(name.into(), FontData::from_static(data).into());
+        let mut chain = fonts.families[&FontFamily::Proportional].clone();
+        chain.insert(0, name.into());
+        let family = if name == "Barlow Semi Condensed" {
+            FontFamily::Proportional
+        } else {
+            FontFamily::Name(name.into())
+        };
+        fonts.families.insert(family, chain);
+    }
+    ctx.set_fonts(fonts);
+    ctx.style_mut(|s| {
+        if let Some(f) = s.text_styles.get_mut(&TextStyle::Heading) {
+            f.family = FontFamily::Name(HEADER.into());
+        }
+        if let Some(f) = s.text_styles.get_mut(&TextStyle::Button) {
+            f.family = FontFamily::Name(SEMIBOLD.into());
+        }
+    });
+}
+
+#[derive(Clone, Copy)]
+pub enum Face {
+    Body,
+    Emphasis,
+    Display,
+    Engraved,
+}
+impl Face {
+    pub fn font(self, size: f32) -> FontId {
+        match self {
+            Self::Body => FontId::proportional(size),
+            Self::Emphasis => FontId::new(size, FontFamily::Name(SEMIBOLD.into())),
+            Self::Engraved => FontId::new(size, FontFamily::Name(ENGRAVED.into())),
+            Self::Display => FontId::new(size, FontFamily::Name(HEADER.into())),
+        }
+    }
+}
+
+/// Painted and measured through the same font fallback chain, including names supplied by mods.
+pub struct Lettering {
+    face: Face,
+    height: f32,
+    ink: Color32,
+}
+impl Lettering {
+    pub fn new(face: Face, height: f32) -> Self {
+        Self {
+            face,
+            height,
+            ink: Color32::WHITE,
+        }
+    }
+    pub fn native_height(&self) -> f32 {
+        self.height
+    }
+    pub fn width(&self, p: &Painter, s: &str, h: f32) -> f32 {
+        p.layout_no_wrap(s.into(), self.face.font(h), Color32::WHITE)
+            .size()
+            .x
+    }
+    pub fn wrap(&self, p: &Painter, s: &str, h: f32, w: f32) -> Option<Vec<String>> {
+        if w <= 0. {
+            return None;
+        }
+        Some(self.lines(p, s, h, w))
+    }
+    pub fn lines(&self, p: &Painter, s: &str, h: f32, w: f32) -> Vec<String> {
+        p.layout(s.into(), self.face.font(h), Color32::WHITE, w.max(1.))
+            .rows
+            .iter()
+            .map(|row| row.text())
+            .collect()
+    }
+    pub fn paint(&self, p: &Painter, r: Rect, s: &str, h: f32, color: Color32) {
+        self.paint_aligned(p, r, s, h, color, Align::Center);
+    }
+    pub fn paint_aligned(
+        &self,
+        p: &Painter,
+        r: Rect,
+        s: &str,
+        h: f32,
+        color: Color32,
+        align: Align,
+    ) {
+        self.line(p, r, s, h, (color, Some(Color32::BLACK)), align);
+    }
+    pub fn paint_plain(&self, p: &Painter, r: Rect, s: &str, h: f32, color: Color32, align: Align) {
+        self.line(p, r, s, h, (color, None), align);
+    }
+    pub fn paint_ink(
+        &self,
+        p: &Painter,
+        r: Rect,
+        s: &str,
+        h: f32,
+        outline: Option<Color32>,
+        align: Align,
+    ) {
+        self.line(p, r, s, h, (self.ink, outline), align);
+    }
+    fn line(
+        &self,
+        p: &Painter,
+        r: Rect,
+        s: &str,
+        h: f32,
+        (color, shadow): (Color32, Option<Color32>),
+        align: Align,
+    ) {
+        if !r.is_positive() || s.is_empty() {
+            return;
+        }
+        let p = p.with_clip_rect(r.intersect(p.clip_rect()));
+        let g = fitted(&p, r, s, self.face.font(h), 0.);
+        let pos = Align2([align, Align::Center])
+            .align_size_within_rect(g.size(), r)
+            .min;
+        if let Some(shadow) = shadow {
+            p.galley_with_override_text_color(
+                pos + vec2(0., (h * 0.055).max(0.6)),
+                g.clone(),
+                shadow,
+            );
+        }
+        p.galley_with_override_text_color(pos, g, color);
+    }
+}
+pub fn fitted(
+    p: &Painter,
+    r: Rect,
+    s: &str,
+    font: FontId,
+    tracking: f32,
+) -> std::sync::Arc<Galley> {
+    let layout = |scale: f32| {
+        let mut j = text::LayoutJob::default();
+        j.append(
+            s,
+            0.,
+            TextFormat {
+                font_id: FontId::new((font.size * scale).max(0.1), font.family.clone()),
+                extra_letter_spacing: tracking * scale,
+                color: Color32::WHITE,
+                ..Default::default()
+            },
+        );
+        p.fonts(|f| f.layout_job(j))
+    };
+    let mut size = 1.;
+    let mut line = layout(size);
+    // Hinting snaps individual advances to device pixels. Recheck the actual
+    // rasterized width after shrinking, especially for densely packed key caps.
+    for _ in 0..4 {
+        let ratio = (r.size() / line.size().max(Vec2::splat(0.1))).min_elem();
+        if ratio >= 1. {
+            break;
+        }
+        size *= ratio * 0.98;
+        line = layout(size);
+    }
+    line
+}
+pub fn header(p: &Painter, r: Rect, s: &str, h: f32) {
+    if !r.is_positive() {
+        return;
+    }
+    let p = p.with_clip_rect(r.intersect(p.clip_rect()));
+    let g = fitted(
+        &p,
+        r.expand2(vec2(0., h * 0.15)),
+        s,
+        Face::Display.font(h),
+        h * 0.020,
+    );
+    let pos = r.center() - g.size() * 0.5;
+    let unit = g.size().y / 22.;
+    p.galley_with_override_text_color(pos + vec2(0., unit), g.clone(), Color32::from_rgb(3, 8, 15));
+    p.galley_with_override_text_color(pos, g.clone(), Color32::from_rgb(96, 132, 180));
+    let clip = Rect::from_min_max(r.min, pos2(r.right(), r.center().y + unit));
+    p.with_clip_rect(p.clip_rect().intersect(clip))
+        .galley_with_override_text_color(pos, g, BLUE);
+}
+
+pub struct ResearchInk {
+    pub body: Lettering,
+    pub title: Lettering,
+}
+pub struct Typography {
+    pub small: Lettering,
+    pub body: Lettering,
+    pub emphasis: Lettering,
+    pub large: Lettering,
+
+    pub research: [[ResearchInk; 3]; 2],
+    pub news: Lettering,
+}
+impl Typography {
+    pub fn new() -> Self {
+        let text = |face: Face, height: f32, ink: Color32| Lettering { face, height, ink };
+        Self {
+            small: Lettering::new(Face::Body, 9.),
+            body: Lettering::new(Face::Body, 12.),
+            emphasis: Lettering::new(Face::Emphasis, 13.),
+            large: Lettering::new(Face::Emphasis, 15.),
+            research: [
+                [READOUT, Color32::WHITE, Color32::from_rgb(164, 213, 242)],
+                [
+                    Color32::from_rgb(218, 189, 139),
+                    Color32::WHITE,
+                    Color32::from_rgb(255, 210, 122),
+                ],
+            ]
+            .map(|states| {
+                states.map(|ink| ResearchInk {
+                    body: text(Face::Body, 13., ink),
+                    title: text(Face::Display, 15., ink),
+                })
+            }),
+            news: text(Face::Emphasis, 15., Color32::from_rgb(246, 230, 183)),
+        }
     }
 }
 
@@ -275,29 +277,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stock_punctuation_and_wrapping_use_the_painted_metrics() {
+    fn long_and_unicode_legends_fit_and_body_wraps_at_the_measured_width() {
         let ctx = Context::default();
-        let letters = Lettering {
-            sheet: ctx.load_texture(
-                "test lettering",
-                ColorImage::new([1, 1], Color32::WHITE),
-                TextureOptions::NEAREST,
-            ),
-            widths: [4; 95],
-            cell: 12.,
-            height: 10.,
-            spacing: 1.,
-        };
-        assert_eq!(
-            letters.width("Human · 3504.0", 10.),
-            letters.width("Human . 3504.0", 10.)
-        );
-        assert_eq!(
-            letters.width("Turn 2 — 4×", 10.),
-            letters.width("Turn 2 - 4x", 10.)
-        );
-        assert!(letters.width("星", 10.).is_none());
-        assert_eq!(letters.wrap("A B", 10., 14.).unwrap(), ["A B"]);
-        assert_eq!(letters.wrap("A B", 10., 13.).unwrap(), ["A", "B"]);
+        install(&ctx);
+        let _ = ctx.run(RawInput::default(), |ctx| {
+            let painter = ctx.debug_painter();
+            let fonts = Typography::new();
+            let bounds = Rect::from_min_size(Pos2::ZERO, vec2(64., 17.));
+            for name in [
+                "Mentar",
+                "Colonía Ω–21",
+                "An unusually long player-entered star name",
+            ] {
+                let g = fitted(&painter, bounds, name, Face::Display.font(22.), 0.4);
+                assert!(
+                    g.size().x <= bounds.width() + 1. && g.size().y <= bounds.height() + 1.,
+                    "{name}: {:?}",
+                    g.size()
+                );
+            }
+            let width = fonts.body.width(&painter, "Mentar Prime", 16.) + 0.5;
+            let rows = fonts
+                .body
+                .lines(&painter, "Mentar Prime Survey", 16., width);
+            assert!(rows.len() > 1);
+            assert_eq!(
+                rows.iter().map(|s| s.trim()).collect::<Vec<_>>().join(" "),
+                "Mentar Prime Survey"
+            );
+            assert!(
+                rows.iter()
+                    .all(|row| fonts.body.width(&painter, row.trim(), 16.) <= width)
+            );
+        });
     }
 }

@@ -2,48 +2,13 @@ use super::*;
 use crate::art::UV;
 
 /// A console field with live lettering, including fallback glyphs for pack names.
-pub(super) fn key(ui: &mut Ui, a: &Art, rect: Rect, label: &str, enabled: bool) -> Response {
+pub(super) fn key(ui: &mut Ui, _a: &Art, rect: Rect, label: &str, enabled: bool) -> Response {
     let mut field = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(label));
     if !enabled {
         field.disable();
     }
     let r = plate(&mut field, rect, label, label);
-    let held = r.is_pointer_button_down_on() && r.contains_pointer();
-    // Stretch the unlettered metal beside the installed Wait caption. Its two
-    // end caps retain the same proportions as the other battle-console keys.
-    let texture = &a.battle_keys[6][usize::from(held)];
-    let native = texture.size_vec2();
-    let cap = (rect.height() * 7. / native.y).min(rect.width() * 0.22);
-    let tint = if enabled {
-        Color32::WHITE
-    } else {
-        Color32::from_gray(145)
-    };
-    for (left, right, u, v) in [
-        (rect.left(), rect.left() + cap, 0., 7.),
-        (rect.left() + cap, rect.right() - cap, 7., 8.),
-        (rect.right() - cap, rect.right(), native.x - 7., native.x),
-    ] {
-        let dst = Rect::from_min_max(pos2(left, rect.top()), pos2(right, rect.bottom()));
-        let uv = Rect::from_min_max(pos2(u / native.x, 0.), pos2(v / native.x, 1.));
-        ui.painter().image(texture.id(), dst, uv, tint);
-    }
-    let ink = if held {
-        Color32::from_rgb(88, 44, 4)
-    } else {
-        Color32::from_rgb(16, 19, 26)
-    };
-    a.fonts[2].key_caption(
-        ui.painter(),
-        rect.shrink2(vec2(cap, 4.)),
-        label,
-        rect.height() * 0.52,
-        ink,
-    );
-    if r.has_focus() {
-        ui.painter()
-            .rect_stroke(rect, 1., Stroke::new(1_f32, AMBER), StrokeKind::Inside);
-    }
+    crate::chrome::keys::response(ui.painter(), rect, &r, label, false);
     r
 }
 
@@ -51,7 +16,9 @@ pub(super) fn systems(ui: &Ui, a: &Art, p: Panel, ship: &BattleShip) {
     let ink = Color32::from_rgb(150, 176, 221);
     let row = |text: &str, y: f32, align| {
         let rect = p.area(404., y, 82., 10.);
-        a.fonts[1].paint_aligned(ui.painter(), rect, text, rect.height() * 0.9, ink, align);
+        a.text
+            .body
+            .paint_aligned(ui.painter(), rect, text, rect.height() * 0.9, ink, align);
     };
     row("Systems", 10., Align::Center);
     let i = &ship.systems.internals;
@@ -157,7 +124,7 @@ pub(super) fn scan(
             ui.painter()
                 .rect_filled(board, 0., Color32::from_rgb(11, 20, 32));
             let title = p.area(20., 17., 360., 26.);
-            a.fonts[3].paint(ui.painter(), title, &t.name, title.height() * 0.85, AMBER);
+            crate::lettering::header(ui.painter(), title, &t.name, title.height() * 0.85);
             let image = p.area(22., 52., 105., 108.);
             if let Some(tex) = hull(g, c, a, t, fold(t.facing)) {
                 portrait(ui, image, t, &tex);
@@ -176,7 +143,7 @@ pub(super) fn scan(
             .enumerate()
             {
                 let line = p.area(138., 52. + 25. * i as f32, 237., 19.);
-                a.fonts[1].paint_aligned(
+                a.text.body.paint_aligned(
                     ui.painter(),
                     line,
                     text,
@@ -203,7 +170,7 @@ pub(super) fn scan(
                     ACCENT,
                 );
                 let line = p.area(x, 161., 110., 18.);
-                a.fonts[1].paint(
+                a.text.body.paint(
                     ui.painter(),
                     line,
                     &format!("{name} {v}/{max}"),
@@ -212,7 +179,7 @@ pub(super) fn scan(
                 );
             }
             let shields = p.area(22., 192., 354., 24.);
-            a.fonts[1].paint(
+            a.text.body.paint(
                 ui.painter(),
                 shields,
                 &format!(
@@ -232,7 +199,9 @@ pub(super) fn scan(
                     let mut row = |name: &str, detail: &str, ink| {
                         let (r, response) =
                             ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
-                        a.fonts[1].paint_aligned(ui.painter(), r, name, h * 0.66, ink, Align::Min);
+                        a.text
+                            .body
+                            .paint_aligned(ui.painter(), r, name, h * 0.66, ink, Align::Min);
                         if !detail.is_empty() && response.on_hover_text(detail).secondary_clicked()
                         {
                             *help = Some(format!("{name}\n{detail}"));
