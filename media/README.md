@@ -9,6 +9,7 @@ From the repository root, run one of the example recipes. The renderer uses Pyth
 ```sh
 uv run media/compare.py media/recipes/orbital-open-hover.toml
 uv run media/compare.py media/recipes/galaxy-map.toml
+uv run media/compare.py media/recipes/galaxy-command-deck.toml
 ```
 
 Open `media/exports/orbital-open-hover/comparison.gif` or `comparison.png` to review and attach it in X. Each recipe has its own export folder. Git tracks the renderer, recipes and capture notes. Source captures and finished posts live locally under `media/captures/` and `media/exports/`. On a fresh checkout, supply captures before running a recipe.
@@ -22,10 +23,13 @@ Open `media/exports/orbital-open-hover/comparison.gif` or `comparison.png` to re
 5. **Frame and synchronize.** Omit `crop` to show a full capture, or set it to `[left, top, width, height]` in source pixels. The renderer fits each crop inside an equal-sized panel and preserves its aspect ratio. For two recordings, identify the same event in each and set each side’s `start` independently. For example, if the click lands at 2.0 s on the left and 3.5 s on the right, use starts of 1.5 and 3.0 s to put both clicks half a second into the GIF. The top-level `seconds` sets the shared duration. `poster_at` chooses the PNG frame relative to those starts.
 6. **Review the upload.** Run the new recipe, inspect the PNG at phone size and watch the GIF through its loop. Check the subject, labels and timing. Use the X composer to attach the export and describe the visible change in the image description. The default canvas is 1280 × 640 at 15 fps. The renderer targets 5 MB per file for mobile posting. For a busy clip, shorten `seconds` or retry with `--width 960 --fps 12`. [X media guidance](https://help.x.com/en/using-x/posting-gifs-and-pictures)
 
+For a full-map opening followed by a detail shot, keep the inputs at full window size and add a `[closeup]` table with `at` (seconds into the edit), `original` and `antares` (source-pixel crop boxes). Both recordings continue through the cut. If the recipe uses sync checks, put the poster in the shot containing those actions. The renderer checks from the start of that shot. [Command deck example](recipes/galaxy-command-deck.toml)
+
 ## First captures
 
 | Recipe | Original MoO2 | Antares 4X |
 | --- | --- | --- |
+| [Galaxy command deck](recipes/galaxy-command-deck.toml) | Full 640 × 480 map, then Planets and Fleets at button scale | Full 1600 × 900 map, then the silver hover and amber Fleets press |
 | [Galaxy map](recipes/galaxy-map.toml) | `turn1-main.png`, cropped to the full 640 × 480 game area | Full 820 × 560 window, Mentar sector visible |
 | [Open a system and inspect a planet](recipes/orbital-open-hover.toml) | Live retail gameplay from the COR-1101 slot 1 save. Open Dilfim and hover Dilfim I. | Live gameplay from the Mentar checkpoint. Open Mentar and hover Mentar I on the same frames. |
 | [Orbital view with a still reference](recipes/orbital-view.toml) | `dilfim-system-ready.png`, cropped to the open Dilfim inspector | Mentar inspector at 1600 × 900. The pointer reveals Mentar I’s survey card, crosses CLOSE and leaves the panel |

@@ -1,0 +1,27 @@
+seconds = 7.0
+poster_at = 6.3
+
+# Muted live captures from two campaigns. The take ends on the held Fleets key.
+# Retail Steam ORION2.EXE, COR-1101 slot 1 (3509.2), 640×480.
+[original]
+file = "../captures/galaxy-command-deck/original.mkv"
+start = 0.067
+detail = "Galaxy map  ·  640 × 480"
+
+# Antares bfce538, nick-40/contact.json (3501.7), 1600×900.
+[antares]
+file = "../captures/galaxy-command-deck/antares.mkv"
+start = 0.067
+detail = "Galaxy map  ·  1600 × 900"
+
+# Hold the full maps, then cut both cameras to Planets and Fleets.
+[closeup]
+at = 2.2
+original = [80, 391, 158, 89]
+antares = [385, 722, 317, 178]
+
+# Stable portions of the two depressed caps, above the cursors.
+[[sync]]
+name = "Fleets fully depressed"
+original = [174, 434, 47, 20]
+antares = [567, 812, 84, 34]

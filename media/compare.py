@@ -94,7 +94,7 @@ def layout(path, sides, width):
     return regions
 
 
-def check_sync(gif, beats, sides, regions, poster):
+def check_sync(gif, beats, sides, regions, poster, shot_start):
     """Find the first frame showing each marked part of the settled poster."""
     if not beats:
         return
@@ -116,7 +116,7 @@ def check_sync(gif, beats, sides, regions, poster):
                     raise ValueError(f"{beat['name']}: {key} sync patch is too small at this export size.")
                 patches.append((box, reference.crop(box)))
             first = [None, None]
-            for frame in range(poster + 1):
+            for frame in range(shot_start, poster + 1):
                 animation.seek(frame)
                 image = animation.convert("RGB")
                 for i, (box, target) in enumerate(patches):
@@ -126,10 +126,29 @@ def check_sync(gif, beats, sides, regions, poster):
                             first[i] = frame
                 if None not in first:
                     break
-            if 0 in first or first[0] != first[1]:
+            if shot_start in first or first[0] != first[1]:
                 raise ValueError(f"{beat['name']}: first visible frames {first}. "
                                  "Review the patches and align the actions before exporting.")
             print(f"{beat['name']}: both visible at frame {first[0]} (zero-based).")
+
+
+def render_shot(master, sides, frames, fps, width):
+    canvas = master.with_suffix(".png")
+    regions = layout(canvas, sides, width)
+    args = ["-loop", "1", "-framerate", str(fps), "-i", canvas]
+    filters = ["[0:v]format=rgb24[bg]"]
+    for i, (s, (dx, dy, sw, sh)) in enumerate(zip(sides, regions), 1):
+        args += ["-loop", "1", "-framerate", str(fps)] if s.still else ["-ss", str(s.start)]
+        args += ["-i", s.path]
+        x, y, w, h = s.crop
+        resample = "neighbor" if i == 1 and sw >= w else "lanczos"
+        filters.append(f"[{i}:v:0]setpts=PTS-STARTPTS,fps={fps},format=rgb24,"
+                       f"crop={w}:{h}:{x}:{y},scale={sw}:{sh}:flags={resample},setsar=1[p{i}]")
+        base = "bg" if i == 1 else "layer1"
+        filters.append(f"[{base}][p{i}]overlay=x={dx}:y={dy}:format=rgb:shortest=1[layer{i}]")
+    ffmpeg(*args, "-filter_complex", ";".join(filters), "-map", "[layer2]", "-an",
+           "-frames:v", str(frames), "-c:v", "ffv1", master)
+    return regions
 
 
 def render(recipe, out, width, fps):
@@ -149,21 +168,35 @@ def render(recipe, out, width, fps):
     out.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=out) as folder:
         work = Path(folder)
-        canvas, master = work / "canvas.png", work / "master.mkv"
-        regions = layout(canvas, sides, width)
-        args = ["-loop", "1", "-framerate", str(fps), "-i", canvas]
-        filters = ["[0:v]format=rgb24[bg]"]
-        for i, (s, (dx, dy, sw, sh)) in enumerate(zip(sides, regions), 1):
-            args += ["-loop", "1", "-framerate", str(fps)] if s.still else ["-ss", str(s.start)]
-            args += ["-i", s.path]
-            x, y, w, h = s.crop
-            resample = "neighbor" if i == 1 and sw >= w else "lanczos"
-            filters.append(f"[{i}:v:0]setpts=PTS-STARTPTS,fps={fps},format=rgb24,"
-                           f"crop={w}:{h}:{x}:{y},scale={sw}:{sh}:flags={resample},setsar=1[p{i}]")
-            base = "bg" if i == 1 else "layer1"
-            filters.append(f"[{base}][p{i}]overlay=x={dx}:y={dy}:format=rgb:shortest=1[layer{i}]")
-        ffmpeg(*args, "-filter_complex", ";".join(filters), "-map", "[layer2]", "-an",
-               "-frames:v", str(frames), "-c:v", "ffv1", master)
+        master = work / "master.mkv"
+        index = min(round(poster * fps), frames - 1)
+        shot_start = 0
+        if "closeup" in spec:
+            close = spec["closeup"]
+            at = float(close["at"])
+            if not 0 < at < seconds:
+                raise ValueError("Set closeup.at inside the selected interval.")
+            cut = round(at * fps)
+            if not 0 < cut < frames:
+                raise ValueError("The close-up cut must leave frames on both sides.")
+            detail = []
+            for key, side in zip(("original", "antares"), sides):
+                source = dict(spec[key], crop=close[key])
+                if not side.still:
+                    source["start"] = side.start + cut / fps
+                detail.append(Capture.read(recipe.parent, source, seconds - cut / fps))
+            wide_file, close_file = work / "wide.mkv", work / "close.mkv"
+            wide_regions = render_shot(wide_file, sides, cut, fps, width)
+            close_regions = render_shot(close_file, detail, frames - cut, fps, width)
+            playlist = work / "shots.txt"
+            playlist.write_text("file wide.mkv\nfile close.mkv\n")
+            ffmpeg("-f", "concat", "-i", playlist, "-c", "copy", master)
+            if index >= cut:
+                sides, regions, shot_start = detail, close_regions, cut
+            else:
+                regions = wide_regions
+        else:
+            regions = render_shot(master, sides, frames, fps, width)
         packets = subprocess.check_output([
             "ffprobe", "-v", "error", "-count_packets", "-select_streams", "v:0",
             "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", master,
@@ -171,7 +204,6 @@ def render(recipe, out, width, fps):
         if int(packets) != frames:
             raise ValueError("A clip ended before the selected interval. Shorten seconds or start earlier.")
         png = work / "comparison.png"
-        index = min(round(poster * fps), frames - 1)
         ffmpeg("-i", master, "-vf", f"select=eq(n\\,{index})", "-frames:v", "1", png)
         outputs = [png]
         if animated:
@@ -180,7 +212,7 @@ def render(recipe, out, width, fps):
             ffmpeg("-i", master, "-vf", "palettegen", "-frames:v", "1", palette)
             ffmpeg("-i", master, "-i", palette, "-lavfi",
                    "paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle", "-loop", "0", gif)
-            check_sync(gif, beats, sides, regions, index)
+            check_sync(gif, beats, sides, regions, index, shot_start)
             outputs.append(gif)
         for item in outputs:
             if item.stat().st_size > MAX_BYTES:
