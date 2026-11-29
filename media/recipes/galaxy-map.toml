@@ -1,0 +1,10 @@
+[original]
+file = "../captures/galaxy-map/original.png"
+# Steam ORION2.EXE in DOSBox-X, COR-1101 original-01/turn1-main.png.
+crop = [320, 297, 640, 480]
+detail = "Galaxy map  ·  640 × 480"
+
+[antares]
+file = "../captures/galaxy-map/antares.png"
+# Antares 8e01e42, contact.json, 820×560 client (full window).
+detail = "Galaxy map  ·  820 × 560"

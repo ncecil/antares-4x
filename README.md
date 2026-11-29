@@ -48,6 +48,7 @@ The **Packs…** picker in New Game reads `./mods` or `ANTARES_MOD_DIR` and also
 
 ## Explore the project
 
+- [Progress media](media/README.md) for making side-by-side screenshots and GIFs of Antares and the original game.
 - [Playtest guide](PLAYTEST.md) for controls, playable features, and known gaps.
 - [Game design](docs/game-design.md) for the campaign rules and worked comparisons with the original.
 - [Architecture](docs/architecture.md) for the simulation, asset reader, and desktop client.

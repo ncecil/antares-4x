@@ -1,0 +1,15 @@
+# Seconds are relative to each input's start. Crops are x, y, width, height.
+seconds = 4.8
+poster_at = 0.2
+
+[original]
+file = "../captures/orbital-view/original.png"
+# Steam ORION2.EXE in DOSBox-X, COR-1101 original-01/dilfim-system-ready.png.
+# The 640×480 game viewport begins at (320, 297) within this desktop capture.
+crop = [342, 446, 346, 271]
+detail = "Dilfim system"
+
+[antares]
+file = "../captures/orbital-view/antares.mkv"
+# Antares 8e01e42, contact.json, 1600×900 client, viewport crop (16, 264, 656, 516).
+detail = "Mentar system"
