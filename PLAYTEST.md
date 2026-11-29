@@ -6,7 +6,7 @@ This file tracks what is currently playable in Antares and how to launch and tes
 
 Allow ten minutes for the Scout, mixed fleet and colony. Play with sound and ordinary animation speed. The milestone stays open for the side-by-side playtest. The original comparison clips, exact Scout maneuver and acceptance cases are in the [tactical specification](docs/specs/tactical-experience.md).
 
-From the repository root, prepare a disposable profile and launch Nick’s two Scouts at Bussola. The feedback save is local to this machine. The generator below supplies the other encounters on a fresh checkout.
+From the repository root, prepare a disposable profile and generate the tactical encounters below:
 
 ```bash
 repo="$PWD"
@@ -19,32 +19,32 @@ if test -f "$repo/saves/m7/portal-tactical.json"; then
 fi
 cargo build -p antares-app
 app="$repo/target/debug/antares-app"
-"$app" --save "$HOME/.local/share/antares/feedback/session-1795662123697-nsins0/note-019/campaign.json"
+"$app" --save "$battle_dir/tactical.json"
 ```
 
 | Open next | What to try |
 | --- | --- |
-| **Bussola**, or `"$app" --save "$battle_dir/tactical.json"` for the Human fleet at Wazn | Press O. Turn on Grid and Legal Moves. Move four cells forward and two up with one click, then right-click due east. This costs seven points and then two on an ordinary Scout. W waits, D commits the ship, T ends the side’s turn. Pan on the reduced map. C returns to the actor. Hover an enemy and click to fire the eligible green banks. Compare the [Ecu maneuver](.local/references/tactical-ecu/move.png) and [laser exchange](.local/references/tactical-ecu/ecu-activation.mp4). |
-| `"$app" --save "$battle_dir/mixed.json"` | Fly the Bulrathi battleship with two interceptor bays, two nuclear launchers and eight all-around lasers. Click a bank to put it on standby, click again to switch it off. Use S to Scan more than one target. A toggles Auto. Compare [Antares](.local/playtests/tactical-fidelity/mixed.mp4) with [the recompiled original](.local/references/tactical-fidelity/carrier.mp4). |
-| `"$app" --save "$battle_dir/defense-warning.json"` | Play the Alkari defending Wazn. Acknowledge the incoming Human attack, locate the battlestation, inspect the planet and follow a volley out to the attacking fleet. Finish or interrupt Auto and inspect the combat report. Compare [Wazn](.local/playtests/tactical-fidelity/defense.mp4) with [Altair IV](.local/references/tactical-fidelity/altair.mp4). |
-| `"$app" --save "$battle_dir/orbital.json"` | The Bulrathi have defeated the orbital at Alderamin II. Land eight marines from two transports, inspect the occupation and compare the listed transports with the surviving fleet. Reopen the same save to refrain or bombard. [Landing playback](.local/playtests/tactical-fidelity/armed-landing.mp4) |
+| `"$app" --save "$battle_dir/tactical.json"` (Human fleet at Wazn) | Press O. Turn on Grid and Legal Moves. Move four cells forward and two up with one click, then right-click due east. This costs seven points and then two on an ordinary Scout. W waits, D commits the ship, T ends the side’s turn. Pan on the reduced map. C returns to the actor. Hover an enemy and click to fire the eligible green banks. |
+| `"$app" --save "$battle_dir/mixed.json"` | Fly the Bulrathi battleship with two interceptor bays, two nuclear launchers and eight all-around lasers. Click a bank to put it on standby, click again to switch it off. Use S to Scan more than one target. A toggles Auto. |
+| `"$app" --save "$battle_dir/defense-warning.json"` | Play the Alkari defending Wazn. Acknowledge the incoming Human attack, locate the battlestation, inspect the planet and follow a volley out to the attacking fleet. Finish or interrupt Auto and inspect the combat report. |
+| `"$app" --save "$battle_dir/orbital.json"` | The Bulrathi have defeated the orbital at Alderamin II. Land eight marines from two transports, inspect the occupation and compare the listed transports with the surviving fleet. Reopen the same save to refrain or bombard. |
 
 To revisit a particular exchange, substitute one of these filenames in `"$app" --save "$battle_dir/FILENAME.json"`.
 
 | Checkpoint | What it isolates |
 | --- | --- |
-| `scout-exchange`, `scout-in-range`, `scout-return` | The Phantos exchange re-staged at Wazn. Fly Vanguard eight cells right (12 → 4), locate the two Scouts and fire at the nearer one. Its armor stays intact as both lasers miss and Vanguard’s bank goes 2 → 0. Retreat Vanguard and Courier and inspect their return destination. [Laser exchange](.local/playtests/tactical-fidelity/scout-exchange.mp4) |
-| `defensive-laser`, `defensive-laser-hit` | A second branch gives the opposing Scout a reserved laser and Vanguard an exposed hull. Right-click directly above Vanguard. The opponent fires during the turn and armor falls from four to two. This authored case uses a fixed roll. [Defensive hit](.local/playtests/tactical-fidelity/defensive-laser.mp4) |
-| `carrier`, `carrier-launched`, `carrier-recovered` | A Bulrathi carrier and a durable unarmed cruiser. Spend one bay, follow four craft through four attack passes, then inspect the replenished bay in round seven. Both ships survive. The generator replays every command after loading the in-flight save. [Recovery footage](.local/playtests/tactical-fidelity/carrier-recovery.mp4) |
-| `opposed`, `opposed-in-flight`, `opposed-final-shot`, `opposed-return` | Two rival carriers launch wings. The Bulrathi hold their Converter until losses in flight, then destroy the opposing carrier in round three. Try a different firing order from the opening or play the recorded final shot and inspect who comes home. [Final exchange](.local/playtests/tactical-fidelity/opposed.mp4) |
-| `penetration` | A Bulrathi mass-driver battleship in range of an exposed capital. Fire, watch the impact, then Scan its condition. The generator checks the loss of internal systems and saves the result as `penetration-hit`. [Firing playback](.local/playtests/tactical-fidelity/penetration.mp4) |
-| `paired-beams` | Click the shielded capital once. The lasers and mass drivers fire in fitted order, with the second bank firing while the first impact fades. Repeat after switching one bank off. [Two-bank volley](.local/playtests/tactical-fidelity/paired-beams.mp4) |
-| `gyro`, `converter` | Each fit starts opposite a shielded capital at the same range. Click it to fire. Follow the Gyro beam and inspect the target’s changed facing and structure. On the second save watch the Stellar Converter play through contact and destruction. [Gyro](.local/playtests/tactical-fidelity/gyro.mp4) · [Converter](.local/playtests/tactical-fidelity/converter.mp4) |
-| `tractor`, `boarding`, `assault-report` | A campaign-earned Bulrathi boarding cruiser and escorts at Fuyue. Engage or release a tractor. From the later boarding save press B, click the nearby frigate, choose a party and try Raid or Capture. Check the prize in the report. [Boarding playback](.local/playtests/tactical-fidelity/boarding.mp4) |
+| `scout-exchange`, `scout-in-range`, `scout-return` | The Phantos exchange re-staged at Wazn. Fly Vanguard eight cells right (12 → 4), locate the two Scouts and fire at the nearer one. Its armor stays intact as both lasers miss and Vanguard’s bank goes 2 → 0. Retreat Vanguard and Courier and inspect their return destination. |
+| `defensive-laser`, `defensive-laser-hit` | A second branch gives the opposing Scout a reserved laser and Vanguard an exposed hull. Right-click directly above Vanguard. The opponent fires during the turn and armor falls from four to two. This authored case uses a fixed roll. |
+| `carrier`, `carrier-launched`, `carrier-recovered` | A Bulrathi carrier and a durable unarmed cruiser. Spend one bay, follow four craft through four attack passes, then inspect the replenished bay in round seven. Both ships survive. The generator replays every command after loading the in-flight save. |
+| `opposed`, `opposed-in-flight`, `opposed-final-shot`, `opposed-return` | Two rival carriers launch wings. The Bulrathi hold their Converter until losses in flight, then destroy the opposing carrier in round three. Try a different firing order from the opening or play the recorded final shot and inspect who comes home. |
+| `penetration` | A Bulrathi mass-driver battleship in range of an exposed capital. Fire, watch the impact, then Scan its condition. The generator checks the loss of internal systems and saves the result as `penetration-hit`. |
+| `paired-beams` | Click the shielded capital once. The lasers and mass drivers fire in fitted order, with the second bank firing while the first impact fades. Repeat after switching one bank off. |
+| `gyro`, `converter` | Each fit starts opposite a shielded capital at the same range. Click it to fire. Follow the Gyro beam and inspect the target’s changed facing and structure. On the second save watch the Stellar Converter play through contact and destruction. |
+| `tractor`, `boarding`, `assault-report` | A campaign-earned Bulrathi boarding cruiser and escorts at Fuyue. Engage or release a tractor. From the later boarding save press B, click the nearby frigate, choose a party and try Raid or Capture. Check the prize in the report. |
 | `colony-assault`, `orbital-report`, `landing-result`, `assimilated` | Campaign-earned attack, orbital loss, landing result and later state of Alderamin II. In the generated bombardment-then-landing branch, one transport is consumed and one returns. Check colony ownership and actual survivors. |
 | `guardian`, `antaran-raid`, `antares`, `roaming` | Human expedition to Orion, Silicoid defense against a raid, Silicoid portal expedition and Human encounter with a roaming amoeba. Each has a corresponding `-return` save. For the victorious handoffs, `guardian-wounded` and `antares-wounded` start at the final exchange with disabled enemy weapons and damaged hulls. The `-victory` files resume after acknowledgment. |
 
-The four-ship Phantos exchange, the mixed, carrier recovery, opposed-carrier, penetration, paired-beam, Gyro and Converter fits, the defensive point of view at Wazn and the two wounded-opponent branches are authored comparisons. The remaining M4 checkpoints come from campaign orders. The M7 comparisons reuse historical campaigns with tactical combat selected. On a new checkout, generate the M7 Orion, roaming, raid and portal starting positions using the commands in the M7 sections below. The clips record the installed Antares client on this workstation. Use Shift+F12 on a difference in input, motion, sound or consequences to keep the campaign and pointer position with the note.
+The four-ship Phantos exchange, the mixed, carrier recovery, opposed-carrier, penetration, paired-beam, Gyro and Converter fits, the defensive point of view at Wazn and the two wounded-opponent branches are authored comparisons. The remaining M4 checkpoints come from campaign orders. The M7 comparisons reuse historical campaigns with tactical combat selected. On a new checkout, generate the M7 Orion, roaming, raid and portal starting positions using the commands in the M7 sections below. Use Shift+F12 on a difference in input, motion, sound or consequences to keep the campaign and pointer position with the note.
 
 ## Leave feedback during play
 
@@ -186,7 +186,7 @@ cd "$run"
 5. **Inspect a developed world.** Relaunch with `"$app" --save "$repo/saves/m2/developed.json"`. Accept the existing Evolutionary Mutation traits, choose **Advanced Robotics** in the upper-left research field, then press **H** for Naga 1. Move over the multi-tower **Autolab** near the center foreground and the pale domes of the **Hydroponic Farm** to its upper left. At 820×560 their centers are near **(314, 417)** and **(199, 390)**. Hover outlines the selected plot. Right-click the Farm for help, then Escape. Click each structure for its own sale quote. No on the Farm keeps its **30 BC** quote available.
 6. **Sell and check the accounts.** Yes on the Autolab raises the treasury from **92,342 to 92,442 BC**, reduces research to **38 RP** and replaces the installation with housing. Click the former plot again, then the neighboring Farm. The Farm reports this turn’s sale limit. On a fresh developed load, click the Star Base in the sky above the city and accept **200 BC**. Its image and target disappear, cash reaches **92,542 BC** and command capacity falls to **5**. Across the sister worlds, use the surface’s left-hand orbit strip. Large Gaia **Naga 2** has 20 residents. Huge **Naga 5** has nine. Its **Industry** account shows **9 gross PP**, **3 PP consumed as resident food** and **6 PP available for construction**. Return to Naga 1 and repeat at widescreen.
 
-For the local mod stress case, launch `"$app" --pack "$repo/.local/playtests/m19/dense-pack" --save "$repo/.local/playtests/m19/dense-colony.json"`. This controlled Human opening adds 43 named installations to Capella 1. Press **H**, then use the arrow beside **Surface 1 / 2**. On page two the large foreground tower is **Habitat Annex 42**. Hover and click it for its **30 BC** quote. No retains it. Yes raises cash from 50 to 80 BC and keeps the other 42 annexes. [Installed comparisons and disposable saves](.local/playtests/m19/)
+For the local mod stress case, launch `"$app" --pack "$repo/.local/playtests/m19/dense-pack" --save "$repo/.local/playtests/m19/dense-colony.json"`. This controlled Human opening adds 43 named installations to Capella 1. Press **H**, then use the arrow beside **Surface 1 / 2**. On page two the large foreground tower is **Habitat Annex 42**. Hover and click it for its **30 BC** quote. No retains it. Yes raises cash from 50 to 80 BC and keeps the other 42 annexes.
 
 ## Milestone 18 save compatibility and secondary controls
 
@@ -227,7 +227,7 @@ cd "$run"
 5. **Operate a battle.** Launch `"$app" --save "$repo/saves/m4/tactical.json"`. Click the **Target** field and select Battleship 2. Right-click the laser bank for help. Open **Battle log**, then Return. Press **O**, try a display switch and Fit. Reopen Options, choose **Self destruct** and decline. Turn the frigate once, save from Options, press **W**, then load from Options to recover the same actor and facing. **Z → No** returns to manual play. With `--save "$repo/saves/m4/boarding.json"`, press **B**, adjust Crew and cancel. Repeat, capture with ten crew, then **Z → Yes** to see the battle result.
 6. **Check overlapping fleets.** On this workstation run `"$app" --save "$repo/.local/playtests/m18/three-fleets.json"`. This controlled copy places three visible fleets at Sol. Press F2 and Escape to center and close the inspector. Click **+1**, Escape, reopen and select **Human fleet 2**. Right-click its first portrait to inspect **Battleship 9 (#8)**. Return goes to the same fleet. For an ordinary pre-battle decision, open `--save "$repo/saves/m4/strategic.json"`, save, and choose **Pass this target**. Relaunch and choose **Declare war and engage** to reach the Wazn survivors.
 
-[Installed captures and verification logs](.local/playtests/m18/) · [Original screen gallery](.local/references/moo2/index.html) · [Comparison notes](docs/presentation-audit.md#m18-save-compatibility)
+[Comparison notes](docs/presentation-audit.md#m18-save-compatibility)
 
 ## Milestone 17 Council, ending films, Score and Hall
 
@@ -251,7 +251,7 @@ target/debug/antares-app
 target/debug/antares-app --pack mods/heliograph --save .local/playtests/m17/long-aerial.json
 ```
 
-[Original comparisons and installed-client gallery](.local/playtests/m17/index.html) · [Council and film observations](docs/presentation-audit.md#m17-council-and-ending-films-41) · [Score and Hall observations](docs/presentation-audit.md#m17-score-and-hall-of-fame-42)
+[Council and film observations](docs/presentation-audit.md#m17-council-and-ending-films-41) · [Score and Hall observations](docs/presentation-audit.md#m17-score-and-hall-of-fame-42)
 
 ## Milestone 16 tactical battle and occupation
 
@@ -383,7 +383,7 @@ Generate missing M2 or M5 checkpoints with `cargo run --release -p antares-sim -
 5. **Info, incursion.** Press **I**. In Tech Review choose Weapons and point to Fusion Beam to read its description. In Reference open Ship Systems/Crew, turn the page, point to a topic, right-click for help and use Back to reach a How To article. For a longer Tech Review list use `.local/playtests/m11/tech-pages.json`, a diagnostic with the Weapons entries granted. Open Turn Summary and the approach to Fang. Esc returns to the report. Reopen it and choose Fleet 2. On the galaxy press **F** and verify that its three ships are one turn from Fang.
 6. **Info, twelve empires.** Open History Graph. Turn off Population, Buildings and Technology, leaving Fleet selected. Read the legend, then turn Fleet off. Return to the galaxy and reopen Info to restore the default metrics. In Race Statistics, use the page arrows twice to see empires nine through twelve.
 
-[Local original and installed-client comparisons](.local/playtests/m11/index.html) · [Control findings and remaining travel question](docs/presentation-audit.md#m11-colony-list-comparison)
+[Control findings and remaining travel question](docs/presentation-audit.md#m11-colony-list-comparison)
 
 ## Milestone 10 colony controls
 
@@ -400,7 +400,7 @@ cargo run -p antares-app -- --save saves/m2/frontier.json
 4. **Frontier, Caph 4.** Press **C** and open its **Queue**. The Hydroponic Farm starts at 11/60 PP. Click the Marine Barracks and Star Base offers. Select the Barracks row, then click Housing to insert it there. Select the Farm row and click another slot to move it. Click the same row twice to remove it. With a row selected, the first Cancel clears the selection and the next discards the edits. Reopen, make a change, accept and check it on return. Right-click an offered ship to inspect its design.
 5. Relaunch the frontier checkpoint. **Buy** from the list quotes 155 BC for 49 PP. Choose **No**, enter Caph 4 and click the surface **Buy**. Confirm the same quote. The Farm is now paid, the treasury has fallen from 580 to 425 BC, and another Buy cannot charge it again. Enter **Change**, cancel and return through the colony to the list. For the alternate entry, click Caph on the galaxy map and visit its inhabited orbit. Return from the yard to the surface and then to the same system.
 
-[Installed comparisons and original frames](.local/playtests/m10/index.html) · [Control comparison and observed results](docs/presentation-audit.md#m10-colony-surface-comparison)
+[Control comparison and observed results](docs/presentation-audit.md#m10-colony-surface-comparison)
 
 ## Milestone 9 strategic screens
 
@@ -422,7 +422,7 @@ On another machine, the [M8 Turn 1 route](#full-routes-from-turn-1) produces the
 4. Hover and open the ship silhouette in Sol's dock. Drag the fleet title out of the way. Left-click a portrait to select it. Right-click it for details, then return. Hover **Steinbok** for the two-turn estimate. Hover a distant star for a refusal. Right-click the map or press Esc to clear the selection. The dock's Close returns to Sol.
 5. Select the first battleship and left-click Steinbok. Game → Save records ship **8** en route and **9, 10, 11** at Sol. Advance twice and inspect the arrival at Steinbok. From fresh starts, try the first two ships and then All. Clicking All a second time clears the selection. Save after each order to check the exact ships under `state.fleets` in `saves/quicksave.json`.
 
-The [local comparison gallery](.local/playtests/m9/index.html) pairs the original frames with the two client sizes and includes the saved orders. Its additional launchable cases are disposable copies of the Turn 1 save. Use `--save "$repo/.local/playtests/m9/large.json"` to scroll a 16-ship fleet, `portal.json` to launch through a built portal, and `portal-civilian.json` to see why a civilian fleet cannot launch. In `transport.json`, select the transport, click its landing action and choose Sol 1. Its four marines join the garrison. In `cloak.json`, three of the four foreign ships appear to the observer. [Audit and original evidence](docs/presentation-audit.md#m9-strategic-control-observations)
+Additional disposable launchable cases under `.local/playtests/m9/` (when generated locally) test a 16-ship fleet (`large.json`), portal launches (`portal.json`, `portal-civilian.json`), marine transport landings (`transport.json`), and cloaked foreign fleets (`cloak.json`). [Audit and original evidence](docs/presentation-audit.md#m9-strategic-control-observations)
 
 ## Milestone 8 engineering playthrough
 
@@ -843,4 +843,3 @@ Start a **new** Small galaxy with **4 empires**, **Human**, and seed **42**. Exi
 5. Use **Home colony** to open Sol. Assign a scientist, add a Scout in **Change**, then **Cancel**. Reopen **Change** to verify the draft was discarded. Add the Scout again and confirm with **OK**. Open **Research** on the map. Research **Reinforced Hull** in Advanced Engineering, then choose **Automated Factories** when the next Construction field opens. The chance of breakthrough depends on stored and current research.
 6. **Save**, note the stardate and current projects, advance a turn, and **Load**. Verify those values and continue playing. Try a larger new galaxy and resize the window to check framing, zoom, and text readability.
 
-The [six original screen references](.local/references/moo2/strategic-sequence.jpg) show the visual targets for the playthrough.
