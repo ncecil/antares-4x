@@ -11,6 +11,32 @@ pub const UV: Rect = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
 
 pub use antares_sim::BANNER_COLORS as LIVERIES;
 
+/// Each vertical strip holds equal-sized transparent paintings in game index order.
+fn celestial_strip<const N: usize>(ctx: &Context, name: &str, png: &[u8]) -> [TextureHandle; N] {
+    let image = image::load_from_memory(png)
+        .expect("built-in celestial art")
+        .into_rgba8();
+    let (width, height) = (image.width() as usize, image.height() as usize);
+    assert!(height.is_multiple_of(N), "invalid built-in celestial strip");
+    let size = [width, height / N];
+    let stride = size[0] * size[1] * 4;
+    std::array::from_fn(|i| {
+        let pixels = &image.as_raw()[i * stride..(i + 1) * stride];
+        ctx.load_texture(
+            format!("{name} {i}"),
+            ColorImage::from_rgba_unmultiplied(size, pixels),
+            TextureOptions::LINEAR.with_mipmap_mode(Some(TextureFilter::Linear)),
+        )
+    })
+}
+
+pub struct StellarArt {
+    pub map: TextureHandle,
+    pub map_diameters: Vec<f32>,
+    pub sun: TextureHandle,
+    pub sun_size: Vec2,
+}
+
 fn visible_bounds(image: &RgbaImage) -> Rect {
     let mut bounds = Rect::NOTHING;
     for (i, pixel) in image.pixels.as_chunks::<4>().0.iter().enumerate() {
@@ -159,8 +185,7 @@ pub struct Art {
     pub citizens: Vec<TextureHandle>,
     pub housing: Vec<TextureHandle>,
     pub structures: BTreeMap<usize, TextureHandle>,
-    pub stars: Vec<Vec<TextureHandle>>,
-    pub suns: Vec<TextureHandle>,
+    pub stars: [StellarArt; 7],
     pub colony_planets: Vec<TextureHandle>,
     pub planets: Vec<TextureHandle>,
     fields: Vec<TextureHandle>,
@@ -169,10 +194,11 @@ pub struct Art {
     pub fonts: Vec<super::lettering::Lettering>,
     pub stock_fonts: super::lettering::StockFonts,
     pub cursor: TextureHandle,
-    pub belts: Vec<TextureHandle>,
+    pub belts: [TextureHandle; 5],
     pub system_flags: Vec<TextureHandle>,
     pub fleet_keys: BTreeMap<usize, [TextureHandle; 2]>,
     pub gas_giant: TextureHandle,
+    pub gas_giant_size: Vec2,
     pub race_buttons: Vec<[TextureHandle; 2]>,
     pub custom_keys: Vec<[TextureHandle; 2]>,
     pub banner_faces: Vec<TextureHandle>,
@@ -276,6 +302,28 @@ impl Art {
                 .map(|(i, im)| pixel_art(format!("{name} {i}"), im))
                 .collect()
         };
+        let map_stars =
+            celestial_strip::<7>(ctx, "Map star", include_bytes!("../assets/map-stars.png"));
+        // Six spectral suns followed by the gas giant.
+        let bodies = celestial_strip::<7>(
+            ctx,
+            "System body",
+            include_bytes!("../assets/system-bodies.png"),
+        );
+        let stars = std::array::from_fn(|i| {
+            let stock = a.galaxy_star_frames(i);
+            let (sun, logical) = if i == antares_sim::StarClass::BlackHole as usize {
+                (&map_stars[i], &stock[0])
+            } else {
+                (&bodies[i], a.system_sun(i))
+            };
+            StellarArt {
+                map: map_stars[i].clone(),
+                map_diameters: stock.iter().map(|frame| frame.width as f32).collect(),
+                sun: sun.clone(),
+                sun_size: vec2(logical.width as f32, logical.height as f32),
+            }
+        });
         Self {
             chrome: crate::chrome::Chrome::new(ctx),
             context: ctx.clone(),
@@ -662,12 +710,7 @@ impl Art {
                 .iter()
                 .map(|(&i, b)| (i, cropped(format!("structure {i}"), b)))
                 .collect(),
-            stars: (0..7)
-                .map(|i| textures(&format!("star {i}"), a.galaxy_star_frames(i)))
-                .collect(),
-            suns: (0..6)
-                .map(|i| upload(format!("sun {i}"), a.system_sun(i)))
-                .collect(),
+            stars,
             colony_planets: a
                 .colony_planets
                 .iter()
@@ -695,12 +738,11 @@ impl Art {
                 })
                 .collect(),
             stock_fonts: super::lettering::StockFonts::new(ctx, a),
-            belts: a
-                .belts
-                .iter()
-                .enumerate()
-                .map(|(i, v)| pixel_art(format!("Asteroids {i}"), v))
-                .collect(),
+            belts: celestial_strip(
+                ctx,
+                "Asteroid belt",
+                include_bytes!("../assets/asteroid-belts.png"),
+            ),
             system_flags: a
                 .system_flags
                 .iter()
@@ -719,7 +761,8 @@ impl Art {
                     )
                 })
                 .collect(),
-            gas_giant: cropped("System gas giant".into(), &a.gas_giant),
+            gas_giant: bodies[6].clone(),
+            gas_giant_size: visible_bounds(&a.gas_giant).size(),
             cursor: pixel_art("Strategic pointer".into(), &a.cursor),
             volume_bar: pixel_art("Volume level".into(), &a.volume_bar),
             race_buttons: button_textures("Race template", &a.race_buttons),

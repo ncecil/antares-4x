@@ -371,14 +371,11 @@ pub fn orbital_view(
         }
     }
     let center = ring.center();
-    let sun = a
-        .suns
-        .get(star.class as usize)
-        .unwrap_or_else(|| &a.stars[star.class as usize][0]);
-    fitted(
+    let stellar_art = &a.stars[star.class as usize];
+    picture(
         ui,
-        sun,
-        Rect::from_center_size(center, sun.size_vec2() * scale),
+        &stellar_art.sun,
+        Rect::from_center_size(center, stellar_art.sun_size * scale),
     );
     let mut bodies = Vec::new();
     for pid in &star.planets {
@@ -402,7 +399,12 @@ pub fn orbital_view(
             Body::GasGiant => &a.gas_giant,
             Body::AsteroidBelt => &a.colony_planets[51],
         };
-        let area = Rect::from_center_size(point, tex.size_vec2() * scale);
+        let logical_size = if planet.body == Body::GasGiant {
+            a.gas_giant_size
+        } else {
+            tex.size_vec2()
+        };
+        let area = Rect::from_center_size(point, logical_size * scale);
         bodies.push((area, tex, survey));
     }
     bodies.sort_by(|l, r| l.0.top().total_cmp(&r.0.top()));

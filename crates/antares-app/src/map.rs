@@ -374,17 +374,16 @@ impl StarMap {
             let known = g.charted(human.id, s.id);
             let in_range = selected_range.is_none_or(|range| g.in_range(human.id, s.id, range));
             let unit = rect.height() / 420.;
-            let frames = &a.stars[s.class as usize];
-            let (frame, diameter) = if let Some([offset, _]) = s.appearance {
+            let art = &a.stars[s.class as usize];
+            let diameter = if let Some([offset, _]) = s.appearance {
                 let index = if s.class == StarClass::BlackHole {
                     zoom
                 } else {
                     zoom + usize::from(offset)
                 };
-                let frame = &frames[index.min(frames.len() - 1)];
-                (frame, frame.size_vec2().x * unit)
+                art.map_diameters[index.min(art.map_diameters.len() - 1)] * unit
             } else {
-                (&frames[0], 13. * unit * self.zoom.sqrt())
+                13. * unit * self.zoom.sqrt()
             };
             star_radii.insert(s.id, diameter / 2.);
             let tint = if !in_range {
@@ -395,7 +394,7 @@ impl StarMap {
                 Color32::from_gray(168)
             };
             p.image(
-                frame.id(),
+                art.map.id(),
                 Rect::from_center_size(at, Vec2::splat(diameter)),
                 UV,
                 tint,
