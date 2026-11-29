@@ -63,7 +63,14 @@ fn key(
     let rect = p.area(xy[0], xy[1], w as f32, h as f32);
     let hit = plate(ui, rect, entry, label);
     if matches!(entry, 2 | 3) {
-        picture(ui, &art[usize::from(hit.is_pointer_button_down_on())], rect);
+        crate::chrome::keys::pictogram(
+            ui.painter(),
+            rect,
+            &hit,
+            &art[usize::from(hit.is_pointer_button_down_on())],
+            Color32::WHITE,
+            false,
+        );
     } else {
         crate::chrome::keys::response(ui.painter(), rect, &hit, label, selected);
     }
@@ -460,11 +467,14 @@ impl Colonies {
                 .is_ok_and(|(_, price)| *price <= g.empires()[&owner].treasury)
                 || col.paid_work > 0
             {
-                picture(
-                    ui,
+                crate::chrome::keys::pictogram(
+                    ui.painter(),
+                    coin,
+                    &hit,
                     &a.summary_keys[10 + row]
                         [usize::from(col.paid_work > 0 || hit.is_pointer_button_down_on())],
-                    coin,
+                    Color32::WHITE,
+                    col.paid_work > 0,
                 );
             }
             if hit

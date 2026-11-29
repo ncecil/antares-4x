@@ -138,17 +138,6 @@ fn text_box(ui: &Ui, s: &Stage, a: &Art, caption: &Caption, page: usize, title: 
         title,
         19. * s.scale,
     );
-    let key = s.at(288., y + body + 58., 108., 19.);
-    let pressed = ui.input(|i| {
-        i.pointer.primary_down() && i.pointer.interact_pos().is_some_and(|p| key.contains(p))
-    });
-    crate::chrome::keys::paint(
-        ui.painter(),
-        key,
-        "Continue",
-        if pressed { 3 } else { 0 },
-        ui.is_enabled(),
-    );
     caption.paint(
         ui,
         s,
@@ -156,7 +145,7 @@ fn text_box(ui: &Ui, s: &Stage, a: &Art, caption: &Caption, page: usize, title: 
         s.at(154., y + 42. + (body - height) / 2., 332., height),
         page,
     );
-    key
+    s.at(288., y + body + 58., 108., 19.)
 }
 
 pub fn strategic_notice(ctx: &Context, a: &Art, title: &str, body: &str) -> bool {
@@ -171,12 +160,9 @@ pub fn strategic_notice(ctx: &Context, a: &Art, title: &str, body: &str) -> bool
             let page = ui.data(|d| d.get_temp::<usize>(id)).unwrap_or(0);
             let key = text_box(ui, &stage, a, &caption, page, title);
             let more = page + 1 < caption.pages();
-            let advance = if more {
-                crate::management::metal_action(ui, a, key, "Next", true).clicked()
-            } else {
-                ui.interact(key, ui.id().with("close"), Sense::click())
-                    .clicked()
-            } || crate::endgame::fresh_key(ui, Key::Enter);
+            let label = if more { "Next" } else { "Continue" };
+            let advance = crate::management::metal_action(ui, a, key, label, true).clicked()
+                || crate::endgame::fresh_key(ui, Key::Enter);
             if advance {
                 ui.data_mut(|d| {
                     if more {
@@ -202,8 +188,7 @@ pub fn established(ui: &mut Ui, a: &Art, name: &str) -> bool {
     );
     caption.color = Color32::LIGHT_GREEN;
     let key = text_box(ui, &stage, a, &caption, 0, "Colony established");
-    ui.interact(key, ui.id().with("acknowledge settlement"), Sense::click())
-        .clicked()
+    crate::management::metal_action(ui, a, key, "Continue", true).clicked()
         || super::endgame::fresh_key(ui, Key::Enter)
         || super::endgame::fresh_key(ui, Key::Escape)
 }
@@ -345,7 +330,23 @@ impl News {
                             .unwrap_or(&a.news_title),
                         _ => &a.news_title,
                     };
-                    text_box(ui, &stage, a, &caption, self.page, title);
+                    let key = text_box(ui, &stage, a, &caption, self.page, title);
+                    // The whole card owns acknowledgement. Light only the visible key.
+                    let inside = ui.rect_contains_pointer(key);
+                    let down = inside && ui.input(|i| i.pointer.primary_down());
+                    let hover = crate::chrome::keys::hover_strength(
+                        ui.ctx(),
+                        ui.id().with("news continue"),
+                        inside && !down && ui.is_enabled(),
+                    );
+                    crate::chrome::keys::paint(
+                        ui.painter(),
+                        key,
+                        "Continue",
+                        if down { 3 } else { 0 },
+                        ui.is_enabled(),
+                        hover,
+                    );
                 } else {
                     ui.painter().rect_filled(full, 0., Color32::BLACK);
                     let frames = if report.incursion {

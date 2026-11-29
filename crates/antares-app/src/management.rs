@@ -284,10 +284,13 @@ pub fn switch(ui: &mut Ui, a: &Art, caption: &str, value: &mut bool) -> Response
     hit.widget_info(|| {
         WidgetInfo::selected(WidgetType::Checkbox, ui.is_enabled(), *value, caption)
     });
-    picture(
-        ui,
-        &a.session_keys[0][usize::from(*value)],
+    crate::chrome::keys::pictogram(
+        ui.painter(),
         Rect::from_center_size(rect.left_center() + vec2(12., 0.), vec2(22., 12.)),
+        &hit,
+        &a.session_keys[0][usize::from(*value)],
+        Color32::WHITE,
+        false,
     );
     a.text.body.paint_aligned(
         ui.painter(),

@@ -86,13 +86,14 @@ impl Chrome {
             hit,
             label,
             false,
-            |p, phase, tint| {
+            |p, phase, tint, hover| {
                 let source = if phase == 0 {
                     Rect::from_min_size(pos2(MAP_WIDTH, 0.), vec2(103., DECK_HEIGHT))
                 } else {
                     patch(6, phase, false)
                 };
                 self.paint(p, foot, source, tint);
+                keys::reflect(p, foot, keys::Cap::Turn, hover);
                 let center = foot.lerp_inside(vec2(0.525, 0.45 + 0.012 * phase as f32));
                 keys::legend(
                     p,
@@ -145,8 +146,8 @@ impl Chrome {
             hit,
             help,
             latched,
-            |p, phase, tint| {
-                keys::paint(p, hit, caption, phase, tint == Color32::WHITE);
+            |p, phase, tint, hover| {
+                keys::paint(p, hit, caption, phase, tint == Color32::WHITE, hover);
             },
         )
     }
@@ -189,7 +190,7 @@ fn pressure_key(
     hit: Rect,
     label: &str,
     latched: bool,
-    paint: impl FnOnce(&Painter, usize, Color32),
+    paint: impl FnOnce(&Painter, usize, Color32, f32),
 ) -> Response {
     let response = ui.interact(hit, id, Sense::click_and_drag());
     crate::feedback::hover(&response, label);
@@ -206,7 +207,13 @@ fn pressure_key(
     } else {
         Color32::from_gray(142)
     };
-    paint(ui.painter(), phase, tint);
+    let hover = keys::hover(&response, held || latched);
+    paint(
+        ui.painter(),
+        phase,
+        tint,
+        if phase == 0 { hover } else { 0. },
+    );
     if response.has_focus() {
         ui.painter()
             .rect_stroke(hit, 2., Stroke::new(1.5_f32, AMBER), StrokeKind::Inside);
@@ -351,10 +358,11 @@ impl DeckLayout {
             hit,
             label,
             false,
-            |p, phase, tint| {
+            |p, phase, tint, hover| {
                 if phase > 0 {
                     chrome.paint(p, dest, patch(index, phase, self.low), tint);
                 }
+                keys::reflect(p, dest, keys::Cap::Deck, hover);
                 let face = Rect::from_center_size(
                     dest.lerp_inside(vec2(0.5, (24. + phase as f32 * 0.8) / 60.)),
                     vec2(77., 16.) * self.scale,
@@ -375,6 +383,42 @@ impl DeckLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn hover_fades_independently_across_adjacent_keys() {
+        let ctx = Context::default();
+        let frame = |tick: u32, over: Option<usize>| {
+            let mut strengths = [0.; 2];
+            let input = RawInput {
+                time: Some(f64::from(tick) * 0.01),
+                predicted_dt: 0.01,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                for (index, strength) in strengths.iter_mut().enumerate() {
+                    *strength = keys::hover_strength(ctx, Id::new(index), over == Some(index));
+                }
+            });
+            strengths
+        };
+        assert_eq!(frame(0, None), [0., 0.]);
+        for tick in 1..=10 {
+            frame(tick, Some(0));
+        }
+        assert_eq!(frame(11, Some(0)), [1., 0.]);
+        let [leaving, entering] = frame(12, Some(1));
+        assert!((0. ..1.).contains(&leaving) && entering > 0. && entering < 1.);
+        for tick in 13..17 {
+            frame(tick, Some(1));
+        }
+        let [left, arriving] = frame(17, Some(1));
+        assert_eq!(left, 0.);
+        assert!(arriving > entering && arriving < 1.);
+        for tick in 18..21 {
+            frame(tick, Some(1));
+        }
+        assert_eq!(frame(21, Some(1)), [0., 1.]);
+    }
+
     #[test]
     fn long_press_activates_on_release_inside_and_cancels_outside() {
         let ctx = Context::default();
@@ -402,7 +446,7 @@ mod tests {
                         hit,
                         "Fleets",
                         false,
-                        |_, _, _| {},
+                        |_, _, _, _| {},
                     );
                     active |= released(&response);
                 });

@@ -111,9 +111,10 @@ impl Chrome {
             socket,
             label,
             false,
-            |p, phase, tint| {
+            |p, phase, tint, hover| {
                 self.frame
                     .draw(p, socket, [112., 152. + 23. * phase as f32, 76., 21.], tint);
+                super::keys::reflect(p, socket, super::keys::Cap::Game, hover);
                 let face = Rect::from_center_size(
                     socket.center() + vec2(0., (phase as f32 * 0.35 - 0.9) * unit),
                     vec2(43., 15.) * unit,

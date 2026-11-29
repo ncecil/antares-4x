@@ -1,6 +1,6 @@
 //! Session presentation preferences stay in the profile across both warm and cold loads.
 use crate::{
-    art::{Panel, PanelArt, picture, plate},
+    art::{Panel, PanelArt, plate},
     management::{PointerEnter, field, metal_action},
     *,
 };
@@ -161,10 +161,13 @@ impl Preferences {
                         row.disable();
                     }
                     let hit = plate(&mut row, area, label, label).on_hover_text(help);
-                    picture(
-                        ui,
-                        &a.session_keys[0][usize::from(*value)],
+                    crate::chrome::keys::pictogram(
+                        ui.painter(),
                         p.area(26., y, 22., 12.),
+                        &hit,
+                        &a.session_keys[0][usize::from(*value)],
+                        Color32::WHITE,
+                        false,
                     );
                     let text = p.area(51., y, 196., 14.);
                     let color = if row.is_enabled() {

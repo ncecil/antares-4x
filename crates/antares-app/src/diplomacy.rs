@@ -523,6 +523,7 @@ impl Races {
                         caption,
                         0,
                         false,
+                        0.,
                     );
                 }
                 continue;

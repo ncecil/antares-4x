@@ -328,7 +328,7 @@ impl GameMenu {
                         let size = a.game_keys[i][0].size_vec2();
                         let rect = p.area(x, y, size.x, size.y);
                         if pending.is_some() {
-                            crate::chrome::keys::paint(ui.painter(), rect, label, 0, false);
+                            crate::chrome::keys::paint(ui.painter(), rect, label, 0, false, 0.);
                         } else if face(ui, rect, rect, &a.game_keys[i], label).activated()
                             || ui.input_mut(|v| {
                                 v.consume_key(

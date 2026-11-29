@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 struct Skin {
     cap: TextureHandle,
+    reflections: TextureHandle,
     close: [TextureHandle; 4],
 }
 fn texture(ctx: &Context, name: &str, bytes: &[u8]) -> TextureHandle {
@@ -20,8 +21,86 @@ fn texture(ctx: &Context, name: &str, bytes: &[u8]) -> TextureHandle {
         TextureOptions::LINEAR,
     )
 }
+// Each patch is registered to its cap's resting render in reflections.py.
+#[derive(Clone, Copy)]
+pub(super) enum Cap {
+    Switch,
+    Deck,
+    Turn,
+    Game,
+}
+impl Cap {
+    fn uv(self) -> Rect {
+        let (left, width, height) = match self {
+            Self::Switch => (0., 78., 41.),
+            Self::Deck => (78., 90., 60.),
+            Self::Turn => (168., 103., 60.),
+            Self::Game => (271., 76., 21.),
+        };
+        Rect::from_min_max(
+            pos2(left / 347., 0.),
+            pos2((left + width) / 347., height / 60.),
+        )
+    }
+}
+
+fn silver(light: f32) -> Color32 {
+    Color32::from_rgb_additive(
+        (light * 0.91).round() as u8,
+        (light * 0.98).round() as u8,
+        (light * 1.075).round() as u8,
+    )
+}
+
+fn reflections(ctx: &Context) -> TextureHandle {
+    let mask = image::load_from_memory(include_bytes!("../../assets/keys/reflections.png"))
+        .expect("embedded key reflections")
+        .into_luma8();
+    let size = [mask.width() as usize, mask.height() as usize];
+    let pixels = mask
+        .into_raw()
+        .into_iter()
+        .map(|v| silver(f32::from(v)))
+        .collect();
+    ctx.load_texture(
+        "Silver key reflections",
+        ColorImage { size, pixels },
+        TextureOptions::LINEAR,
+    )
+}
+
+pub(crate) fn hover_strength(ctx: &Context, id: Id, hovered: bool) -> f32 {
+    let t = ctx.animate_bool_with_time(
+        id.with("silver hover"),
+        hovered,
+        if hovered { 0.080 } else { 0.055 },
+    );
+    t * t * (3. - 2. * t)
+}
+
+pub(super) fn hover(hit: &Response, pressed: bool) -> f32 {
+    let strength = hover_strength(&hit.ctx, hit.id, hit.hovered() && hit.enabled() && !pressed);
+    if pressed || !hit.enabled() {
+        0.
+    } else {
+        strength
+    }
+}
+
+pub(super) fn reflect(p: &Painter, rect: Rect, cap: Cap, strength: f32) {
+    if strength > 0. {
+        p.image(
+            skin(p).reflections.id(),
+            rect,
+            cap.uv(),
+            Color32::from_white_alpha((255. * strength).round() as u8),
+        );
+    }
+}
+
 pub fn install(ctx: &Context) {
     let skin = Skin {
+        reflections: reflections(ctx),
         cap: texture(
             ctx,
             "Blank switch",
@@ -89,7 +168,7 @@ pub fn legend(p: &Painter, face: Rect, label: &str, height: f32, lit: bool, tint
         p.galley_with_override_text_color(at, line, ink.gamma_multiply(tint.r() as f32 / 255.));
     }
 }
-pub fn paint(p: &Painter, rect: Rect, caption: &str, phase: usize, enabled: bool) {
+pub fn paint(p: &Painter, rect: Rect, caption: &str, phase: usize, enabled: bool, hover: f32) {
     if !rect.is_positive() {
         return;
     }
@@ -109,12 +188,26 @@ pub fn paint(p: &Painter, rect: Rect, caption: &str, phase: usize, enabled: bool
     let us = [0., 9. / 78., 69. / 78., 1.];
     let cap = skin(p);
     for i in 0..3 {
+        let dest = Rect::from_x_y_ranges(xs[i]..=xs[i + 1], rect.y_range());
         p.image(
             cap.cap.id(),
-            Rect::from_x_y_ranges(xs[i]..=xs[i + 1], rect.y_range()),
+            dest,
             Rect::from_min_max(pos2(us[i], y), pos2(us[i + 1], y + 0.25)),
             tint,
         );
+        if hover > 0. && phase == 0 && enabled {
+            let uv = Cap::Switch.uv();
+            let slice = Rect::from_min_max(
+                uv.lerp_inside(vec2(us[i], 0.)),
+                uv.lerp_inside(vec2(us[i + 1], 1.)),
+            );
+            p.image(
+                cap.reflections.id(),
+                dest,
+                slice,
+                Color32::from_white_alpha((255. * hover).round() as u8),
+            );
+        }
     }
     let face = rect.shrink2(vec2(side, 0.)).translate(vec2(
         0.,
@@ -130,6 +223,7 @@ pub fn response(p: &Painter, rect: Rect, hit: &Response, caption: &str, selected
         caption,
         if selected ^ down { 3 } else { 0 },
         hit.enabled(),
+        hover(hit, selected || down),
     );
     if hit.has_focus() {
         p.rect_stroke(
@@ -231,6 +325,22 @@ pub fn register_frames(ctx: &Context, a: &crate::art::Art) {
         }
     });
 }
+/// Keep the icon's silhouette and dark cuts when reflecting light off its metal.
+pub fn pictogram(
+    p: &Painter,
+    r: Rect,
+    hit: &Response,
+    image: &TextureHandle,
+    tint: Color32,
+    latched: bool,
+) {
+    p.image(image.id(), r, UV, tint);
+    let strength = hover(hit, latched || hit.is_pointer_button_down_on());
+    if strength > 0. {
+        p.image(image.id(), r, UV, silver(strength * 56.));
+    }
+}
+
 pub fn framed(
     p: &Painter,
     r: Rect,
@@ -250,7 +360,14 @@ pub fn framed(
             } else {
                 Color32::from_gray(115)
             };
-            p.image(frames[usize::from(selected ^ down)].id(), r, UV, tint);
+            pictogram(
+                p,
+                r,
+                hit,
+                &frames[usize::from(selected ^ down)],
+                tint,
+                selected,
+            );
             if hit.has_focus() {
                 p.rect_stroke(
                     r,

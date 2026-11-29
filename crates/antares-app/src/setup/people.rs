@@ -1,5 +1,5 @@
 use super::*;
-use crate::art::{LIVERIES, Panel, PanelArt, fitted, picture, plate};
+use crate::art::{LIVERIES, Panel, PanelArt, fitted, plate};
 use crate::management::{PointerEnter, field, metal_action};
 
 fn caption(ui: &Ui, a: &Art, r: Rect, text: &str, color: Color32) {
@@ -448,10 +448,13 @@ pub(crate) fn trait_grid(
                 child.disable();
             }
             let hit = plate(&mut child, area, ("pick", slot), label);
-            picture(
-                ui,
-                &a.custom_keys[if enabled || selected { 0 } else { 3 }][usize::from(selected)],
+            crate::chrome::keys::pictogram(
+                ui.painter(),
                 p.area(x, y, 14., 9.),
+                &hit,
+                &a.custom_keys[if enabled || selected { 0 } else { 3 }][usize::from(selected)],
+                Color32::WHITE,
+                false,
             );
             a.text.body.paint_aligned(
                 ui.painter(),
