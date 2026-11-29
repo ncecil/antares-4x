@@ -14,7 +14,7 @@ import sys
 import tempfile
 import tomllib
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageStat
 
 MEDIA = Path(__file__).resolve().parent
 FONTS = MEDIA.parent / "crates/antares-app/assets/fonts"
@@ -94,6 +94,44 @@ def layout(path, sides, width):
     return regions
 
 
+def check_sync(gif, beats, sides, regions, poster):
+    """Find the first frame showing each marked part of the settled poster."""
+    if not beats:
+        return
+    with Image.open(gif) as animation:
+        animation.seek(poster)
+        reference = animation.convert("RGB")
+        for beat in beats:
+            patches = []
+            for key, side, region in zip(("original", "antares"), sides, regions):
+                x, y, w, h = beat[key]
+                cx, cy, cw, ch = side.crop
+                if min(w, h) <= 0 or x < cx or y < cy or x + w > cx + cw or y + h > cy + ch:
+                    raise ValueError(f"{beat['name']}: {key} sync patch falls outside its crop.")
+                dx, dy, dw, dh = region
+                box = (dx + (x - cx) * dw / cw, dy + (y - cy) * dh / ch,
+                       dx + (x + w - cx) * dw / cw, dy + (y + h - cy) * dh / ch)
+                box = tuple(round(edge) for edge in box)
+                if box[0] >= box[2] or box[1] >= box[3]:
+                    raise ValueError(f"{beat['name']}: {key} sync patch is too small at this export size.")
+                patches.append((box, reference.crop(box)))
+            first = [None, None]
+            for frame in range(poster + 1):
+                animation.seek(frame)
+                image = animation.convert("RGB")
+                for i, (box, target) in enumerate(patches):
+                    if first[i] is None:
+                        diff = ImageChops.difference(image.crop(box), target)
+                        if max(ImageStat.Stat(diff).mean) < 4:
+                            first[i] = frame
+                if None not in first:
+                    break
+            if 0 in first or first[0] != first[1]:
+                raise ValueError(f"{beat['name']}: first visible frames {first}. "
+                                 "Review the patches and align the actions before exporting.")
+            print(f"{beat['name']}: both visible at frame {first[0]} (zero-based).")
+
+
 def render(recipe, out, width, fps):
     with recipe.open("rb") as file:
         spec = tomllib.load(file)
@@ -102,6 +140,9 @@ def render(recipe, out, width, fps):
         raise ValueError("Use a positive seconds value and a poster_at inside the clip.")
     sides = [Capture.read(recipe.parent, spec[key], seconds) for key in ("original", "antares")]
     animated = any(not s.still for s in sides)
+    beats = spec.get("sync", [])
+    if beats and any(side.still for side in sides):
+        raise ValueError("Sync checks need two gameplay clips.")
     frames = max(1, round(seconds * fps)) if animated else 1
     if animated and frames < 2:
         raise ValueError("Increase seconds or --fps to export at least two GIF frames.")
@@ -139,6 +180,7 @@ def render(recipe, out, width, fps):
             ffmpeg("-i", master, "-vf", "palettegen", "-frames:v", "1", palette)
             ffmpeg("-i", master, "-i", palette, "-lavfi",
                    "paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle", "-loop", "0", gif)
+            check_sync(gif, beats, sides, regions, index)
             outputs.append(gif)
         for item in outputs:
             if item.stat().st_size > MAX_BYTES:

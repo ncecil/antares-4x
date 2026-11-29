@@ -1,0 +1,32 @@
+seconds = 7.4
+poster_at = 3.7
+
+[original]
+file = "../captures/orbital-open-hover/original.mkv"
+start = 0.58
+crop = [12, 105, 442, 334]
+detail = "Dilfim I  ·  Alkari"
+
+[antares]
+file = "../captures/orbital-open-hover/antares.mkv"
+start = 0.35
+crop = [4, 111, 510, 386]
+detail = "Mentar I  ·  Psilon"
+
+# Capture cues in full window pixels, with map and inspector both visible.
+# Retail: Steam ORION2.EXE, DOSBox-X, private play copy with the COR-1101
+# original-01/game SAVE1.GAM and ORION2.SET. Load slot 1 at 3509.2.
+# At 640×480 click Dilfim (428,177), hover Dilfim I (184,306), close (317,395).
+# Antares: build 8cdb5f1, .local/playtests/nick-40/contact.json, 820×560.
+# Click Mentar (349,243), hover Mentar I (161,331), close (355,454).
+# Allow ~1.3s between opening and hovering, hold the cards ~2.5s, then close.
+# These static pieces of the title and card are visible together at poster_at.
+[[sync]]
+name = "Open system"
+original = [40, 154, 295, 36]
+antares = [35, 179, 352, 32]
+
+[[sync]]
+name = "Hover planet"
+original = [35, 202, 65, 43]
+antares = [30, 248, 83, 32]

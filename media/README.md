@@ -7,11 +7,11 @@ Turn two game captures into a labeled comparison for X. The original game sits o
 From the repository root, run one of the example recipes. The renderer uses Python 3.11+, FFmpeg and FFprobe on PATH. The command below uses `uv` to supply Pillow and the repository already includes the display fonts.
 
 ```sh
-uv run media/compare.py media/recipes/orbital-view.toml
+uv run media/compare.py media/recipes/orbital-open-hover.toml
 uv run media/compare.py media/recipes/galaxy-map.toml
 ```
 
-Open `media/exports/orbital-view/comparison.gif` or `comparison.png` to review and attach it in X. Each recipe has its own export folder. Git tracks the renderer, recipes and capture notes. Source captures and finished posts live locally under `media/captures/` and `media/exports/`. On a fresh checkout, supply captures before running a recipe.
+Open `media/exports/orbital-open-hover/comparison.gif` or `comparison.png` to review and attach it in X. Each recipe has its own export folder. Git tracks the renderer, recipes and capture notes. Source captures and finished posts live locally under `media/captures/` and `media/exports/`. On a fresh checkout, supply captures before running a recipe.
 
 ## Make the next comparison
 
@@ -27,14 +27,17 @@ Open `media/exports/orbital-view/comparison.gif` or `comparison.png` to review a
 | Recipe | Original MoO2 | Antares 4X |
 | --- | --- | --- |
 | [Galaxy map](recipes/galaxy-map.toml) | `turn1-main.png`, cropped to the full 640 × 480 game area | Full 820 × 560 window, Mentar sector visible |
-| [Orbital view](recipes/orbital-view.toml) | `dilfim-system-ready.png`, cropped to the open Dilfim inspector | Mentar inspector at 1600 × 900. The pointer reveals Mentar I’s survey card, crosses CLOSE and leaves the panel |
+| [Open a system and inspect a planet](recipes/orbital-open-hover.toml) | Live retail gameplay from the COR-1101 slot 1 save. Open Dilfim and hover Dilfim I. | Live gameplay from the Mentar checkpoint. Open Mentar and hover Mentar I on the same frames. |
+| [Orbital view with a still reference](recipes/orbital-view.toml) | `dilfim-system-ready.png`, cropped to the open Dilfim inspector | Mentar inspector at 1600 × 900. The pointer reveals Mentar I’s survey card, crosses CLOSE and leaves the panel |
 
-Both original frames come from the read-only `open-moo-2/out/cor1101/original-01/` run in local worktree `95dc`. Its `manifest.json` identifies the Steam ORION2.EXE and DOSBox-X, and `inputs.json` records a 640 × 480 viewport at (320, 297). Both Antares captures use build `8e01e42` and the local `.local/playtests/nick-40/contact.json` save. The map PNG comes from `.local/playtests/hover-rollout/compact-rest.png`. To retake the orbital shot, click Mentar near (702, 394), record the panel at (16, 264) at 656 × 516, pause over Mentar I near (260, 538), then move down to CLOSE and away. The two games show different campaigns.
+The two still references come from the read-only `open-moo-2/out/cor1101/original-01/` run in local worktree `95dc`. Its `manifest.json` identifies the Steam ORION2.EXE and DOSBox-X, and `inputs.json` records a 640 × 480 viewport at (320, 297). The map and still-reference examples use build `8e01e42` and the local `.local/playtests/nick-40/contact.json` save. The map PNG comes from `.local/playtests/hover-rollout/compact-rest.png`. To retake the orbital shot, click Mentar near (702, 394), record the panel at (16, 264) at 656 × 516, pause over Mentar I near (260, 538), then move down to CLOSE and away. The two games show different campaigns.
 
-**Draft for the orbital GIF**
+The dual-gameplay recipe includes both capture sequences and two optional sync checks. Each check finds the first frame showing the marked part of the poster in each panel. If the frames differ, the renderer reports both numbers and preserves the previous export. [Short agent workflow](AGENTS.md)
 
-> Rebuilding the orbital view for Antares 4X. I wanted opening a star system to feel the way I remember it in Master of Orion II. The little detail I keep coming back to is the way the light catches the engraved CLOSE button.
+**Draft for the dual-gameplay GIF**
+
+> Rebuilding the orbital view for Antares 4X. I wanted opening a star system to feel the way I remember it in Master of Orion II. Open a star system, hover a planet, and its survey card appears. Here’s that little ritual in both games.
 
 **GIF alt text**
 
-> Left, the original Master of Orion II shows Dilfim inside a gray metal frame. Right, Antares shows Mentar in a beveled metal frame. The pointer hovers over a planet to reveal its survey card, then passes over CLOSE and the metal catches the light.
+> Two galaxy maps side by side. The original opens Dilfim as Antares opens Mentar. Both pointers hover over the innermost planet, revealing a barren Alkari world on the left and a Terran Psilon world on the right. Both inspectors close and return to the map.

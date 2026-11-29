@@ -80,6 +80,7 @@ Nick can press **F12** to leave a voice note or **Shift+F12** to type one. Each 
 
 ## 5. Copyright, Assets & Repository Hygiene
 
+- For progress posts and side-by-side gameplay captures, use the [media workflow](media/AGENTS.md).
 - **Read-only installation access:** Never write to, patch, or copy files into the user's Steam/GOG Master of Orion II directory.
 - **Zero proprietary content in Git:** Never commit original executables, `.LBX` archives, extracted sprites/palettes/audio, decompiled C/assembly, or copied MicroProse narrative text/lore/descriptions.
 - **Data packs (`data/vanilla/*.toml`):** Contain only clean structural IDs, numeric stats, rule tags, and brief functional fallback labels. Vanilla display strings/artwork/audio come from the player's own installation at runtime; user mods provide their own assets and text.
