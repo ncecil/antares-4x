@@ -1,42 +1,66 @@
 # Antares 4X
 
-Antares 4X is an independent Rust engine for *Master of Orion II: Battle at Antares*. The `faithful` branch recreates the original game, and `main` develops the evolving remaster.
+An open-source Rust engine and widescreen remaster for *Master of Orion II: Battle at Antares*.
 
-To play, bring a Steam or GOG copy of the original game. The desktop client reads its art, text, and audio from your installation and runs the campaign on a new simulation.
+Antares 4X replaces the original engine with a new simulation and native desktop client while reading the original art, audio, and text read-only from your own Steam or GOG copy of *Master of Orion II*.
 
-## Why rebuild Master of Orion II?
+## Status
 
-Move one colonist from research to industry and a ship can leave port a turn earlier. Whether that was a good trade might only become clear when a rival fleet arrives. Those connections between colony management, ship design, and tactical combat are what we want to preserve. Rebuilding the rules in Rust lets us replay a decision from a save, compare the outcome with the original, and fix a discrepancy where it starts.
+The single-player campaign is playable end to end on Linux and still in active development.
 
-We also want room to experiment. What happens to scouting and diplomacy when a galaxy holds more than eight empires? What could a ship designer do with a widescreen display? Keeping two playable branches lets us explore those questions while players and contributors can still choose the original experience as their target.
+Implemented systems include:
+- Galaxy generation, star map navigation, exploration, and colonization
+- Full colony economy: climates, gravity, minerals, multi-species population, freighters, morale, pollution, tax, buyouts, and buildings
+- Eight-discipline tech tree, ship designer, and fleet refit
+- Turn-based tactical space combat, star bases, orbital bombardment, boarding, and ground invasion
+- AI empires, empire overview screens, diplomacy, treaties, espionage, and ship/colony leaders
+- Random events, space monsters, the Orion Guardian, Antaran raids, Galactic Council elections, and victory/score screens
+- Original LBX sprite, palette, audio, and movie playback, deterministic versioned JSON saves, and TOML data packs
 
-## Which branch should I use?
+## Branches
 
-| Branch | What belongs there |
+| Branch | Purpose |
 | --- | --- |
-| [`faithful`](https://github.com/ncecil/antares-4x/tree/faithful) | The goal is a 1:1 match for what a player sees, hears, and can do in the original. Use this branch to report or fix differences in rules, controls, timing, and presentation. |
-| [`main`](https://github.com/ncecil/antares-4x/tree/main) | The default branch for the evolving remaster. This is where we can deliberately change the interface, game balance, or rules and try new ideas. |
+| [`main`](https://github.com/ncecil/antares-4x/tree/main) | Default branch for the evolving remaster: widescreen layout, remastered console and celestial art, larger galaxies, and deliberate UI or balance changes. |
+| [`faithful`](https://github.com/ncecil/antares-4x/tree/faithful) | Tracks the original *Master of Orion II* rules, controls, timing, and presentation as closely as possible. |
 
-Both branches are playable and still under development. The [`faithful-baseline` tag](https://github.com/ncecil/antares-4x/tree/faithful-baseline) marks their shared starting build. Fidelity work continues on `faithful`, and individual fixes can carry over to `main`. When reporting a difference, include the branch you played, what you did, and what happened.
+Both branches split from [`faithful-baseline`](https://github.com/ncecil/antares-4x/tree/faithful-baseline). Fidelity fixes land on `faithful` and get cherry-picked to `main` where they fit. When opening an issue about behavior, note which branch you ran.
 
-## Build and play on Linux
+## Build and run
 
-From the repository root, use a current stable Rust toolchain to build the client. On Linux, the audio backend needs `pkg-config` and the ALSA development files at build time. The client uses `ffmpeg` for movie playback.
+Requires a current stable Rust toolchain and an installed Steam or GOG copy of *Master of Orion II*.
+
+On macOS, install Apple's Command Line Tools (`xcode-select --install`) and [stable Rust](https://rust-lang.org/tools/install/). For intro and campaign movies, install FFmpeg with `brew install ffmpeg`. Game audio uses Core Audio. The commands below build a native executable on Apple Silicon.
+
+Linux build/runtime dependencies:
+- `pkg-config` and ALSA development headers (for `rodio` audio)
+- `ffmpeg` on `PATH` (for movie playback)
 
 ```bash
 repo="$PWD"
 cargo build --locked --release -p antares-app
 app="$repo/target/release/antares-app"
+
 mkdir -p "$HOME/antares-games"
 cd "$HOME/antares-games"
 "$app"
 ```
 
-Antares 4X detects the standard Linux Steam installation. For GOG or a different Steam library, choose the data directory in the launch window, set `ANTARES_DATA_DIR`, or pass `--data-dir "/path/to/Master of Orion 2/data"`. Antares 4X reads the installation without modifying it. Your quicksave lives in `saves/quicksave.json` under the directory you launched from. **Alt+F10** opens the audio controls.
+The client checks the default Linux and macOS Steam libraries automatically. On macOS it reads the LBX files inside Steam's `Master Of Orion 2.app`. For another library, enter the game folder or that app's path in the launch window. For GOG, select the directory containing `FONTS.LBX`. You can also set `ANTARES_DATA_DIR` or pass:
 
-## Try a mod
+```bash
+"$app" --data-dir "/path/to/Master of Orion 2/data"
+```
 
-The vanilla rules are built into the client. The included Heliograph pack adds a playable species, a research path, and a 144-star galaxy preset. From the same shell, validate the pack, start a game with it, or reopen a quicksave made with it.
+The original game directory is only ever read, never modified. Saves live under `saves/` in your current working directory (`saves/quicksave.json` for quicksave), and preferences/Hall of Fame live in `$XDG_DATA_HOME/antares` (or `~/.local/share/antares`). Override the profile directory with `ANTARES_PROFILE_DIR`. Press **Alt+F10** in-game for audio controls.
+
+The Steam Mac edition has an incomplete Trilarian speech animation. Diplomacy uses the installed still portrait for that speaker. For playtest feedback on macOS, use **Shift+F12** for a typed note (hold **Fn** if your keyboard uses media keys).
+
+## Modding
+
+Vanilla game tables live in [`data/vanilla/`](data/vanilla/) as TOML and are embedded at build time. Mods are directories containing a `pack.toml` and any catalog overrides or additions.
+
+The repo includes an example pack, [`mods/heliograph`](mods/heliograph/), which adds a playable species, a new research branch, a building, and a 144-star / 18-empire galaxy preset:
 
 ```bash
 "$app" validate --pack "$repo/mods/heliograph"
@@ -44,20 +68,30 @@ The vanilla rules are built into the client. The included Heliograph pack adds a
 "$app" --pack "$repo/mods/heliograph" --save "$PWD/saves/quicksave.json"
 ```
 
-The **Packs…** picker in New Game reads `./mods` or `ANTARES_MOD_DIR` and also accepts a pack directory directly. Set `ANTARES_PROFILE_DIR` to use a separate profile for playtesting. By default, preferences and the Hall of Fame live in `$XDG_DATA_HOME/antares` or `~/.local/share/antares`. [Pack author guide](mods/README.md)
+You can also enable packs from **Packs…** on the New Game screen (scans `./mods` or `ANTARES_MOD_DIR`). See [`mods/README.md`](mods/README.md) for the pack format and load-order rules.
 
-## Explore the project
+## Project layout
 
-- [Progress media](media/README.md) for making side-by-side screenshots and GIFs of Antares and the original game.
-- [Playtest guide](PLAYTEST.md) for controls, playable features, and known gaps.
-- [Game design](docs/game-design.md) for the campaign rules and worked comparisons with the original.
-- [Architecture](docs/architecture.md) for the simulation, asset reader, and desktop client.
-- [Roadmap](docs/roadmap.md) for the work toward 1.0.
+- `crates/antares-sim` — headless, deterministic simulation, content schema, and JSON save/load (no graphics or install dependencies)
+- `crates/antares-assets` — read-only LBX archive, sprite, palette, font, and audio decoders
+- `crates/antares-app` — native desktop client (`eframe`/`egui`)
+- `data/vanilla` — embedded Pack 0 rules and numeric tables (no copied game prose or lore)
+- `art/` — Blender source files and export scripts for remastered UI and celestial assets
+
+Further reading:
+- [Playtest guide](PLAYTEST.md) — controls, test scenarios, and known gaps
+- [Architecture](docs/architecture.md) — crate boundaries, determinism, and command model
+- [Game design](docs/game-design.md) — campaign rules and worked comparisons
+- [Roadmap](docs/roadmap.md) — milestone status through 1.0
 
 ## Licensing
 
-- **Code and rules.** You may use the project’s source code, tools, and project-authored rule and pack definitions under either the MIT License or the Apache License, Version 2.0. [MIT](LICENSE-MIT) · [Apache 2.0](LICENSE-APACHE)
-- **Documentation and artwork.** The project licenses the rights it holds in its documentation and artwork under Creative Commons Attribution 4.0 International. When reusing these materials, credit the Antares 4X contributors, link to the project and license, retain any supplied credits, and indicate any changes. [CC BY 4.0](LICENSE-CC-BY-4.0)
-- **Third-party materials.** Individual notices govern third-party components such as dependencies and bundled fonts. The original *Master of Orion II* game, including the art, text, and audio loaded from your installation, remains the property of its respective rights holders.
+- **Code, tools, and rule/pack definitions:** dual-licensed under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), at your option.
+- **Project-authored documentation and artwork** (including `docs/`, `art/`, `crates/antares-app/art/`, `crates/antares-app/assets/`, and `mods/heliograph/aerial.png`): licensed under [CC BY 4.0](LICENSE-CC-BY-4.0).
+- **Bundled third-party fonts:**
+  - Barlow Semi Condensed — SIL Open Font License 1.1 ([license](crates/antares-app/assets/fonts/barlowsemicondensed-OFL.txt))
+  - Chakra Petch — SIL Open Font License 1.1 ([license](crates/antares-app/assets/fonts/chakrapetch-OFL.txt))
+  - Liberation / Arimo / Tinos / Cousine (used in Blender command-deck source files) — SIL Open Font License 1.1 ([license](art/command-deck/FONT-LICENSE.txt))
+- **Rust crate dependencies:** governed by their respective licenses (see `Cargo.lock`).
 
-Antares 4X is an unofficial fan project developed independently of the creators and rights holders of *Master of Orion II*.
+Antares 4X is an independent, unofficial fan project and is not affiliated with or endorsed by the creators or rights holders of *Master of Orion II*. No original game assets, executables, or copyrighted text are distributed in this repository; all original *Master of Orion II* art, text, and audio loaded at runtime remain the property of their respective rights holders.
