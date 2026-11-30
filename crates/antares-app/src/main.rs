@@ -110,6 +110,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         renderer: eframe::Renderer::Glow,
         viewport: ViewportBuilder::default()
             .with_title("Antares 4X")
+            .with_icon(eframe::icon_data::from_png_bytes(include_bytes!(
+                "../assets/antares-icon.png"
+            ))?)
             .with_inner_size([1600., 900.])
             .with_min_inner_size([820., 560.]),
         ..Default::default()

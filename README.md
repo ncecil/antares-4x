@@ -65,6 +65,8 @@ cd "$HOME/antares-games"
 "$app"
 ```
 
+If you package the client as a macOS `.app`, copy [Antares4X.icns](crates/antares-app/assets/Antares4X.icns) into `Contents/Resources` and set `CFBundleIconFile` to `Antares4X.icns` in `Contents/Info.plist` before signing. Finder and pinned Dock items then show the game icon even when the client is closed.
+
 ### Game data
 
 - **Steam (automatic):** Checks the default Linux and macOS Steam libraries automatically, including Steam's `Master Of Orion 2.app` bundle on macOS.
