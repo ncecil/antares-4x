@@ -4,7 +4,7 @@ An open-source Rust engine and widescreen remaster for *Master of Orion II: Batt
 
 Antares 4X replaces the original engine with a new simulation and native desktop client while reading the original art, audio, and text read-only from your own Steam or GOG copy of *Master of Orion II*.
 
-## The remaster in motion
+## Remaster WIP Comparisons
 
 Each comparison shows the original *Master of Orion II* on the left and the Antares `main` branch on the right.
 
