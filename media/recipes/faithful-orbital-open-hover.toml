@@ -6,23 +6,25 @@ poster_at = 3.7
 [original]
 file = "../captures/orbital-open-hover/original.mkv"
 start = 0.58
-crop = [12, 140, 442, 334]
+crop = [0, 128, 464, 352]
 detail = "Dilfim I  ·  Alkari"
 
 # faithful de336e7, .local/playtests/nick-40/contact.json, 820×560 window.
-# Open Mentar (349,243), hover Mentar I (164,181), close (356,302).
+# Middle-drag the map from (320,268) to (459,233) before recording. Opening
+# Mentar at (488,209) puts its window above the bottom-left command row.
+# Hover Mentar I (164,325), then close (355,449). Both crops meet the bottom edge.
 [antares]
-file = "../captures/faithful-orbital-open-hover/antares.mkv"
+file = "../captures/faithful-orbital-open-hover/antares-lower-left.mkv"
 start = 0.43
-crop = [0, 0, 510, 386]
+crop = [0, 150, 540, 410]
 detail = "Faithful branch  ·  Mentar I  ·  Psilon"
 
 [[sync]]
 name = "Open system"
 original = [40, 154, 295, 36]
-antares = [75, 30, 282, 29]
+antares = [75, 174, 282, 29]
 
 [[sync]]
 name = "Hover planet"
 original = [35, 202, 65, 43]
-antares = [32, 72, 100, 64]
+antares = [32, 216, 100, 64]
