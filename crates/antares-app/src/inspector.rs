@@ -358,8 +358,21 @@ pub fn orbital_view(
 ) -> Vec<(Rect, Survey)> {
     let viewer = g.player_empire();
     let star = &g.stars()[&id];
+    for planet in star
+        .planets
+        .iter()
+        .filter_map(|id| g.planet_survey(viewer, *id))
+    {
+        if planet.planet.body != Body::AsteroidBelt {
+            ui.painter().add(Shape::ellipse_stroke(
+                ring.center(),
+                crate::orbital::radii(planet.planet.orbit) * scale,
+                Stroke::new(1.05 * scale, Color32::from_rgb(62, 76, 114)),
+            ));
+        }
+    }
     let center = ring.center();
-    let mut belts = Vec::new();
+    crate::orbital_suns::paint(ui, a, star, center, scale);
     let mut bodies = Vec::new();
     for pid in &star.planets {
         let Some(survey) = g.planet_survey(viewer, *pid) else {
@@ -368,18 +381,15 @@ pub fn orbital_view(
         let planet = &survey.planet;
         let slot = usize::from(planet.orbit);
         if planet.body == Body::AsteroidBelt {
-            belts.push(survey.planet);
+            crate::orbital_belts::paint(ui, a, planet, center, scale);
             continue;
         }
         let phase = (u64::from(g.turn()) + 34999 + u64::from(id.0) * 7) * 5311;
         let angle = ((phase / (150 + 100 * slot as u64 + u64::from(id.0))) % 360) as f32;
-        let point = crate::orbital::guide(
-            ui.painter(),
-            center,
-            crate::orbital::radii(planet.orbit) * scale,
-            angle.to_radians(),
-            scale,
-        );
+        let point = center
+            + crate::orbital::radii(planet.orbit)
+                * scale
+                * vec2(angle.to_radians().cos(), -angle.to_radians().sin());
         let climate =
             surveyed_colony(g, c, &survey).map_or(planet.climate, |col| g.effective_climate(col));
         let logical_size = if planet.body == Body::GasGiant {
@@ -389,10 +399,6 @@ pub fn orbital_view(
         };
         let area = Rect::from_center_size(point, logical_size * scale);
         bodies.push((area, climate, survey));
-    }
-    crate::orbital_suns::paint(ui, a, star, center, scale);
-    for belt in &belts {
-        crate::orbital_belts::paint(ui, a, belt, center, scale);
     }
     bodies.sort_by(|l, r| l.0.top().total_cmp(&r.0.top()));
     bodies
