@@ -8,7 +8,7 @@ Antares 4X replaces the original engine with a new simulation and native desktop
 
 The original *Master of Orion II* opens Dilfim on the left. Antares `faithful` opens Mentar on the right. Both players hover over the innermost planet to reveal its survey card, then close the window to return to the galaxy map.
 
-![Side-by-side gameplay showing the system windows opening and the survey cards appearing for Dilfim I and Mentar I](https://github.com/ncecil/antares-4x/releases/download/faithful-ui-gallery/faithful-orbital-open-hover.gif)
+![Both system windows open above the lower-left command row, then the survey cards appear for Dilfim I and Mentar I](https://github.com/ncecil/antares-4x/releases/download/faithful-ui-gallery/faithful-orbital-lower-left.gif)
 
 ## Status
 
