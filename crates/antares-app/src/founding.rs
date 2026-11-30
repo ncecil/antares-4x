@@ -67,15 +67,17 @@ impl SettlementSite<'_> {
                 let ring = p.area(29., 59., 288., 154.);
                 let mut hover = None;
                 let mut selected = None;
-                for (body, survey) in inspector::orbital_view(ui, a, g, c, star, ring, scale) {
-                    let hit = ui.interact(body, ui.id().with(survey.planet.id), Sense::click());
-                    if hit.hovered()
-                        && hit.hover_pos().is_some_and(|pos| {
-                            ((pos - body.center()) / (body.size() * 0.5)).length_sq() <= 1.
-                        })
-                        || hit.has_focus()
-                    {
-                        let mut lines = inspector::world_lines(g, c, &survey);
+                let view = inspector::orbital_view(ui, a, g, c, star, ring, None);
+                for (body, survey) in view.bodies {
+                    let hit = ui.interact(
+                        body,
+                        ui.id().with(inspector::world_key(survey.planet.id)),
+                        Sense::click(),
+                    );
+                    let inspecting = view.focus == Some(survey.planet.id);
+                    let activated = hit.clicked()
+                        && (inspecting || hit.has_focus() && hit.interact_pointer_pos().is_none());
+                    if inspecting || activated {
                         let legal = match self {
                             Self::Base(col) => {
                                 g.colony_base_sites(col).any(|id| id == survey.planet.id)
@@ -84,15 +86,18 @@ impl SettlementSite<'_> {
                                 g.settlement_eligible(g.player_empire(), survey.planet.id, outpost)
                             }
                         };
-                        if legal {
-                            crate::chrome::orbital::reticle(ui, body, scale);
-                            if hit.clicked() {
-                                selected = Some(Some(survey.planet.id));
-                            }
-                        } else {
-                            lines.push("Unavailable for settlement".into());
+                        if activated && legal {
+                            selected = Some(Some(survey.planet.id));
                         }
-                        hover = Some((body, lines));
+                        if inspecting {
+                            let mut lines = inspector::world_lines(g, c, &survey);
+                            if legal {
+                                crate::chrome::orbital::reticle(ui, body, scale);
+                            } else {
+                                lines.push("Unavailable for settlement".into());
+                            }
+                            hover = Some((body, lines));
+                        }
                     }
                 }
                 if let Some((body, lines)) = hover {

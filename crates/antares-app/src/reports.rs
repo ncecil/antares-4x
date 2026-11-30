@@ -666,28 +666,30 @@ pub fn survey(ctx: &Context, a: &Art, g: &GameState, c: &ContentRegistry, star: 
                 &p,
                 &a.officer_labels[456].replace("%s", &g.stars()[&star].name),
             );
-            let bodies = crate::inspector::orbital_view(
+            let view = crate::inspector::orbital_view(
                 ui,
                 a,
                 g,
                 c,
                 star,
                 p.area(29., 59., 288., 154.),
-                scale,
+                None,
             );
-            if let Some(pointer) = ui.ctx().pointer_hover_pos()
-                && let Some((area, survey)) = bodies
-                    .iter()
-                    .rev()
-                    .find(|(r, _)| ((pointer - r.center()) / (r.size() * 0.5)).length_sq() <= 1.)
-            {
-                crate::inspector::survey_card(
-                    ui,
-                    p.area(13., 47., 321., 181.),
+            for (area, survey) in &view.bodies {
+                ui.interact(
                     *area,
-                    &crate::inspector::world_lines(g, c, survey),
-                    scale,
+                    ui.id().with(crate::inspector::world_key(survey.planet.id)),
+                    Sense::focusable_noninteractive(),
                 );
+                if view.focus == Some(survey.planet.id) {
+                    crate::inspector::survey_card(
+                        ui,
+                        p.area(13., 47., 321., 181.),
+                        *area,
+                        &crate::inspector::world_lines(g, c, survey),
+                        scale,
+                    );
+                }
             }
             a.chrome.orbital_key(ui, &p, "CLOSE", "Close discovery")
                 || crate::endgame::fresh_key(ui, Key::Enter)
