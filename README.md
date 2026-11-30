@@ -4,6 +4,12 @@ An open-source Rust engine and widescreen remaster for *Master of Orion II: Batt
 
 Antares 4X replaces the original engine with a new simulation and native desktop client while reading the original art, audio, and text read-only from your own Steam or GOG copy of *Master of Orion II*.
 
+## Opening a star system
+
+The original *Master of Orion II* opens Dilfim on the left. Antares `faithful` opens Mentar on the right. Both players hover over the innermost planet to reveal its survey card, then close the window to return to the galaxy map.
+
+![Side-by-side gameplay showing the system windows opening and the survey cards appearing for Dilfim I and Mentar I](https://github.com/ncecil/antares-4x/releases/download/faithful-ui-gallery/faithful-orbital-open-hover.gif)
+
 ## Status
 
 The single-player campaign is playable end to end on Linux and macOS and still in active development.
