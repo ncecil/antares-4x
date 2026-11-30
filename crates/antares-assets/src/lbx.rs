@@ -37,13 +37,24 @@ pub struct LbxArchive {
 }
 impl LbxArchive {
     pub fn parse(data: Vec<u8>) -> Result<Self> {
+        Self::parse_directory(data, false)
+    }
+    pub(crate) fn parse_directory(data: Vec<u8>, optional_last_entry: bool) -> Result<Self> {
         let mut cursor = data.as_slice();
         let n = word(&mut cursor)?;
         if take(&mut cursor, 4)? != [0xad, 0xfe, 0, 0] {
             return Err(DecodeError("archive magic"));
         }
         word(&mut cursor)?;
-        let offsets = offsets(&mut cursor, n, 8 + 4 * (n + 1), data.len())?;
+        let offsets = offsets(&mut cursor, n, 8 + 4 * (n + 1), usize::MAX)?;
+        let required_end = if optional_last_entry {
+            n.saturating_sub(1)
+        } else {
+            n
+        };
+        if offsets[required_end] > data.len() {
+            return Err(DecodeError("invalid offset table"));
+        }
         Ok(Self { data, offsets })
     }
     pub fn entry_count(&self) -> usize {
@@ -55,7 +66,9 @@ impl LbxArchive {
             .get(index..)
             .and_then(|rest| rest.get(..2))
             .ok_or(DecodeError("missing entry"))?;
-        Ok(&self.data[pair[0]..pair[1]])
+        self.data
+            .get(pair[0]..pair[1])
+            .ok_or(DecodeError("truncated archive entry"))
     }
 }
 

@@ -65,12 +65,19 @@ struct Installation {
 }
 
 impl Installation {
+    fn packaged_data(path: &Path) -> Option<PathBuf> {
+        const BOXER_DISK: &str = "Contents/Resources/Master Of Orion 2.boxer/C.harddisk";
+        [
+            path.join("data"),
+            path.join("Master Of Orion 2.app").join(BOXER_DISK),
+            path.join(BOXER_DISK),
+        ]
+        .into_iter()
+        .find(|dir| dir.is_dir())
+    }
+
     fn open(path: &Path) -> Result<Self, AssetError> {
-        let dir = if path.join("data").is_dir() {
-            path.join("data")
-        } else {
-            path.to_owned()
-        };
+        let dir = Self::packaged_data(path).unwrap_or_else(|| path.to_owned());
         let read_error = |source| AssetError::Read {
             path: dir.clone(),
             source,
@@ -92,11 +99,17 @@ impl Installation {
             return Self::open(path);
         }
         let home = env::var_os("HOME").ok_or(AssetError::InstallNotFound)?;
-        for prefix in [".local/share/Steam", ".steam/steam"] {
-            let dir = Path::new(&home)
-                .join(prefix)
-                .join("steamapps/common/Master of Orion 2/data");
-            if dir.is_dir() {
+        Self::discover_steam(Path::new(&home))
+    }
+
+    fn discover_steam(home: &Path) -> Result<Self, AssetError> {
+        for prefix in [
+            ".local/share/Steam",
+            ".steam/steam",
+            "Library/Application Support/Steam",
+        ] {
+            let root = home.join(prefix).join("steamapps/common/Master of Orion 2");
+            if let Some(dir) = Self::packaged_data(&root) {
                 return Self::open(&dir);
             }
         }
@@ -113,10 +126,15 @@ impl Installation {
             path: path.clone(),
             source,
         })?;
-        let archive = LbxArchive::parse(bytes).map_err(|source| AssetError::Archive {
-            path: path.clone(),
-            source,
-        })?;
+        // The Mac Steam depot ends during the last ambassador's optional speech
+        // animation. The complete stills are also used by the diplomacy screen.
+        let archive =
+            LbxArchive::parse_directory(bytes, name == "DIPLOMAT.LBX").map_err(|source| {
+                AssetError::Archive {
+                    path: path.clone(),
+                    source,
+                }
+            })?;
         Ok(InstalledArchive { path, archive })
     }
 }

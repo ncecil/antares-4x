@@ -6,7 +6,7 @@ Antares 4X replaces the original engine with a new simulation and native desktop
 
 ## Status
 
-The single-player campaign is playable end to end on Linux and still in active development.
+The single-player campaign is playable end to end on Linux and macOS and still in active development.
 
 Implemented systems include:
 - Galaxy generation, star map navigation, exploration, and colonization
@@ -28,11 +28,14 @@ Both branches split from [`faithful-baseline`](https://github.com/ncecil/antares
 
 ## Build and run
 
-Requires a current stable Rust toolchain and an installed Steam or GOG copy of *Master of Orion II*.
+Requires a current [stable Rust](https://rust-lang.org/tools/install/) toolchain and an installed Steam or GOG copy of *Master of Orion II* (read-only; never modified).
 
-Linux build/runtime dependencies:
-- `pkg-config` and ALSA development headers (for `rodio` audio)
-- `ffmpeg` on `PATH` (for movie playback)
+### Prerequisites
+
+- **Linux:** `pkg-config` and ALSA development headers (for `rodio` audio); `ffmpeg` on `PATH` for intro and campaign movies.
+- **macOS:** Apple Command Line Tools (`xcode-select --install`); `brew install ffmpeg` for movies. Audio uses Core Audio and builds natively on Apple Silicon.
+
+### Build
 
 ```bash
 repo="$PWD"
@@ -44,14 +47,21 @@ cd "$HOME/antares-games"
 "$app"
 ```
 
-The client checks standard Linux Steam install paths automatically. For GOG or a custom path, pick the directory in the launch dialog, set `ANTARES_DATA_DIR`, or pass:
+### Game data
+
+- **Steam (automatic):** Checks the default Linux and macOS Steam libraries automatically, including Steam's `Master Of Orion 2.app` bundle on macOS.
+- **Custom Steam library or GOG:** Pick the game folder, `Master Of Orion 2.app`, or the directory containing `FONTS.LBX` in the launch window—or set `ANTARES_DATA_DIR` / pass `--data-dir`:
 
 ```bash
 "$app" --data-dir "/path/to/Master of Orion 2/data"
 ```
 
-The original game directory is only ever read, never modified. Saves live under `saves/` in your current working directory (`saves/quicksave.json` for quicksave), and preferences/Hall of Fame live in `$XDG_DATA_HOME/antares` (or `~/.local/share/antares`). Override the profile directory with `ANTARES_PROFILE_DIR`. Press **Alt+F10** in-game for audio controls.
+### Saves, controls & platform notes
 
+- **Saves:** Stored under `saves/` in the current working directory (`saves/quicksave.json` for quicksave).
+- **Profile & Hall of Fame:** Stored in `$XDG_DATA_HOME/antares` (default `~/.local/share/antares`); override with `ANTARES_PROFILE_DIR`.
+- **Shortcuts:** Press **Alt+F10** (**Option+F10** on macOS) for audio controls. Press **Shift+F12** to save a typed playtest note (hold **Fn** on macOS keyboards using media keys).
+- **Steam Mac edition:** Ships an incomplete Trilarian speech animation, so diplomacy automatically falls back to the installed still portrait for Trilarian speakers.
 ## Modding
 
 Vanilla game tables live in [`data/vanilla/`](data/vanilla/) as TOML and are embedded at build time. Mods are directories containing a `pack.toml` and any catalog overrides or additions.
