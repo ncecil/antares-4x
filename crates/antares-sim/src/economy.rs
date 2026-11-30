@@ -421,6 +421,9 @@ impl GameState {
                 } else {
                     empire.research_progress = sum(empire.research_progress, income.research)?;
                 }
+            } else if self.turn == 1 {
+                // The first economy settlement precedes turn 2, even with no topic selected.
+                empire.research_progress = sum(empire.research_progress, income.research)?;
             }
         }
         Ok(())

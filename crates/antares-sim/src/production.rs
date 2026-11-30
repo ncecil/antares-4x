@@ -130,6 +130,29 @@ impl GameState {
                         "holo_simulator" | "pleasure_dome" => {
                             e.race(c).government != Government::Unification
                         }
+                        "dimensional_portal" => {
+                            let queued_here = col.build_queue.contains(item);
+                            for other in self.colonies.values().filter(|other| {
+                                other.owner == col.owner
+                                    && other.star_id == col.star_id
+                                    && other.id != col.id
+                            }) {
+                                if other.buildings.contains(id) {
+                                    return Err(CommandError::Order(
+                                        "This system already has a Dimensional Portal",
+                                    ));
+                                }
+                                // An old save can have competing orders. Keep the lower colony ID.
+                                if (!queued_here || other.id < col.id)
+                                    && other.build_queue.contains(item)
+                                {
+                                    return Err(CommandError::Order(
+                                        "Another colony in this system has queued a Dimensional Portal",
+                                    ));
+                                }
+                            }
+                            true
+                        }
                         "artemis_system_net" => !self.colonies.values().any(|world| {
                             world.owner == col.owner
                                 && world.star_id == col.star_id
@@ -583,6 +606,12 @@ impl GameState {
         let queue = self.reserve_queue(c, id, queue)?;
         let col = self.colonies.get_mut(&id).unwrap();
         if lost_head {
+            if matches!(col.build_queue.first(), Some(BuildItem::Building(id)) if id == "dimensional_portal")
+            {
+                // Preserve purchased production when reconciling competing legacy orders.
+                col.production_stored =
+                    amount(i64::from(col.production_stored) + i64::from(col.paid_work))?;
+            }
             col.paid_work = 0;
         }
         if expired {

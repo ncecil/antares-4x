@@ -384,10 +384,44 @@ mod tests {
         assert!(g.incoming_deals(a).next().is_none());
     }
     #[test]
-    fn surrender_transfers_physical_assets() {
+    fn surrender_transfers_assets_eligible_technology_and_the_latest_surveys() {
         let c = ContentRegistry::vanilla().unwrap();
         let mut g = setup(&c);
         let [a, b] = [0, 1].map(EmpireId);
+        for tech in ["heavy_fighter_bays", "class_v_shield", "heavy_armor"] {
+            g.empires
+                .get_mut(&a)
+                .unwrap()
+                .known_techs
+                .insert(tech.into());
+            g.empires.get_mut(&b).unwrap().known_techs.remove(tech);
+        }
+        // Heavy Armor is tactical-only. This recipient uses strategic ship rules.
+        let remote = g
+            .stars
+            .values()
+            .find(|star| {
+                !star.planets.is_empty() && !g.observes_system(a, star.id) && !g.charted(b, star.id)
+            })
+            .unwrap()
+            .id;
+        let planet = g.stars[&remote].planets[0];
+        g.empires.get_mut(&a).unwrap().explored_stars.insert(remote);
+        g.record_system_survey(a, remote);
+        let snapshot = g.empires[&a].surveys[&planet].clone();
+        let overlap = g.empires[&b]
+            .surveys
+            .iter()
+            .next()
+            .map(|(id, survey)| (*id, survey.clone()))
+            .unwrap();
+        let mut old = overlap.1.clone();
+        old.turn -= 1;
+        g.empires
+            .get_mut(&a)
+            .unwrap()
+            .surveys
+            .insert(overlap.0, old);
         let cmd = PlayerCommand::OfferDeal {
             other: b,
             deal: Deal::Surrender,
@@ -411,6 +445,13 @@ mod tests {
         for state in [&mut g, &mut reload] {
             state.execute_concessions(&c, &mut vec![]).unwrap();
             assert_eq!(state.empires[&b].treasury, cash);
+            let recipient = &state.empires[&b];
+            assert!(recipient.known_techs.contains("heavy_fighter_bays"));
+            assert!(recipient.known_techs.contains("class_v_shield"));
+            assert!(!recipient.known_techs.contains("heavy_armor"));
+            assert!(recipient.explored_stars.contains(&remote));
+            assert_eq!(recipient.surveys[&planet], snapshot);
+            assert_eq!(recipient.surveys[&overlap.0], overlap.1);
             assert!(state.empires[&a].eliminated);
         }
         assert_eq!(g, reload);

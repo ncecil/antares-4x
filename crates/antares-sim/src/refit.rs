@@ -330,7 +330,12 @@ impl GameState {
         let mut candidates: Vec<_> = fuel
             .into_iter()
             .map(|f| &f.tech)
-            .chain([&f.quote.drive, &f.quote.computer, &f.quote.armor])
+            .chain([
+                &f.quote.drive,
+                &f.quote.computer,
+                &f.quote.armor,
+                &f.quote.shield,
+            ])
             .chain(f.fit.banks.iter().map(|b| &b.weapon))
             .chain(
                 c.equipment

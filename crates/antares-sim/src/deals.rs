@@ -847,13 +847,23 @@ impl GameState {
                     }
                 }
                 for tech in self.transferable(c, from, to) {
-                    if c.techs[&tech].application.is_some_and(|n| n < 83) {
-                        self.grant_application(c, to, &tech)?;
-                    }
+                    self.grant_application(c, to, &tech)?;
                 }
                 let cash = self.empires[&from].treasury;
                 let freight = self.empires[&from].freight;
+                let explored = self.empires[&from].explored_stars.clone();
+                let surveys = self.empires[&from].surveys.clone();
                 let recipient = self.empires.get_mut(&to).unwrap();
+                recipient.explored_stars.extend(explored);
+                for (planet, survey) in surveys {
+                    if recipient
+                        .surveys
+                        .get(&planet)
+                        .is_none_or(|known| survey.turn > known.turn)
+                    {
+                        recipient.surveys.insert(planet, survey);
+                    }
+                }
                 recipient.treasury = recipient
                     .treasury
                     .checked_add(cash)

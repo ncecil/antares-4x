@@ -952,9 +952,14 @@ fn active_research_rolls_after_output_and_keeps_progress_when_switching() {
     let player = g.player_empire;
     let research = |id: &str| PlayerCommand::SelectResearch { tech_id: id.into() };
     let initial_rng = g.rng;
+    let opening = g.empire_summary(pack(), player).unwrap().research_per_turn;
+    assert!(opening > 0);
     run(&mut g, PlayerCommand::EndTurn);
     assert_eq!(g.rng, initial_rng);
-    assert_eq!(g.empires[&player].research_progress, 0);
+    assert_eq!(g.empires[&player].research_progress, opening);
+    let mut g = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+    run(&mut g, PlayerCommand::EndTurn);
+    assert_eq!(g.empires[&player].research_progress, opening);
     // Four unmodified scientists under Democracy produce 18 RP. A retained
     // 110-RP balance therefore advances to 128 if the roll misses.
     run(
@@ -967,6 +972,7 @@ fn active_research_rolls_after_output_and_keeps_progress_when_switching() {
         },
     );
     run(&mut g, research("biospheres"));
+    assert_eq!(g.empires[&player].research_progress, opening);
     g.empires.get_mut(&player).unwrap().research_progress = 110;
     run(&mut g, research("hydroponic_farms"));
     assert_eq!(g.empires[&player].research_progress, 110);
@@ -3086,6 +3092,23 @@ fn voluntary_scrap_checks_the_group_and_salvages_foreign_equipment() {
 }
 
 #[test]
+fn scrapping_a_prize_can_recover_its_installed_shield() {
+    let mut g = GameState::new_game(pack(), config("small", 2, 1)).unwrap();
+    let owner = g.player_empire;
+    let ship = *g.ships.keys().next().unwrap();
+    let prize = g.ships.get_mut(&ship).unwrap();
+    prize.builder = Some(EmpireId(1));
+    let fitted = prize.fitted.as_mut().unwrap();
+    fitted.quote.shield = "class_v_shield".into();
+    assert!(!g.empires[&owner].known_techs.contains("class_v_shield"));
+    let quote = g
+        .scrap_offer(pack(), owner, &BTreeSet::from([ship]))
+        .unwrap();
+    run(&mut g, PlayerCommand::ScrapShips { quote });
+    assert!(g.empires[&owner].known_techs.contains("class_v_shield"));
+}
+
+#[test]
 fn strategic_veteran_refits_to_the_regenerated_standard_for_the_hull_floor() {
     let mut g = GameState::new_campaign(
         pack(),
@@ -3977,6 +4000,74 @@ fn rival_settlers_replay_departure_arrival_and_the_losing_order() {
         }
         assert!(seen && landed, "seed {seed}");
     }
+}
+
+#[test]
+fn portal_construction_reserves_one_friendly_yard_per_system() {
+    let c = pack();
+    let mut g = game();
+    let owner = g.player_empire;
+    let star = g
+        .stars
+        .values()
+        .find(|star| {
+            star.planets
+                .iter()
+                .filter(|id| {
+                    g.planets[id].body == Body::Planet && g.planets[id].colony_id.is_none()
+                })
+                .count()
+                >= 2
+        })
+        .unwrap();
+    let planets: Vec<_> = star
+        .planets
+        .iter()
+        .copied()
+        .filter(|id| g.planets[id].body == Body::Planet && g.planets[id].colony_id.is_none())
+        .take(2)
+        .collect();
+    let first = g.found_colony(c, owner, planets[0]).unwrap();
+    let second = g.found_colony(c, owner, planets[1]).unwrap();
+    g.empires
+        .get_mut(&owner)
+        .unwrap()
+        .known_techs
+        .insert("dimensional_portal".into());
+    let portal = BuildItem::Building("dimensional_portal".into());
+    let order = |colony_id, queue| PlayerCommand::SetBuildQueue { colony_id, queue };
+    run(&mut g, order(second, vec![portal.clone()]));
+    assert!(!g.offers(c, &g.colonies[&first]).contains(&portal));
+    assert!(
+        g.apply_command(c, owner, order(first, vec![portal.clone()]))
+            .is_err()
+    );
+    run(&mut g, order(second, vec![]));
+    run(&mut g, order(first, vec![portal.clone()]));
+    let cost = c.buildings["dimensional_portal"].cost;
+    g.colonies.get_mut(&first).unwrap().production_stored = cost;
+    // Before this rule both yards could have a fully paid order in the same turn.
+    let legacy = g.colonies.get_mut(&second).unwrap();
+    legacy.build_queue = vec![portal.clone()];
+    legacy.paid_work = cost;
+    let mut replay = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+    for state in [&mut g, &mut replay] {
+        run(state, PlayerCommand::EndTurn);
+        assert!(
+            state.colonies[&first]
+                .buildings
+                .contains("dimensional_portal")
+        );
+        assert!(
+            !state.colonies[&second]
+                .buildings
+                .contains("dimensional_portal")
+        );
+        assert!(state.colonies[&second].build_queue.is_empty());
+        assert_eq!(state.colonies[&second].production_stored, cost);
+        assert!(!state.offers(c, &state.colonies[&second]).contains(&portal));
+    }
+    assert_eq!(g, replay);
 }
 
 #[test]
