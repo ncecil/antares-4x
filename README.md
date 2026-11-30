@@ -4,6 +4,22 @@ An open-source Rust engine and widescreen remaster for *Master of Orion II: Batt
 
 Antares 4X replaces the original engine with a new simulation and native desktop client while reading the original art, audio, and text read-only from your own Steam or GOG copy of *Master of Orion II*.
 
+## The remaster in motion
+
+Each comparison shows the original *Master of Orion II* on the left and the Antares `main` branch on the right.
+
+**Galaxy command deck.** The full galaxy maps give way to a close-up as the pointer hovers over Fleets and presses the button.
+
+![Full galaxy maps followed by a close-up of the Fleets button being pressed in both games](https://github.com/ncecil/antares-4x/releases/download/remaster-ui-gallery/galaxy-command-deck.gif)
+
+**Opening a star system.** Watch the system window open on both sides, then watch the planet information appear as the pointer moves over a world.
+
+![Both games open a system and reveal a planet’s information on hover](https://github.com/ncecil/antares-4x/releases/download/remaster-ui-gallery/orbital-open-hover.gif)
+
+**Orbital view detail.** A still of Dilfim in the original sits alongside a recording of Mentar in Antares.
+
+![Original Dilfim system window beside the animated Antares orbital view of Mentar](https://github.com/ncecil/antares-4x/releases/download/remaster-ui-gallery/orbital-view.gif)
+
 ## Status
 
 The single-player campaign is playable end to end on Linux and macOS and still in active development.
