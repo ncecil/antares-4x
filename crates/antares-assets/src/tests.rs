@@ -31,6 +31,42 @@ fn archive_checks_header_and_all_offsets() {
 }
 
 #[test]
+fn mac_steam_discovery_accepts_the_library_layout_and_explicit_bundle() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home
+        .path()
+        .join("Library/Application Support/Steam/steamapps/common/Master of Orion 2");
+    let bundle = root.join("Master Of Orion 2.app");
+    let disk = bundle.join("Contents/Resources/Master Of Orion 2.boxer/C.harddisk");
+    fs::create_dir_all(&disk).unwrap();
+    assert_eq!(Installation::discover_steam(home.path()).unwrap().dir, disk);
+    for path in [&root, &bundle, &disk] {
+        assert_eq!(Installation::open(path).unwrap().dir, disk);
+    }
+}
+
+#[test]
+fn truncated_ambassador_speech_preserves_complete_entries() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("DIPLOMAT.LBX");
+    let mut bytes = vec![
+        2, 0, 0xad, 0xfe, 0, 0, 0, 0, 20, 0, 0, 0, 21, 0, 0, 0, 24, 0, 0, 0, 3, 5,
+    ];
+    fs::write(&path, &bytes).unwrap();
+    let install = Installation::open(root.path()).unwrap();
+    let archive = install.archive("DIPLOMAT.LBX").unwrap();
+    assert_eq!(archive.archive.entry(0).unwrap(), [3]);
+    assert_eq!(
+        archive.archive.entry(1),
+        Err(DecodeError("truncated archive entry"))
+    );
+    assert!(LbxArchive::parse(bytes.clone()).is_err());
+    bytes[12] = 23; // Even the first entry would extend past EOF.
+    fs::write(path, bytes).unwrap();
+    assert!(install.archive("DIPLOMAT.LBX").is_err());
+}
+
+#[test]
 fn nebula_collision_reads_the_original_pixel_offset_and_threshold() {
     let mut bytes = vec![0; 24];
     bytes[..4].copy_from_slice(&[2, 0, 2, 0]);

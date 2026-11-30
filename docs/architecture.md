@@ -75,7 +75,7 @@ pub fn apply_command(
 - **Discovery order:**
   1. Explicit `--data-dir <path>` CLI argument
   2. `ANTARES_DATA_DIR` environment variable
-  3. Standard read-only Steam Linux locations (e.g., `$HOME/.local/share/Steam/steamapps/common/Master of Orion 2/data`, `$HOME/.steam/steam/steamapps/common/Master of Orion 2/data`)
+  3. Standard Steam libraries under `~/.local/share/Steam`, `~/.steam/steam`, or `~/Library/Application Support/Steam`. The Linux install stores its archives in `data/`. The Mac install stores them in the app bundle's Boxer `C.harddisk/` directory.
 
 An explicit path takes precedence over the environment and autodetection. Startup requires the M1 archives and reports the path and failing entry when decoding fails.
 - **Read-only guarantee:** Files are opened read-only only; nothing is ever written into the user's installation directory.
