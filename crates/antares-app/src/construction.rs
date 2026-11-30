@@ -43,7 +43,7 @@ impl Workstation {
         Rect::from_x_y_ranges(self.screen_x(x)..=self.screen_x(x + w), row.y_range())
     }
 
-    fn draw(&self, ui: &Ui, a: &Art, terrain: usize) {
+    fn draw(&self, ui: &Ui, a: &Art, terrain: usize, colony: &Colony) {
         let bounds = self.panel.rect.expand2(vec2(self.extra, 0.));
         let painter = ui
             .painter()
@@ -52,6 +52,9 @@ impl Workstation {
             Rect::from_center_size(bounds.center(), vec2(bounds.width(), bounds.width() * 0.75));
         for texture in [&a.panels[&PanelArt::ColonySky], &a.landscapes[terrain]] {
             painter.image(texture.id(), landscape, UV, Color32::WHITE);
+        }
+        if super::colony::river::RiverBasin::applies(terrain) {
+            a.river.paint(&painter, bounds, self.panel, colony);
         }
         painter.rect_filled(bounds, 0., Color32::from_rgba_unmultiplied(12, 14, 31, 227));
         for pair in Self::CUTS.windows(2) {
@@ -288,6 +291,7 @@ impl Construction {
             ui,
             a,
             planet.climate as usize * 3 + planet.variant as usize % 3,
+            colony,
         );
         let p = &station.panel;
         let (ships, mut buildings): (Vec<_>, Vec<_>) =

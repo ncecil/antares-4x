@@ -2,6 +2,7 @@ use super::art::*;
 use antares_sim::*;
 use eframe::egui::*;
 
+pub(crate) mod river;
 mod scene;
 pub use scene::Surface;
 
@@ -28,7 +29,11 @@ pub fn surface(
     let planet = &g.planets()[&colony.planet_id];
     let terrain = g.effective_climate(colony) as usize * 3 + usize::from(planet.variant) % 3;
     a.panel(ui, PanelArt::ColonySky, p.rect);
-    picture(ui, &a.landscapes[terrain], p.rect);
+    if river::RiverBasin::applies(terrain) {
+        a.river.paint(ui.painter(), ui.max_rect(), p, colony);
+    } else {
+        picture(ui, &a.landscapes[terrain], p.rect);
+    }
     match surface.draw(ui, a, c, colony, terrain) {
         Ok(Some(action)) => return Some(action),
         Ok(None) => {}

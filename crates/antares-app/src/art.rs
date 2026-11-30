@@ -158,6 +158,7 @@ pub struct Art {
     pub science_cover: antares_assets::ScienceSequence<(TextureHandle, Rect)>,
     pub scientists: Vec<TextureHandle>,
     pub panels: BTreeMap<PanelArt, TextureHandle>,
+    pub river: crate::colony::river::RiverBasin,
     pub landscapes: Vec<TextureHandle>,
     pub nebulae: Vec<[TextureHandle; 4]>,
     pub help_titles: Vec<String>,
@@ -681,6 +682,7 @@ impl Art {
                 .iter()
                 .map(|(&id, i)| (id, upload(format!("{id:?}"), i)))
                 .collect(),
+            river: Default::default(),
             landscapes: (0..30)
                 .map(|i| upload(format!("landscape {i}"), a.planet_thumb(i / 3, i % 3)))
                 .collect(),

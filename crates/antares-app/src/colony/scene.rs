@@ -358,7 +358,11 @@ impl Surface {
                 if crate::management::action_key(ui, a, "‹", self.page > 0).clicked() {
                     self.page -= 1;
                 }
-                ui.label(format!("Surface {} / {}", scene.page + 1, scene.pages));
+                ui.label(
+                    RichText::new(format!("Surface {} / {}", scene.page + 1, scene.pages))
+                        .color(Color32::WHITE)
+                        .background_color(Color32::from_black_alpha(225)),
+                );
                 if crate::management::action_key(ui, a, "›", self.page + 1 < scene.pages).clicked()
                 {
                     self.page += 1;
@@ -403,7 +407,8 @@ impl Surface {
                 );
             }
             let w = (b.name.chars().count() as f32 * 9. + 16.).clamp(100., p.rect.width());
-            let origin = (at + vec2(10., 10.)).clamp(p.rect.min, p.rect.max - vec2(w, 24.));
+            // The game cursor is painted below its hotspot, in front of the label.
+            let origin = (at + vec2(10., -28.)).clamp(p.rect.min, p.rect.max - vec2(w, 24.));
             let label = Rect::from_min_size(origin, vec2(w, 24.));
             ui.painter()
                 .rect_filled(label, 2., Color32::from_black_alpha(225));
