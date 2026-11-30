@@ -125,6 +125,7 @@ pub fn show(
                     ui,
                     a,
                     g,
+                    c,
                     t.star,
                     p.area(29., 59., 288., 154.),
                     scale,

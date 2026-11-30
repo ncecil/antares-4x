@@ -67,7 +67,7 @@ impl SettlementSite<'_> {
                 let ring = p.area(29., 59., 288., 154.);
                 let mut hover = None;
                 let mut selected = None;
-                for (body, survey) in inspector::orbital_view(ui, a, g, star, ring, scale) {
+                for (body, survey) in inspector::orbital_view(ui, a, g, c, star, ring, scale) {
                     let hit = ui.interact(body, ui.id().with(survey.planet.id), Sense::click());
                     if hit.hovered()
                         && hit.hover_pos().is_some_and(|pos| {

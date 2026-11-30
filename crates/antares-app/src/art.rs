@@ -82,6 +82,7 @@ fn hull_textures(ctx: &Context, name: &str, frames: &[RgbaImage]) -> Vec<Texture
 }
 
 pub struct Art {
+    pub globes: crate::orbital_globes::Globes,
     pub chrome: crate::chrome::Chrome,
     context: Context,
     captured_hulls: std::cell::RefCell<BTreeMap<(usize, usize, usize), Vec<TextureHandle>>>,
@@ -746,6 +747,7 @@ impl Art {
                     )
                 })
                 .collect(),
+            globes: crate::orbital_globes::Globes::new(ctx),
             gas_giant: bodies[6].clone(),
             gas_giant_size: visible_bounds(&a.gas_giant).size(),
             cursor: pixel_art("Strategic pointer".into(), &a.cursor),

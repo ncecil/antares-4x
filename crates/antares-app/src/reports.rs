@@ -666,8 +666,15 @@ pub fn survey(ctx: &Context, a: &Art, g: &GameState, c: &ContentRegistry, star: 
                 &p,
                 &a.officer_labels[456].replace("%s", &g.stars()[&star].name),
             );
-            let bodies =
-                crate::inspector::orbital_view(ui, a, g, star, p.area(29., 59., 288., 154.), scale);
+            let bodies = crate::inspector::orbital_view(
+                ui,
+                a,
+                g,
+                c,
+                star,
+                p.area(29., 59., 288., 154.),
+                scale,
+            );
             if let Some(pointer) = ui.ctx().pointer_hover_pos()
                 && let Some((area, survey)) = bodies
                     .iter()

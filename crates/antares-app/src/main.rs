@@ -32,6 +32,7 @@ mod management;
 mod map;
 mod news;
 mod officers;
+mod orbital_globes;
 mod packs;
 mod preferences;
 mod prospects;
@@ -522,6 +523,9 @@ impl eframe::App for Client {
         } else if let Some(campaign) = &mut self.campaign
             && !self.in_setup
         {
+            self.art
+                .globes
+                .update_clock(ctx.input(|i| i.time), self.preferences.animations);
             let before = campaign.game.turn();
             let action = campaign.show(
                 ctx,

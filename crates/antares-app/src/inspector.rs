@@ -24,6 +24,25 @@ pub(crate) fn mineral_label(richness: MineralRichness) -> &'static str {
     }
 }
 
+fn surveyed_colony<'g>(
+    g: &'g GameState,
+    c: &ContentRegistry,
+    survey: &Survey,
+) -> Option<&'g Colony> {
+    let viewer = g.player_empire();
+    survey
+        .planet
+        .colony_id
+        .and_then(|id| g.colonies().get(&id))
+        .filter(|col| {
+            Some(col.owner) == survey.owner
+                && !col.outpost
+                && (col.owner == viewer
+                    || g.observes_system(viewer, survey.planet.star_id)
+                    || g.lore(c, viewer))
+        })
+}
+
 pub fn world_lines(g: &GameState, c: &ContentRegistry, survey: &Survey) -> Vec<String> {
     let p = &survey.planet;
     let viewer = g.player_empire();
@@ -48,16 +67,7 @@ pub fn world_lines(g: &GameState, c: &ContentRegistry, survey: &Survey) -> Vec<S
         );
         return lines;
     }
-    let colony = p
-        .colony_id
-        .and_then(|id| g.colonies().get(&id))
-        .filter(|col| {
-            Some(col.owner) == survey.owner
-                && !col.outpost
-                && (col.owner == viewer
-                    || g.observes_system(viewer, p.star_id)
-                    || g.lore(c, viewer))
-        });
+    let colony = surveyed_colony(g, c, survey);
     let climate = colony.map_or(p.climate, |col| g.effective_climate(col));
     lines.push(format!("{:?}, {:?}", p.size, climate));
     if let Some(col) = colony {
@@ -215,7 +225,7 @@ pub fn system(
     }
     let ring = p.area(29., 59., 288., 154.);
     if g.charted(viewer, id) {
-        let bodies = orbital_view(ui, a, g, id, ring, scale);
+        let bodies = orbital_view(ui, a, g, c, id, ring, scale);
         let mut hover = None;
         let mut action = None;
         for (area, survey) in &bodies {
@@ -341,6 +351,7 @@ pub fn orbital_view(
     ui: &Ui,
     a: &Art,
     g: &GameState,
+    c: &ContentRegistry,
     id: StarId,
     ring: Rect,
     scale: f32,
@@ -395,25 +406,26 @@ pub fn orbital_view(
         let angle = ((phase / (150 + 100 * slot as u64 + u64::from(id.0))) % 360) as f32;
         let point =
             center + orbit_size(slot) * vec2(angle.to_radians().cos(), -angle.to_radians().sin());
-        let tex = match planet.body {
-            Body::Planet => &a.planets[planet.climate as usize * 5 + planet.size as usize],
-            Body::GasGiant => &a.gas_giant,
-            Body::AsteroidBelt => &a.colony_planets[51],
-        };
-        let logical_size = if planet.body == Body::GasGiant {
-            a.gas_giant_size
-        } else {
-            tex.size_vec2()
+        let climate =
+            surveyed_colony(g, c, &survey).map_or(planet.climate, |col| g.effective_climate(col));
+        let logical_size = match planet.body {
+            Body::Planet => a.planets[climate as usize * 5 + planet.size as usize].size_vec2(),
+            Body::GasGiant => a.gas_giant_size,
+            Body::AsteroidBelt => a.colony_planets[51].size_vec2(),
         };
         let area = Rect::from_center_size(point, logical_size * scale);
-        bodies.push((area, tex, survey));
+        bodies.push((area, climate, survey));
     }
     bodies.sort_by(|l, r| l.0.top().total_cmp(&r.0.top()));
     bodies
         .into_iter()
-        .map(|(rect, tex, survey)| {
+        .map(|(rect, climate, survey)| {
             let area = &rect;
-            picture(ui, tex, *area);
+            if survey.planet.body == Body::AsteroidBelt {
+                picture(ui, &a.colony_planets[51], rect);
+            } else {
+                a.globes.paint(ui, &survey.planet, climate, rect, center);
+            }
             if let Some(owner) = survey.owner {
                 let flag = &a.system_flags
                     [Art::livery(g.empires()[&owner].color_rgb) + 8 * usize::from(survey.outpost)];

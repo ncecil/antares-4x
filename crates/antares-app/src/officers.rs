@@ -607,6 +607,7 @@ impl Personnel {
                 ui,
                 a,
                 g,
+                c,
                 id,
                 r,
                 (r.height() / 154.).min(r.width() / 288.),
