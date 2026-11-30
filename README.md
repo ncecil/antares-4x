@@ -42,6 +42,8 @@ Implemented systems include:
 
 Both branches split from [`faithful-baseline`](https://github.com/ncecil/antares-4x/tree/faithful-baseline). Fidelity fixes land on `faithful` and get cherry-picked to `main` where they fit. When opening an issue about behavior, note which branch you ran.
 
+[Watch the original and `faithful` open a star system and inspect a planet side by side.](https://github.com/ncecil/antares-4x/tree/faithful#opening-a-star-system)
+
 ## Build and run
 
 Requires a current [stable Rust](https://rust-lang.org/tools/install/) toolchain and an installed Steam or GOG copy of *Master of Orion II* (read-only; never modified).
