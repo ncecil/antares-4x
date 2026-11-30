@@ -35,6 +35,7 @@ mod officers;
 mod orbital;
 mod orbital_belts;
 mod orbital_globes;
+mod orbital_suns;
 mod packs;
 mod preferences;
 mod prospects;

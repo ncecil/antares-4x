@@ -390,12 +390,7 @@ pub fn orbital_view(
         let area = Rect::from_center_size(point, logical_size * scale);
         bodies.push((area, climate, survey));
     }
-    let stellar_art = &a.stars[star.class as usize];
-    picture(
-        ui,
-        &stellar_art.sun,
-        Rect::from_center_size(center, stellar_art.sun_size * scale),
-    );
+    crate::orbital_suns::paint(ui, a, star, center, scale);
     for belt in &belts {
         crate::orbital_belts::paint(ui, a, belt, center, scale);
     }
