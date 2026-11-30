@@ -1,24 +1,9 @@
 //! A painted longitude map turns under a light fixed to the system sun.
 use antares_sim::{Body, Planet, PlanetClimate};
 use eframe::egui::{epaint::Vertex, *};
-use std::{f32::consts::PI, time::Duration};
+use std::f32::consts::PI;
 
 const ROTATION_SECONDS: f64 = 10.0;
-
-#[derive(Default)]
-struct Rotation {
-    turns: f64,
-    previous: Option<f64>,
-}
-
-impl Rotation {
-    fn update(&mut self, now: f64, enabled: bool) {
-        if let Some(previous) = self.previous {
-            self.turns = (self.turns + (now - previous) / ROTATION_SECONDS).rem_euclid(1.0);
-        }
-        self.previous = enabled.then_some(now);
-    }
-}
 
 struct SurfacePoint {
     projected: Vec2,
@@ -31,7 +16,6 @@ pub struct Globes {
     gas: TextureHandle,
     points: Vec<SurfacePoint>,
     triangles: Vec<u32>,
-    clock: Rotation,
 }
 
 impl Globes {
@@ -102,15 +86,18 @@ impl Globes {
             gas: surface!("gas-giant"),
             points,
             triangles,
-            clock: Rotation::default(),
         }
     }
 
-    pub fn update_clock(&mut self, now: f64, animations: bool) {
-        self.clock.update(now, animations);
-    }
-
-    pub fn paint(&self, ui: &Ui, planet: &Planet, climate: PlanetClimate, rect: Rect, sun: Pos2) {
+    pub fn paint(
+        &self,
+        ui: &Ui,
+        planet: &Planet,
+        climate: PlanetClimate,
+        rect: Rect,
+        sun: Pos2,
+        seconds: f64,
+    ) {
         let texture = if planet.body == Body::GasGiant {
             &self.gas
         } else {
@@ -125,7 +112,8 @@ impl Globes {
         let center = rect.center();
         let light = (sun - center).normalized();
         let radius = rect.size() * 0.5;
-        let offset = (f64::from(planet.id.0) * 0.381966 + 0.24 + self.clock.turns).fract() as f32;
+        let offset =
+            (f64::from(planet.id.0) * 0.381966 + 0.24 + seconds / ROTATION_SECONDS).fract() as f32;
         let pixels = radius.min_elem() * ui.ctx().pixels_per_point();
         let half_texel = 0.5 / texture.size()[1] as f32;
         let mut mesh = Mesh::with_texture(texture.id());
@@ -150,27 +138,5 @@ impl Globes {
             }
         }));
         ui.painter().add(mesh);
-        if self.clock.previous.is_some() {
-            ui.ctx().request_repaint_after(Duration::from_millis(32));
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ten_second_rotation_survives_pausing_and_variable_frame_rates() {
-        let mut clock = Rotation::default();
-        clock.update(31.0, true);
-        clock.update(33.5, true);
-        assert_eq!(clock.turns, 0.25);
-        clock.update(36.0, false);
-        clock.update(72.0, false);
-        assert_eq!(clock.turns, 0.5);
-        clock.update(76.0, true);
-        clock.update(81.0, true);
-        assert_eq!(clock.turns, 0.);
     }
 }

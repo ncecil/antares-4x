@@ -194,7 +194,8 @@ pub struct Art {
 
     pub text: super::lettering::Typography,
     pub cursor: TextureHandle,
-    pub belts: [TextureHandle; 5],
+    pub asteroid_chips: TextureHandle,
+    pub orbital_clock: crate::orbital::OrbitalClock,
     pub system_flags: Vec<TextureHandle>,
     pub fleet_keys: BTreeMap<usize, [TextureHandle; 2]>,
     pub gas_giant: TextureHandle,
@@ -724,11 +725,15 @@ impl Art {
                 .map(|(i, s)| pixel_art(format!("fleet marker {i}"), s))
                 .collect(),
             text: super::lettering::Typography::new(),
-            belts: celestial_strip(
-                ctx,
-                "Asteroid belt",
-                include_bytes!("../assets/asteroid-belts.png"),
-            ),
+            asteroid_chips: {
+                let [atlas] = celestial_strip(
+                    ctx,
+                    "Asteroid fragments",
+                    include_bytes!("../assets/asteroid-chips.png"),
+                );
+                atlas
+            },
+            orbital_clock: Default::default(),
             system_flags: a
                 .system_flags
                 .iter()

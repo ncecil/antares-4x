@@ -32,6 +32,8 @@ mod management;
 mod map;
 mod news;
 mod officers;
+mod orbital;
+mod orbital_belts;
 mod orbital_globes;
 mod packs;
 mod preferences;
@@ -524,8 +526,8 @@ impl eframe::App for Client {
             && !self.in_setup
         {
             self.art
-                .globes
-                .update_clock(ctx.input(|i| i.time), self.preferences.animations);
+                .orbital_clock
+                .update(ctx.input(|i| i.time), self.preferences.animations);
             let before = campaign.game.turn();
             let action = campaign.show(
                 ctx,

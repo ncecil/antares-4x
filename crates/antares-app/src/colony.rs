@@ -196,16 +196,20 @@ pub fn surface(
                             vec2(strip.width() - 3., strip.height() / 5.),
                             Sense::click(),
                         );
-                        let image = match world.body {
-                            Body::Planet => &a.planets[climate as usize * 5 + world.size as usize],
-                            Body::GasGiant => &a.gas_giant,
-                            Body::AsteroidBelt => &a.belts[0],
-                        };
-                        fitted(
-                            ui,
-                            image,
-                            Rect::from_min_size(rect.min, Vec2::splat(rect.height())),
-                        );
+                        let icon = Rect::from_min_size(rect.min, Vec2::splat(rect.height()));
+                        match world.body {
+                            Body::Planet => fitted(
+                                ui,
+                                &a.planets[climate as usize * 5 + world.size as usize],
+                                icon,
+                            ),
+                            Body::GasGiant => fitted(ui, &a.gas_giant, icon),
+                            Body::AsteroidBelt => {
+                                let scale = icon.width()
+                                    / (2. * (crate::orbital::radii(world.orbit).x + 5.));
+                                crate::orbital_belts::paint(ui, a, world, icon.center(), scale);
+                            }
+                        }
                         let label =
                             Rect::from_min_max(rect.min + vec2(rect.height() + 2., 0.), rect.max);
                         let mut top = label;

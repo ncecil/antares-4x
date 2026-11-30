@@ -358,17 +358,6 @@ pub fn orbital_view(
 ) -> Vec<(Rect, Survey)> {
     let viewer = g.player_empire();
     let star = &g.stars()[&id];
-    let radii = [
-        (46.4, 24.2),
-        (70.4, 37.2),
-        (94.9, 50.2),
-        (119.9, 63.2),
-        (142.3, 75.1),
-    ];
-    let orbit_size = |slot: usize| {
-        let (rx, ry) = radii.get(slot).copied().unwrap_or((142.3, 75.1));
-        vec2(rx, ry) * scale
-    };
     for planet in star
         .planets
         .iter()
@@ -377,7 +366,7 @@ pub fn orbital_view(
         if planet.planet.body != Body::AsteroidBelt {
             ui.painter().add(Shape::ellipse_stroke(
                 ring.center(),
-                orbit_size(usize::from(planet.planet.orbit)),
+                crate::orbital::radii(planet.planet.orbit) * scale,
                 Stroke::new(1.05 * scale, Color32::from_rgb(62, 76, 114)),
             ));
         }
@@ -396,22 +385,22 @@ pub fn orbital_view(
         };
         let planet = &survey.planet;
         let slot = usize::from(planet.orbit);
-        if planet.body == Body::AsteroidBelt
-            && let Some(belt) = a.belts.get(slot)
-        {
-            picture(ui, belt, ring);
+        if planet.body == Body::AsteroidBelt {
+            crate::orbital_belts::paint(ui, a, planet, center, scale);
             continue;
         }
         let phase = (u64::from(g.turn()) + 34999 + u64::from(id.0) * 7) * 5311;
         let angle = ((phase / (150 + 100 * slot as u64 + u64::from(id.0))) % 360) as f32;
-        let point =
-            center + orbit_size(slot) * vec2(angle.to_radians().cos(), -angle.to_radians().sin());
+        let point = center
+            + crate::orbital::radii(planet.orbit)
+                * scale
+                * vec2(angle.to_radians().cos(), -angle.to_radians().sin());
         let climate =
             surveyed_colony(g, c, &survey).map_or(planet.climate, |col| g.effective_climate(col));
-        let logical_size = match planet.body {
-            Body::Planet => a.planets[climate as usize * 5 + planet.size as usize].size_vec2(),
-            Body::GasGiant => a.gas_giant_size,
-            Body::AsteroidBelt => a.colony_planets[51].size_vec2(),
+        let logical_size = if planet.body == Body::GasGiant {
+            a.gas_giant_size
+        } else {
+            a.planets[climate as usize * 5 + planet.size as usize].size_vec2()
         };
         let area = Rect::from_center_size(point, logical_size * scale);
         bodies.push((area, climate, survey));
@@ -421,11 +410,14 @@ pub fn orbital_view(
         .into_iter()
         .map(|(rect, climate, survey)| {
             let area = &rect;
-            if survey.planet.body == Body::AsteroidBelt {
-                picture(ui, &a.colony_planets[51], rect);
-            } else {
-                a.globes.paint(ui, &survey.planet, climate, rect, center);
-            }
+            a.globes.paint(
+                ui,
+                &survey.planet,
+                climate,
+                rect,
+                center,
+                a.orbital_clock.sample(ui),
+            );
             if let Some(owner) = survey.owner {
                 let flag = &a.system_flags
                     [Art::livery(g.empires()[&owner].color_rgb) + 8 * usize::from(survey.outpost)];
