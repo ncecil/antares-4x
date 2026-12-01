@@ -5,9 +5,12 @@ use super::{
 use antares_sim::*;
 use eframe::egui::*;
 
+mod survey;
+pub use survey::{planet_details, world_lines};
+
 pub enum WorldAction {
     Enter(ColonyId),
-    Inspect(String),
+    Inspect(Survey),
     Prospects(PlanetId),
     Order(PlayerCommand),
     Fleet(FleetId),
@@ -41,70 +44,6 @@ fn surveyed_colony<'g>(
                     || g.observes_system(viewer, survey.planet.star_id)
                     || g.lore(c, viewer))
         })
-}
-
-pub fn world_lines(g: &GameState, c: &ContentRegistry, survey: &Survey) -> Vec<String> {
-    let p = &survey.planet;
-    let viewer = g.player_empire();
-
-    let owner = survey
-        .owner
-        .map(|o| format!(" ({})", g.combatant_name(o)))
-        .unwrap_or_default();
-    let mut lines = vec![format!("{}{owner}", g.planet_name(p.id, false))];
-    if survey.outpost {
-        lines[0].push_str(" Outpost");
-    }
-    if p.body != Body::Planet {
-        lines.clear();
-        lines.push(
-            if p.body == Body::GasGiant {
-                "Gas giant"
-            } else {
-                "Asteroid belt"
-            }
-            .into(),
-        );
-        return lines;
-    }
-    let colony = surveyed_colony(g, c, survey);
-    let climate = colony.map_or(p.climate, |col| g.effective_climate(col));
-    lines.push(format!("{:?}, {:?}", p.size, climate));
-    if let Some(col) = colony {
-        if let Ok(y) = g.colony_yields(c, col.id) {
-            lines.push(format!("{}/{} pop", col.population(), y.max_population));
-        }
-    } else if survey.owner.is_none() || survey.outpost {
-        let race = g.empires()[&viewer].race(c);
-        let pop = p.capacity(race.aquatic, race.tolerant, race.subterranean, p.climate)
-            + 5 * u32::from(
-                g.empires()[&viewer]
-                    .known_techs
-                    .contains("advanced_city_planning"),
-            );
-        lines.push(format!("{pop} Max Population"));
-    }
-    lines.push(if p.gravity == Gravity::Normal {
-        mineral_label(p.richness).into()
-    } else {
-        format!("{}, {:?} G", mineral_label(p.richness), p.gravity)
-    });
-    if let Some(col) = colony {
-        for product in [41, 40, 8, 26, 27, 42, 47] {
-            if let Some(building) = col
-                .buildings
-                .iter()
-                .filter_map(|key| c.buildings().get(key))
-                .find(|b| b.original_product == Some(product))
-            {
-                lines.push(building.name.clone());
-            }
-        }
-    }
-    if !matches!(p.special, Special::None | Special::Orion) {
-        lines.push(format!("{:?}", p.special));
-    }
-    lines
 }
 
 pub fn survey_card(ui: &Ui, bounds: Rect, body: Rect, lines: &[String], scale: f32) {
@@ -254,10 +193,9 @@ pub fn system(
             if (hovering || resp.has_focus() && resp.interact_pointer_pos().is_none())
                 && (resp.clicked() || resp.secondary_clicked())
             {
-                let lines = world_lines(g, c, survey);
                 map.remembered.insert(id, planet.id);
                 action = Some(if resp.secondary_clicked() {
-                    WorldAction::Inspect(lines.join("\n"))
+                    WorldAction::Inspect(survey.clone())
                 } else if let Some(order) = &map.world_order {
                     WorldAction::Order(match order {
                         WorldOrder::Unload(fleet, ships) => PlayerCommand::UnloadTransports {
@@ -280,7 +218,7 @@ pub fn system(
                 {
                     WorldAction::Prospects(planet.id)
                 } else {
-                    WorldAction::Inspect(lines.join("\n"))
+                    WorldAction::Inspect(survey.clone())
                 });
             }
         }

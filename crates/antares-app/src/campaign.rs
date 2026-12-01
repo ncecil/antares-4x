@@ -15,6 +15,11 @@ pub enum MenuAction {
     Setup,
     Notice(String),
 }
+enum Help {
+    Text(String),
+    Planet(Survey),
+}
+
 enum Screen {
     Colonies,
     Galaxy,
@@ -49,7 +54,7 @@ pub struct Campaign {
     occupation: super::encounter::OccupationView,
     map: StarMap,
     game_menu: GameMenu,
-    help: Option<String>,
+    help: Option<Help>,
     colonies: Colonies,
     accounts: Option<super::accounts::Account>,
     from_list: bool,
@@ -1158,8 +1163,8 @@ impl Campaign {
                                     self.screen = Screen::Colony(id);
                                     audio.cue(41);
                                 }
-                                inspector::WorldAction::Inspect(text) => {
-                                    self.help = Some(text);
+                                inspector::WorldAction::Inspect(survey) => {
+                                    self.help = Some(Help::Planet(survey));
                                     audio.cue(41);
                                 }
                                 inspector::WorldAction::Close => audio.cue(40),
@@ -1212,7 +1217,7 @@ impl Campaign {
                 if let Some((ctrl, right)) = control {
                     use Control::*;
                     if right {
-                        self.help = Some(ctrl.help().into());
+                        self.help = Some(Help::Text(ctrl.help().into()));
                     } else {
                         if !matches!(ctrl, Turn(_)) {
                             audio.cue(
@@ -1264,7 +1269,7 @@ impl Campaign {
                                 if let Ok(s) =
                                     self.game.empire_summary(c, self.game.player_empire())
                                 {
-                                    self.help = Some(if ctrl == Command {
+                                    self.help = Some(Help::Text(if ctrl == Command {
                                         format!(
                                             "Command points\n{}",
                                             super::accounts::command_summary(&self.game, c, a, &s)
@@ -1274,7 +1279,7 @@ impl Campaign {
                                             "Food balance\n{}",
                                             super::accounts::food_summary(&self.game, c, a, &s)
                                         )
-                                    });
+                                    }));
                                 }
                             }
                         }
@@ -1388,7 +1393,11 @@ impl Campaign {
         {
             self.accounts = None;
         }
-        if let Some(message) = &self.help {
+        if let Some(Help::Planet(survey)) = &self.help {
+            if inspector::planet_details(ctx, &self.game, c, a, survey) {
+                self.help = None;
+            }
+        } else if let Some(Help::Text(message)) = &self.help {
             let (title, body) = message.split_once('\n').unwrap_or(("Galaxy help", message));
             if matches!(title, "Food balance" | "Command points") {
                 if super::news::strategic_notice(

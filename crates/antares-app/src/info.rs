@@ -1,4 +1,4 @@
-use crate::{art::*, info_library::Library, management::*};
+use crate::{art::*, hints::HoverHint, info_library::Library, management::*};
 use antares_sim::*;
 use eframe::egui::*;
 use std::collections::VecDeque;
@@ -571,7 +571,7 @@ fn statistics(
             ScrollArea::vertical().show(&mut content, |ui| {
                 let h = (p.rect.height() * 0.025).clamp(12., 21.);
                 let read = |ui: &mut Ui, text: &str, ink| {
-                    crate::management::read_lines(ui, &a.text.large, text, h, ink, Align::Min);
+                    crate::management::read_lines(ui, &a.text.large, text, h, ink, Align::Min)
                 };
                 read(
                     ui,
@@ -579,58 +579,63 @@ fn statistics(
                     Color32::from_rgb(r.max(75), green.max(90), b.max(84)),
                 );
                 let shade = Color32::from_rgb(143, 185, 149);
-                read(ui, &format!("{:?} · {status}", race.government), shade);
-                read(
-                    ui,
-                    &format!("{:?} diet · {:?} gravity", race.diet, race.gravity),
-                    shade,
-                );
-                for (name, bonus) in [
-                    ("Population growth", race.growth_bonus_pct),
-                    ("Research", race.research_bonus),
-                    ("Industry", race.production_bonus),
+                let term = |ui: &mut Ui, name: &str, effect: &str| {
+                    read(ui, name, shade).hint(|| format!("{name}\n{effect}"));
+                };
+                let government = match race.government {
+                    Government::Feudal => "Ships cost less to build, but scientists generate fewer research points.",
+                    Government::Dictatorship => "Barracks help maintain morale, and the government gives defending spies a bonus.",
+                    Government::Democracy => "Scientists generate more research and residents generate more income.",
+                    Government::Unification => "Farmers and workers produce more. Their output is unaffected by morale.",
+                };
+                term(ui, &format!("{:?} · {status}", race.government), government);
+                let diet = match race.diet {
+                    Diet::Organic => "Organic residents consume food each turn.",
+                    Diet::Cybernetic => "Cybernetic residents consume both food and industrial production.",
+                    Diet::Lithovore => "Lithovores consume minerals. They need no farmed food and cannot work as farmers.",
+                };
+                let gravity = match race.gravity {
+                    Gravity::Normal => "Normal-gravity residents lose output on low- and high-gravity worlds.",
+                    Gravity::Low => "Low-gravity residents lose output on heavier worlds and fight at −10 in ground combat.",
+                    Gravity::High => "High-gravity residents work heavy worlds without a gravity penalty, and their troops can take an extra hit.",
+                };
+                read(ui, &format!("{:?} diet · {:?} gravity", race.diet, race.gravity), shade)
+                    .hint(|| format!("{diet}\n{gravity}"));
+                for (name, bonus, effect) in [
+                    ("Population growth", race.growth_bonus_pct, "Percentage modifier to this species’ population growth."),
+                    ("Research", race.research_bonus, "Changes the research points each scientist produces per turn."),
+                    ("Industry", race.production_bonus, "Changes the production points each worker produces per turn."),
+                    ("Ship defense", race.rating(c, 6), "Changes how easily enemy beam weapons can hit this empire’s ships."),
+                    ("Ship attack", race.rating(c, 7), "Changes how accurately this empire’s ships fire beam weapons."),
+                    ("Ground combat", race.rating(c, 8), "Changes troop strength when attacking or defending a colony."),
+                    ("Spying", race.rating(c, 9), "Modifies the effectiveness of agents on espionage missions and on defense."),
                 ] {
                     if bonus != 0 {
-                        read(ui, &format!("{name} {bonus:+}"), shade);
+                        term(ui, &format!("{name} {bonus:+}"), effect);
                     }
                 }
-                for (i, name) in ["Ship defense", "Ship attack", "Ground combat", "Spying"]
-                    .iter()
-                    .enumerate()
-                {
-                    let bonus = race.rating(c, 6 + i);
-                    if bonus != 0 {
-                        read(ui, &format!("{name} {bonus:+}"), shade);
-                    }
-                }
-                for (i, name) in [
-                    (19, "Repulsive"),
-                    (20, "Charismatic"),
-                    (25, "Telepathic"),
-                    (26, "Lucky"),
-                    (27, "Omniscient"),
-                    (28, "Stealthy ships"),
-                    (29, "Trans-Dimensional"),
-                ] {
-                    if race.trait_levels[i] > 0 {
-                        read(ui, name, shade);
-                    }
-                }
-                for (on, name) in [
-                    (race.aquatic, "Aquatic"),
-                    (race.tolerant, "Tolerant"),
-                    (race.subterranean, "Subterranean"),
-                    (race.creative, "Creative"),
-                    (race.uncreative, "Uncreative"),
-                    (race.warlord, "Warlord"),
-                    (race.fantastic_traders, "Fantastic Traders"),
-                    (race.rich_home, "Rich Home World"),
-                    (race.large_home, "Large Home World"),
-                    (race.trait_levels[15] < 0, "Poor Home World"),
-                    (race.artifact_home, "Artifacts Home World"),
+                for (on, name, effect) in [
+                    (race.trait_levels[19] > 0, "Repulsive", "Other empires restrict diplomatic audiences and the agreements they will consider."),
+                    (race.trait_levels[20] > 0, "Charismatic", "Other empires are more receptive to diplomacy, and officers are easier to recruit."),
+                    (race.trait_levels[25] > 0, "Telepathic", "A fleet with a cruiser or larger warship can take control of an eligible colony by mind control."),
+                    (race.trait_levels[26] > 0, "Lucky", "Luck affects which empires are targeted by random events and Antaran raids."),
+                    (race.trait_levels[27] > 0, "Omniscient", "Reveals distant systems and fleets beyond ordinary scanner range."),
+                    (race.trait_levels[28] > 0, "Stealthy ships", "Enemy scanners have more difficulty detecting this empire’s ships."),
+                    (race.trait_levels[29] > 0, "Trans-Dimensional", "Ships travel faster between stars and maneuver faster in combat."),
+                    (race.aquatic, "Aquatic", "Wet climates can support more residents and yield more food for these farmers."),
+                    (race.tolerant, "Tolerant", "Colonies can support more residents in harsh climates and spend less production on pollution cleanup."),
+                    (race.subterranean, "Subterranean", "Underground settlements add 2 million to a tiny world’s capacity, up to 10 million on a huge world. Ground troops gain +10 when defending a colony."),
+                    (race.creative, "Creative", "Completing a research field grants every eligible technology in that field. Choosing one project also earns its alternatives."),
+                    (race.uncreative, "Uncreative", "In most research fields, only one eligible technology is offered to this empire."),
+                    (race.warlord, "Warlord", "Colonies provide extra command points to support a larger fleet."),
+                    (race.fantastic_traders, "Fantastic Traders", "Trade brings in more income for the empire."),
+                    (race.rich_home, "Rich Home World", "The empire starts on a mineral-rich planet, where each worker produces more industry."),
+                    (race.large_home, "Large Home World", "The empire starts on a larger planet with room for more residents."),
+                    (race.trait_levels[15] < 0, "Poor Home World", "The empire starts on a mineral-poor planet, where each worker produces less industry."),
+                    (race.artifact_home, "Artifacts Home World", "Ancient artifacts increase the research output of scientists on the home world."),
                 ] {
                     if on {
-                        read(ui, name, shade);
+                        term(ui, name, effect);
                     }
                 }
             });

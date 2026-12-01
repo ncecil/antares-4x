@@ -459,7 +459,7 @@ pub(crate) fn read_lines(
     height: f32,
     ink: Color32,
     align: Align,
-) {
+) -> Response {
     let width = ui.available_width();
     let lines = font.lines(ui.painter(), text, height, width);
     let step = height * 1.14;
@@ -470,6 +470,7 @@ pub(crate) fn read_lines(
         let row = Rect::from_min_size(rect.min + vec2(0., step * i as f32), vec2(width, step));
         font.paint_plain(ui.painter(), row, line, height, ink, align);
     }
+    response
 }
 
 pub fn notice(ctx: &Context, a: &Art, id: &str, title: &str, body: &str) -> bool {
