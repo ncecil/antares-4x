@@ -26,7 +26,6 @@ fn texture(ctx: &Context, name: &str, bytes: &[u8]) -> TextureHandle {
 pub(super) enum Cap {
     Switch,
     Deck,
-    Turn,
     Game,
 }
 impl Cap {
@@ -34,7 +33,6 @@ impl Cap {
         let (left, width, height) = match self {
             Self::Switch => (0., 78., 41.),
             Self::Deck => (78., 90., 60.),
-            Self::Turn => (168., 103., 60.),
             Self::Game => (271., 76., 21.),
         };
         Rect::from_min_max(

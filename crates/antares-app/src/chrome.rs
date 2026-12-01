@@ -3,6 +3,7 @@ mod console_frame;
 pub mod inscriptions;
 pub mod keys;
 pub mod orbital;
+mod roller;
 pub use console_frame::readout;
 
 use crate::art::AMBER;
@@ -18,6 +19,7 @@ const PHASES: usize = 4;
 pub struct Chrome {
     pages: [TextureHandle; 2],
     frame: console_frame::FrameArt,
+    roller: roller::Roller,
     orbital: TextureHandle,
     /// First solid row of the low sill, sampled from its actual rendered silhouette.
     low_edge: Vec<u8>,
@@ -52,6 +54,7 @@ impl Chrome {
             pages,
             low_edge,
             frame: console_frame::FrameArt::new(ctx),
+            roller: roller::Roller::new(ctx),
             orbital: orbital::load(ctx),
         }
     }
@@ -75,36 +78,14 @@ impl Chrome {
         }
     }
 
-    pub fn turn_key(&self, ui: &mut Ui, foot: Rect, label: &str) -> Response {
-        let hit = Rect::from_min_max(
-            foot.lerp_inside(vec2(0.13, 0.16)),
-            foot.lerp_inside(vec2(0.84, 0.82)),
-        );
-        pressure_key(
-            ui,
-            ui.id().with("end turn"),
-            hit,
-            label,
-            false,
-            |p, phase, tint, hover| {
-                let source = if phase == 0 {
-                    Rect::from_min_size(pos2(MAP_WIDTH, 0.), vec2(103., DECK_HEIGHT))
-                } else {
-                    patch(6, phase, false)
-                };
-                self.paint(p, foot, source, tint);
-                keys::reflect(p, foot, keys::Cap::Turn, hover);
-                let center = foot.lerp_inside(vec2(0.525, 0.45 + 0.012 * phase as f32));
-                keys::legend(
-                    p,
-                    Rect::from_center_size(center, hit.size() * 0.8),
-                    "TURN",
-                    foot.height() * 0.25,
-                    phase >= 2,
-                    tint,
-                );
-            },
-        )
+    pub fn turn_key(
+        &self,
+        ui: &mut Ui,
+        foot: Rect,
+        action: crate::console::TurnAction,
+        animate: bool,
+    ) -> Response {
+        self.roller.key(ui, foot, action, animate)
     }
 
     pub fn workstation_plate(&self, painter: &Painter, area: Rect) {

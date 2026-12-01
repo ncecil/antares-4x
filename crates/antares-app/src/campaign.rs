@@ -1,5 +1,5 @@
 use super::colonies::{self, Colonies};
-use super::console::{self, Control, GameMenu};
+use super::console::{self, Control, GameMenu, TurnAction};
 use super::reports::{self, Summary};
 use super::{art::*, colony, construction::Construction, inspector, map::StarMap, research};
 use antares_sim::*;
@@ -21,6 +21,23 @@ enum Screen {
     Colony(ColonyId),
     Build(Box<Construction>),
 }
+#[derive(Clone, Copy)]
+enum YardOrigin {
+    Galaxy,
+    Colonies,
+    Colony,
+}
+
+impl YardOrigin {
+    fn return_to(self, colony: ColonyId) -> Screen {
+        match self {
+            Self::Galaxy => Screen::Galaxy,
+            Self::Colonies => Screen::Colonies,
+            Self::Colony => Screen::Colony(colony),
+        }
+    }
+}
+
 pub struct Campaign {
     arrival_ships: VecDeque<(ShipId, StarId)>,
     founding: Option<super::founding::Founding>,
@@ -36,7 +53,7 @@ pub struct Campaign {
     colonies: Colonies,
     accounts: Option<super::accounts::Account>,
     from_list: bool,
-    queue_from_list: bool,
+    yard_origin: YardOrigin,
     screen: Screen,
     prospects: Option<super::prospects::Prospects>,
     detail: Option<ShipId>,
@@ -53,7 +70,6 @@ pub struct Campaign {
     emissaries: VecDeque<EmpireId>,
     first_contacts: VecDeque<EmpireId>,
     deferred_bases: std::collections::BTreeSet<ColonyId>,
-    empty_yards: VecDeque<ColonyId>,
     quiet_since: Option<std::time::Instant>,
     officers: Option<super::officers::Personnel>,
     officer_offer: Option<super::officers::Offer>,
@@ -68,7 +84,14 @@ pub struct Campaign {
 }
 impl Campaign {
     pub fn slot_backdrop(&mut self, ctx: &Context, c: &ContentRegistry, a: &Art) {
-        console::status_rail(ctx, &self.game, c, &a.chrome, false);
+        console::status_rail(
+            ctx,
+            &self.game,
+            c,
+            &a.chrome,
+            false,
+            self.map.prefs.animations,
+        );
         CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
             ui.disable();
             console::galaxy(ui, &mut self.map, &self.game, c, a, &mut None);
@@ -219,7 +242,7 @@ impl Campaign {
             diplomacy: None,
             accounts: None,
             from_list: false,
-            queue_from_list: false,
+            yard_origin: YardOrigin::Colony,
             screen: Screen::Galaxy,
             prospects: None,
             detail: None,
@@ -236,7 +259,6 @@ impl Campaign {
             emissaries: VecDeque::new(),
             first_contacts: VecDeque::new(),
             deferred_bases: Default::default(),
-            empty_yards: VecDeque::new(),
             quiet_since: None,
             info: Default::default(),
             planet_prefs: (0, [false, false, false, false, true]),
@@ -313,30 +335,6 @@ impl Campaign {
                 if let Some(mut row) = reports::Row::new(e, &report, player) {
                     row.localize(&self.game, c, e, &report);
                     summary.rows.push(row);
-                }
-                let yard = match e {
-                    TurnEvent::BuildingCompleted { colony_id, .. } => Some(*colony_id),
-                    TurnEvent::ShipBuilt { colony_id, .. } => *colony_id,
-                    TurnEvent::ShipRefitted { colony, .. } => Some(*colony),
-                    TurnEvent::ColonyReport {
-                        colony,
-                        report:
-                            ColonyReport::Freight(_)
-                            | ColonyReport::HousingEnded
-                            | ColonyReport::Construction(_),
-                        ..
-                    } => Some(*colony),
-                    _ => None,
-                };
-                if let Some(id) = yard
-                    && self
-                        .game
-                        .colonies()
-                        .get(&id)
-                        .is_some_and(|col| col.owner == player && col.build_queue.is_empty())
-                    && !self.empty_yards.contains(&id)
-                {
-                    self.empty_yards.push_back(id);
                 }
             }
         }
@@ -552,7 +550,14 @@ impl Campaign {
                     || super::news::installed_story(a, &self.game, first).is_none()))
                 || first.scene == Some(NewsScene::RaidMovie);
             if on_map {
-                console::status_rail(ctx, &self.game, c, &a.chrome, false);
+                console::status_rail(
+                    ctx,
+                    &self.game,
+                    c,
+                    &a.chrome,
+                    false,
+                    self.map.prefs.animations,
+                );
                 CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
                     ui.add_enabled_ui(false, |ui| {
                         console::galaxy(ui, &mut self.map, &self.game, c, a, &mut None);
@@ -798,7 +803,14 @@ impl Campaign {
             if let Some(founding) = &mut self.founding {
                 self.quiet_since = None;
                 if !founding.has_landing() {
-                    console::status_rail(ctx, &self.game, c, &a.chrome, false);
+                    console::status_rail(
+                        ctx,
+                        &self.game,
+                        c,
+                        &a.chrome,
+                        false,
+                        self.map.prefs.animations,
+                    );
                     CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
                         ui.add_enabled_ui(false, |ui| {
                             console::galaxy(ui, &mut self.map, &self.game, c, a, &mut None);
@@ -926,6 +938,7 @@ impl Campaign {
         }
         self.battlefield = Default::default();
         let mut command = None;
+        let mut turn_shortcut = None;
         let mut action = None;
         let key = |key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key));
         let reports_ready = self.officer_offer.is_none()
@@ -952,17 +965,6 @@ impl Campaign {
             self.diplomacy = Some(super::diplomacy::Races::incoming(other, incident));
             ctx.request_repaint();
             return None;
-        }
-        if reports_ready
-            && self.surveys.is_empty()
-            && self.summary.is_none()
-            && let Some(id) = self.empty_yards.pop_front()
-            && let Some(col) = self.game.colonies().get(&id)
-            && col.owner == self.game.player_empire()
-            && col.build_queue.is_empty()
-        {
-            self.queue_from_list = false;
-            self.screen = Screen::Build(Box::new(Construction::new(col)));
         }
         if self.officer_offer.is_none()
             && self.summary.is_none()
@@ -995,8 +997,7 @@ impl Campaign {
                     return None;
                 }
                 self.screen = match &self.screen {
-                    Screen::Build(_) if self.queue_from_list => Screen::Colonies,
-                    Screen::Build(d) => Screen::Colony(d.colony),
+                    Screen::Build(d) => self.yard_origin.return_to(d.colony),
                     Screen::Colony(_) if self.from_list => Screen::Colonies,
                     Screen::Colonies => Screen::Galaxy,
                     Screen::Colony(_) => Screen::Galaxy,
@@ -1060,9 +1061,15 @@ impl Campaign {
                         )
                     })
                 })
-                && (key(Key::Space) || (!ctx.memory(|m| m.focused().is_some()) && key(Key::Enter)))
+                && (ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::Space))
+                    || key(Key::Space)
+                    || (!ctx.memory(|m| m.focused().is_some()) && key(Key::Enter)))
             {
-                command = Some(PlayerCommand::EndTurn);
+                turn_shortcut = Some(if ctx.input(|i| i.modifiers.shift) {
+                    TurnAction::End
+                } else {
+                    TurnAction::next(&self.game, c)
+                });
             }
         }
         let mut visit = None;
@@ -1091,7 +1098,7 @@ impl Campaign {
                         self.screen = Screen::Colony(id);
                     }
                     Some(colonies::Action::Queue(id)) => {
-                        self.queue_from_list = true;
+                        self.yard_origin = YardOrigin::Colonies;
                         self.screen =
                             Screen::Build(Box::new(Construction::new(&self.game.colonies()[&id])));
                     }
@@ -1100,7 +1107,6 @@ impl Campaign {
             }
             Screen::Galaxy => {
                 self.from_list = false;
-                self.queue_from_list = false;
                 let active = self.officer_offer.is_none()
                     && self.game.encounter().is_none()
                     && self.summary.is_none()
@@ -1126,7 +1132,8 @@ impl Campaign {
                         ctx.request_repaint_after(std::time::Duration::from_millis(50));
                     }
                 }
-                let mut control = console::status_rail(ctx, &self.game, c, &a.chrome, active);
+                let mut control =
+                    console::status_rail(ctx, &self.game, c, &a.chrome, active, prefs.animations);
                 CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
                     ui.add_enabled_ui(active, |ui| {
                         let (cue, deck_action) =
@@ -1219,13 +1226,16 @@ impl Campaign {
                     .flatten();
                 let control = control
                     .map(|(k, r)| (k, r.secondary_clicked()))
-                    .or(key_control.map(|k| (k, false)));
+                    .or(key_control.map(|k| (k, false)))
+                    .or(turn_shortcut
+                        .filter(|_| active)
+                        .map(|t| (Control::Turn(t), false)));
                 if let Some((ctrl, right)) = control {
                     use Control::*;
                     if right {
                         self.help = Some(ctrl.help().into());
                     } else {
-                        if ctrl != Turn {
+                        if !matches!(ctrl, Turn(_)) {
                             audio.cue(
                                 if matches!(
                                     ctrl,
@@ -1239,7 +1249,18 @@ impl Campaign {
                         }
                         match ctrl {
                             Game => self.game_menu.open = true,
-                            Turn => command = Some(PlayerCommand::EndTurn),
+                            Turn(TurnAction::End) => command = Some(PlayerCommand::EndTurn),
+                            Turn(TurnAction::Research) => {
+                                audio.cue(41);
+                                self.research = true;
+                            }
+                            Turn(TurnAction::Production(id)) => {
+                                audio.cue(41);
+                                self.yard_origin = YardOrigin::Galaxy;
+                                self.screen = Screen::Build(Box::new(Construction::new(
+                                    &self.game.colonies()[&id],
+                                )));
+                            }
                             Colonies => open_list = true,
                             Planets => {
                                 let mut view = super::prospects::Prospects::default();
@@ -1332,7 +1353,7 @@ impl Campaign {
                         audio.cue(41);
                     }
                     Some(colony::ColonyAction::Change) => {
-                        self.queue_from_list = false;
+                        self.yard_origin = YardOrigin::Colony;
                         self.surface.residents.clear();
                         self.screen =
                             Screen::Build(Box::new(Construction::new(&self.game.colonies()[&id])))
@@ -1357,11 +1378,7 @@ impl Campaign {
                     ));
                 }
                 if done {
-                    self.screen = if self.queue_from_list {
-                        Screen::Colonies
-                    } else {
-                        Screen::Colony(draft.colony)
-                    };
+                    self.screen = self.yard_origin.return_to(draft.colony);
                 }
             }
         }
@@ -1592,11 +1609,7 @@ impl Campaign {
                         self.map.close_fleet();
                     }
                     if let Some(id) = build {
-                        self.screen = if self.queue_from_list {
-                            Screen::Colonies
-                        } else {
-                            Screen::Colony(id)
-                        };
+                        self.screen = self.yard_origin.return_to(id);
                     }
                     let advanced = self.game.turn() != before;
                     self.prepare_reports(c, prefs, &events, advanced);
@@ -1625,7 +1638,7 @@ impl Campaign {
                         && !prefs.wait
                         && self.surveys.is_empty()
                         && self.emissaries.is_empty()
-                        && self.empty_yards.is_empty()
+                        && TurnAction::next(&self.game, c) == TurnAction::End
                         && !self.foreign_fleet_at_colony(c)
                         && !events.iter().any(|event| {
                             matches!(

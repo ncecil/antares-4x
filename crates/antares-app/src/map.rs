@@ -540,8 +540,16 @@ impl StarMap {
             }
             let zoom = self.zoom.log(1.5).round().clamp(0., 3.) as usize;
             let icon = a.fleet_marker(g.empires()[&f.owner].color_rgb, zoom);
-            let marker = Rect::from_center_size(at, icon.size_vec2() * (rect.height() / 420.));
+            let unit = rect.height() / 420.;
+            let marker = Rect::from_center_size(at, icon.size_vec2() * unit);
             p.image(icon.id(), marker, UV, Color32::WHITE);
+            if f.owner == human.id && g.fleet_ready_for_course(c, f) {
+                let light = Rect::from_center_size(
+                    marker.center_bottom() - vec2(0., unit * 0.5),
+                    vec2(4. * unit, unit),
+                );
+                p.rect_filled(light, 0., Color32::from_rgb(217, 234, 239));
+            }
             if cursor.is_some_and(|pos| marker.contains(pos)) {
                 hit_fleets.push(f.id);
             }

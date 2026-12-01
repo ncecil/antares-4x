@@ -409,11 +409,20 @@ impl GameState {
     pub(crate) fn navigator(&self, c: &ContentRegistry, f: &Fleet) -> i32 {
         f.ships
             .iter()
-            .filter_map(|s| self.officer_at(f.owner, OfficerPost::Ship(*s)))
-            .filter_map(|o| {
+            .map(|&ship| self.ship_navigator_bonus(c, f.owner, ship))
+            .max()
+            .unwrap_or(0)
+    }
+    pub(crate) fn ship_navigator_bonus(
+        &self,
+        c: &ContentRegistry,
+        owner: EmpireId,
+        ship: ShipId,
+    ) -> i32 {
+        self.officer_at(owner, OfficerPost::Ship(ship))
+            .and_then(|o| {
                 grade(o.specialty, 8).map(|g| 1 + (self.officer_rank(c, o) - 1) / [4, 3][g])
             })
-            .max()
             .unwrap_or(0)
     }
     pub(crate) fn counterspy(&self, c: &ContentRegistry, a: EmpireId) -> i32 {

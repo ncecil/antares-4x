@@ -4330,6 +4330,35 @@ fn selected_course_refusals_preserve_the_source_fleet() {
 }
 
 #[test]
+fn fleet_ready_light_tracks_available_ships_and_departure_restrictions() {
+    let (mut g, home, _, _) = navigation_fixture();
+    let id = FleetId(0);
+    let ready = |game: &GameState| game.fleet_ready_for_course(pack(), &game.fleets[&id]);
+    let target = g.stars[&home].planets[0];
+    for ship in &g.fleets[&id].ships {
+        g.missions.insert(*ship, target);
+    }
+    assert!(!ready(&g));
+    g.add_ship(id, &pack().hulls["scout"]).unwrap();
+    assert!(ready(&g));
+    g.fleets.get_mut(&id).unwrap().returning = true;
+    assert!(!ready(&g));
+    g.fleets.get_mut(&id).unwrap().returning = false;
+    let flux = Crisis {
+        id: "hyperspace_flux".into(),
+        owner: None,
+        star: None,
+        colony: None,
+        remaining: 3,
+        initial: 3,
+        turns: 3,
+        age: 0,
+    };
+    g.galaxy_events.active.insert(flux.id.clone(), flux);
+    assert!(!ready(&g));
+}
+
+#[test]
 fn selected_transports_land_in_order_until_the_garrison_is_full() {
     let c = pack();
     let mut g = game();
@@ -4693,6 +4722,7 @@ fn communications_cover_the_ship_position_and_preserve_sister_orders() {
         destination,
     };
     run(&mut g, send(waypoint));
+    assert!(g.fleet_ready_for_course(pack(), &g.fleets[&id]));
     assert_eq!(g.selected_course(pack(), owner, id, &selected, home), Ok(0));
     run(&mut g, send(home));
     assert_eq!(g.fleets[&id].location, FleetLocation::Orbiting(home));
@@ -4704,6 +4734,7 @@ fn communications_cover_the_ship_position_and_preserve_sister_orders() {
         destination: home,
     };
     rejected(&mut g, owner, next.clone(), CommandError::OutOfContact);
+    assert!(!g.fleet_ready_for_course(pack(), &g.fleets[&id]));
     let start = g.stars[&home].position;
     for (tech, range) in [
         ("tachyon_communications", 2.),
@@ -4741,6 +4772,7 @@ fn communications_cover_the_ship_position_and_preserve_sister_orders() {
         .unwrap()
         .known_techs
         .insert("hyperspace_communications".into());
+    assert!(g.fleet_ready_for_course(pack(), &g.fleets[&id]));
     assert_eq!(g.selected_course(pack(), owner, id, &selected, home), Ok(3));
     run(&mut g, next);
     let moved = g.fleet_of(ship).unwrap().id;

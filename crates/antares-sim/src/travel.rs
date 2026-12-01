@@ -66,6 +66,19 @@ impl Fleet {
 }
 
 impl GameState {
+    /// Whether any ship here can take a movement order. Range and obstacles are
+    /// checked against the chosen destination when previewing a course.
+    pub fn fleet_ready_for_course(&self, c: &ContentRegistry, fleet: &Fleet) -> bool {
+        self.fleet_order_permission(fleet).is_ok()
+            && !self.flux_blocks(c, fleet.owner)
+            && fleet.ships.iter().any(|&ship| {
+                !self.missions.contains_key(&ship)
+                    && self.ship_movement(c, ship).is_ok_and(|(speed, _)| {
+                        speed > 0. || self.ship_navigator_bonus(c, fleet.owner, ship) > 0
+                    })
+            })
+    }
+
     pub fn fleet_order_permission(&self, fleet: &Fleet) -> Result<(), CommandError> {
         if fleet.returning {
             return Err(CommandError::Order("Fleet is under withdrawal orders"));

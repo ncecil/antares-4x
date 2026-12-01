@@ -2,10 +2,44 @@ use super::{art::*, audio::Audio, campaign::MenuAction};
 use antares_sim::*;
 use eframe::egui::*;
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TurnAction {
+    Research,
+    Production(ColonyId),
+    End,
+}
+
+impl TurnAction {
+    pub fn next(g: &GameState, c: &ContentRegistry) -> Self {
+        let empire = &g.empires()[&g.player_empire()];
+        if empire.active_research.is_none() && c.techs().values().any(|t| empire.can_research(c, t))
+        {
+            return Self::Research;
+        }
+        g.colonies()
+            .values()
+            .find(|col| {
+                col.owner == empire.id
+                    && !col.outpost
+                    && !col.auto_build
+                    && col.build_queue.is_empty()
+            })
+            .map_or(Self::End, |col| Self::Production(col.id))
+    }
+
+    pub fn help(self) -> &'static str {
+        match self {
+            Self::Research => "Choose research (Space) · Shift-click to end turn",
+            Self::Production(_) => "Choose production (Space) · Shift-click to end turn",
+            Self::End => "End turn (Space)",
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Control {
     Game,
-    Turn,
+    Turn(TurnAction),
     Colonies,
     Planets,
     Fleets,
@@ -22,7 +56,7 @@ impl Control {
     pub fn help(self) -> &'static str {
         match self {
             Self::Game => "Game menu · Save, Load, New Game and settings",
-            Self::Turn => "Advance one turn (Space)",
+            Self::Turn(action) => action.help(),
             Self::Colonies => "Colonies (C) · Visit a colony or manage its production",
             Self::Planets => "Planets (P) · Survey worlds and send civilian ships",
             Self::Fleets => "Fleets (F) · Inspect ships and manage refits",
@@ -58,13 +92,15 @@ pub fn status_rail(
     c: &ContentRegistry,
     chrome: &crate::chrome::Chrome,
     active: bool,
+    animate: bool,
 ) -> Option<(Control, Response)> {
     SidePanel::right("command rail")
         .exact_width(crate::chrome::rail_width(ctx.screen_rect()))
         .resizable(false)
         .frame(Frame::NONE)
         .show(ctx, |ui| {
-            ui.add_enabled_ui(active, |ui| rail(ui, g, c, chrome)).inner
+            ui.add_enabled_ui(active, |ui| rail(ui, g, c, chrome, animate))
+                .inner
         })
         .inner
 }
@@ -101,6 +137,7 @@ fn rail(
     g: &GameState,
     c: &ContentRegistry,
     chrome: &crate::chrome::Chrome,
+    animate: bool,
 ) -> Option<(Control, Response)> {
     use Control::*;
     let bounds = ui.max_rect();
@@ -213,9 +250,15 @@ fn rail(
     }
     ui.painter()
         .rect_filled(foot, 0., Color32::from_rgb(20, 20, 24));
-    let resp = chrome.turn_key(ui, foot, Turn.help());
+    let action = TurnAction::next(g, c);
+    let resp = chrome.turn_key(ui, foot, action, animate);
+    let clicked_action = if ui.input(|i| i.modifiers.shift) && !resp.secondary_clicked() {
+        TurnAction::End
+    } else {
+        action
+    };
     (crate::chrome::released(&resp) || resp.secondary_clicked())
-        .then_some((Turn, resp))
+        .then_some((Turn(clicked_action), resp))
         .or(result)
 }
 
@@ -444,5 +487,70 @@ impl GameMenu {
             self.open = false;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turn_action_follows_the_committed_project_after_reload() {
+        let c = ContentRegistry::load(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vanilla"),
+        )
+        .unwrap();
+        let mut g = GameState::new_game(
+            &c,
+            GalaxyConfig {
+                seed: 42,
+                size_id: "small".into(),
+                empire_count: 2,
+                player_race_id: "human".into(),
+            },
+        )
+        .unwrap();
+        let player = g.player_empire();
+        let home = g
+            .colonies()
+            .values()
+            .find(|col| col.owner == player)
+            .unwrap()
+            .id;
+        let start = g.turn();
+        assert_eq!(TurnAction::next(&g, &c), TurnAction::Research);
+        let tech_id = c
+            .techs()
+            .values()
+            .find(|tech| g.empires()[&player].can_research(&c, tech))
+            .unwrap()
+            .id
+            .clone();
+        g.apply_command(&c, player, PlayerCommand::SelectResearch { tech_id })
+            .unwrap();
+        g.apply_command(
+            &c,
+            player,
+            PlayerCommand::SetBuildQueue {
+                colony_id: home,
+                queue: vec![],
+            },
+        )
+        .unwrap();
+        assert_eq!(TurnAction::next(&g, &c), TurnAction::Production(home));
+        for project in ["housing", "trade_goods"] {
+            g.apply_command(
+                &c,
+                player,
+                PlayerCommand::SetBuildQueue {
+                    colony_id: home,
+                    queue: vec![BuildItem::Project(project.into())],
+                },
+            )
+            .unwrap();
+            g = GameState::load_from_json(&g.save_to_json().unwrap()).unwrap();
+            assert_eq!(TurnAction::next(&g, &c), TurnAction::End);
+            assert_eq!(g.turn(), start);
+        }
     }
 }

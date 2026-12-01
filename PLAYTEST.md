@@ -831,13 +831,13 @@ The developed recipe uses **Small · 2 empires · Psilon · seed 24**. Settle th
 
 | Input | Action |
 | --- | --- |
-| Left-click a star or fleet marker | Open the orbital window or fleet panel over the map. Click a planet to select it or a ship portrait to inspect it. |
+| Left-click a star or fleet marker | Open the orbital window or fleet panel over the map. A short white light below a friendly fleet means it can receive a new course. Click a planet to select it or a ship portrait to inspect it. |
 | Right-click a star with a friendly fleet selected | Set course. You can also left-click the destination and choose **Move fleet here**. The dashed fuel boundary extends from your colonies. |
 | Middle-drag, WASD or arrow keys | Pan. Right-drag also pans when a friendly fleet is unselected. |
 | Wheel, +, or − | Zoom. The wheel keeps the point under the cursor in place. |
 | Home or Fit | Fit the galaxy to the viewport. |
 | R or Research | Choose research. |
-| Space, Enter or Turn | End the turn from the map. |
+| Space, Enter or the turn roller | Open research, open the next idle colony’s build queue, or advance when the roller reads End Turn. Shift-click the roller or press Shift+Space to advance past optional choices. |
 | F10 | Write the campaign's standalone quicksave from the map. |
 | Alt+F10 | Open or close audio output controls. |
 | Escape | Close the current panel or discard the construction draft. |
