@@ -32,6 +32,10 @@ mod management;
 mod map;
 mod news;
 mod officers;
+mod orbital;
+mod orbital_belts;
+mod orbital_globes;
+mod orbital_suns;
 mod packs;
 mod preferences;
 mod prospects;
@@ -110,6 +114,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         renderer: eframe::Renderer::Glow,
         viewport: ViewportBuilder::default()
             .with_title("Antares 4X")
+            .with_icon(eframe::icon_data::from_png_bytes(include_bytes!(
+                "../assets/antares-icon.png"
+            ))?)
             .with_inner_size([1600., 900.])
             .with_min_inner_size([820., 560.]),
         ..Default::default()
@@ -522,6 +529,9 @@ impl eframe::App for Client {
         } else if let Some(campaign) = &mut self.campaign
             && !self.in_setup
         {
+            self.art
+                .orbital_clock
+                .update(ctx.input(|i| i.time), self.preferences.animations);
             let before = campaign.game.turn();
             let action = campaign.show(
                 ctx,

@@ -82,6 +82,7 @@ fn hull_textures(ctx: &Context, name: &str, frames: &[RgbaImage]) -> Vec<Texture
 }
 
 pub struct Art {
+    pub globes: crate::orbital_globes::Globes,
     pub chrome: crate::chrome::Chrome,
     context: Context,
     captured_hulls: std::cell::RefCell<BTreeMap<(usize, usize, usize), Vec<TextureHandle>>>,
@@ -157,6 +158,7 @@ pub struct Art {
     pub science_cover: antares_assets::ScienceSequence<(TextureHandle, Rect)>,
     pub scientists: Vec<TextureHandle>,
     pub panels: BTreeMap<PanelArt, TextureHandle>,
+    pub river: crate::colony::river::RiverBasin,
     pub landscapes: Vec<TextureHandle>,
     pub nebulae: Vec<[TextureHandle; 4]>,
     pub help_titles: Vec<String>,
@@ -193,7 +195,8 @@ pub struct Art {
 
     pub text: super::lettering::Typography,
     pub cursor: TextureHandle,
-    pub belts: [TextureHandle; 5],
+    pub asteroid_chips: TextureHandle,
+    pub orbital_clock: crate::orbital::OrbitalClock,
     pub system_flags: Vec<TextureHandle>,
     pub fleet_keys: BTreeMap<usize, [TextureHandle; 2]>,
     pub gas_giant: TextureHandle,
@@ -301,24 +304,23 @@ impl Art {
         };
         let map_stars =
             celestial_strip::<7>(ctx, "Map star", include_bytes!("../assets/map-stars.png"));
-        // Six spectral suns followed by the gas giant.
-        let bodies = celestial_strip::<7>(
-            ctx,
-            "System body",
-            include_bytes!("../assets/system-bodies.png"),
-        );
+        let [gas_giant] =
+            celestial_strip(ctx, "Gas giant", include_bytes!("../assets/gas-giant.png"));
         let stars = std::array::from_fn(|i| {
             let stock = a.galaxy_star_frames(i);
-            let (sun, logical) = if i == antares_sim::StarClass::BlackHole as usize {
-                (&map_stars[i], &stock[0])
+            let (sun, sun_size) = if i == antares_sim::StarClass::BlackHole as usize {
+                (
+                    map_stars[i].clone(),
+                    vec2(stock[0].width as f32, stock[0].height as f32),
+                )
             } else {
-                (&bodies[i], a.system_sun(i))
+                crate::orbital_suns::load(ctx, i)
             };
             StellarArt {
                 map: map_stars[i].clone(),
                 map_diameters: stock.iter().map(|frame| frame.width as f32).collect(),
-                sun: sun.clone(),
-                sun_size: vec2(logical.width as f32, logical.height as f32),
+                sun,
+                sun_size,
             }
         });
         Self {
@@ -679,6 +681,7 @@ impl Art {
                 .iter()
                 .map(|(&id, i)| (id, upload(format!("{id:?}"), i)))
                 .collect(),
+            river: Default::default(),
             landscapes: (0..30)
                 .map(|i| upload(format!("landscape {i}"), a.planet_thumb(i / 3, i % 3)))
                 .collect(),
@@ -723,11 +726,15 @@ impl Art {
                 .map(|(i, s)| pixel_art(format!("fleet marker {i}"), s))
                 .collect(),
             text: super::lettering::Typography::new(),
-            belts: celestial_strip(
-                ctx,
-                "Asteroid belt",
-                include_bytes!("../assets/asteroid-belts.png"),
-            ),
+            asteroid_chips: {
+                let [atlas] = celestial_strip(
+                    ctx,
+                    "Asteroid fragments",
+                    include_bytes!("../assets/asteroid-chips.png"),
+                );
+                atlas
+            },
+            orbital_clock: Default::default(),
             system_flags: a
                 .system_flags
                 .iter()
@@ -746,7 +753,8 @@ impl Art {
                     )
                 })
                 .collect(),
-            gas_giant: bodies[6].clone(),
+            globes: crate::orbital_globes::Globes::new(ctx),
+            gas_giant,
             gas_giant_size: visible_bounds(&a.gas_giant).size(),
             cursor: pixel_art("Strategic pointer".into(), &a.cursor),
             volume_bar: pixel_art("Volume level".into(), &a.volume_bar),

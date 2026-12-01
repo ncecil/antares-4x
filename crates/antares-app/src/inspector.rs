@@ -24,6 +24,25 @@ pub(crate) fn mineral_label(richness: MineralRichness) -> &'static str {
     }
 }
 
+fn surveyed_colony<'g>(
+    g: &'g GameState,
+    c: &ContentRegistry,
+    survey: &Survey,
+) -> Option<&'g Colony> {
+    let viewer = g.player_empire();
+    survey
+        .planet
+        .colony_id
+        .and_then(|id| g.colonies().get(&id))
+        .filter(|col| {
+            Some(col.owner) == survey.owner
+                && !col.outpost
+                && (col.owner == viewer
+                    || g.observes_system(viewer, survey.planet.star_id)
+                    || g.lore(c, viewer))
+        })
+}
+
 pub fn world_lines(g: &GameState, c: &ContentRegistry, survey: &Survey) -> Vec<String> {
     let p = &survey.planet;
     let viewer = g.player_empire();
@@ -48,16 +67,7 @@ pub fn world_lines(g: &GameState, c: &ContentRegistry, survey: &Survey) -> Vec<S
         );
         return lines;
     }
-    let colony = p
-        .colony_id
-        .and_then(|id| g.colonies().get(&id))
-        .filter(|col| {
-            Some(col.owner) == survey.owner
-                && !col.outpost
-                && (col.owner == viewer
-                    || g.observes_system(viewer, p.star_id)
-                    || g.lore(c, viewer))
-        });
+    let colony = surveyed_colony(g, c, survey);
     let climate = colony.map_or(p.climate, |col| g.effective_climate(col));
     lines.push(format!("{:?}, {:?}", p.size, climate));
     if let Some(col) = colony {
@@ -215,12 +225,12 @@ pub fn system(
     }
     let ring = p.area(29., 59., 288., 154.);
     if g.charted(viewer, id) {
-        let bodies = orbital_view(ui, a, g, id, ring, scale);
+        let view = orbital_view(ui, a, g, c, id, ring, map.remembered.get(&id).copied());
         let mut hover = None;
         let mut action = None;
-        for (area, survey) in &bodies {
+        for (area, survey) in &view.bodies {
             let planet = &survey.planet;
-            let resp = ui.interact(*area, ui.id().with(("world", planet.id)), Sense::click());
+            let resp = ui.interact(*area, ui.id().with(world_key(planet.id)), Sense::click());
             let hovering = resp.hovered()
                 && resp.hover_pos().is_some_and(|pos| {
                     ((pos - area.center()) / (area.size() * 0.5)).length_sq() <= 1.
@@ -228,11 +238,11 @@ pub fn system(
             if hovering {
                 crate::feedback::hover(&resp, &format!("Planet {}", planet.id.0));
             }
-            if hovering || resp.has_focus() || map.remembered.get(&id) == Some(&planet.id) {
+            if view.focus == Some(planet.id) {
                 crate::chrome::orbital::reticle(ui, *area, scale);
-            }
-            if hovering || resp.has_focus() {
-                hover = Some((*area, world_lines(g, c, survey)));
+                if hovering || resp.has_focus() {
+                    hover = Some((*area, world_lines(g, c, survey)));
+                }
             }
             if (hovering || resp.has_focus() && resp.interact_pointer_pos().is_none())
                 && (resp.clicked() || resp.secondary_clicked())
@@ -336,48 +346,60 @@ pub fn system(
     opened
 }
 
+#[derive(Default)]
+pub struct OrbitalView {
+    pub bodies: Vec<(Rect, Survey)>,
+    pub focus: Option<PlanetId>,
+}
+
+pub fn world_key(id: PlanetId) -> (&'static str, PlanetId) {
+    ("world", id)
+}
+
+/// Hover takes precedence over keyboard focus, then the selected world.
+/// Bodies are in paint order, so the front globe wins an overlap.
+fn focused_world<'a>(
+    ui: &Ui,
+    bodies: &'a [(Rect, Survey)],
+    selected: Option<PlanetId>,
+) -> Option<&'a Survey> {
+    if !ui.is_enabled() {
+        return None;
+    }
+    let pointer = ui.ctx().pointer_hover_pos();
+    let keyboard = ui.memory(|m| m.focused());
+    let hover = bodies.iter().rev().find(|(area, _)| {
+        ui.rect_contains_pointer(*area)
+            && pointer
+                .is_some_and(|pos| ((pos - area.center()) / (area.size() * 0.5)).length_sq() <= 1.)
+    });
+    hover
+        .or_else(|| {
+            bodies
+                .iter()
+                .find(|(_, s)| Some(ui.id().with(world_key(s.planet.id))) == keyboard)
+        })
+        .or_else(|| bodies.iter().find(|(_, s)| Some(s.planet.id) == selected))
+        .map(|(_, survey)| survey)
+}
+
 /// Draw surveyed bodies and return their hit areas in painting order.
 pub fn orbital_view(
     ui: &Ui,
     a: &Art,
     g: &GameState,
+    c: &ContentRegistry,
     id: StarId,
     ring: Rect,
-    scale: f32,
-) -> Vec<(Rect, Survey)> {
+    selected: Option<PlanetId>,
+) -> OrbitalView {
+    let scale = (ring.width() / 288.).min(ring.height() / 154.);
     let viewer = g.player_empire();
     let star = &g.stars()[&id];
-    let radii = [
-        (46.4, 24.2),
-        (70.4, 37.2),
-        (94.9, 50.2),
-        (119.9, 63.2),
-        (142.3, 75.1),
-    ];
-    let orbit_size = |slot: usize| {
-        let (rx, ry) = radii.get(slot).copied().unwrap_or((142.3, 75.1));
-        vec2(rx, ry) * scale
-    };
-    for planet in star
-        .planets
-        .iter()
-        .filter_map(|id| g.planet_survey(viewer, *id))
-    {
-        if planet.planet.body != Body::AsteroidBelt {
-            ui.painter().add(Shape::ellipse_stroke(
-                ring.center(),
-                orbit_size(usize::from(planet.planet.orbit)),
-                Stroke::new(1.05 * scale, Color32::from_rgb(62, 76, 114)),
-            ));
-        }
-    }
+    // Resolve focus after laying out the bodies, but paint the guide underneath them.
+    let guide = ui.painter().add(Shape::Noop);
     let center = ring.center();
-    let stellar_art = &a.stars[star.class as usize];
-    picture(
-        ui,
-        &stellar_art.sun,
-        Rect::from_center_size(center, stellar_art.sun_size * scale),
-    );
+    crate::orbital_suns::paint(ui, a, star, center, scale);
     let mut bodies = Vec::new();
     for pid in &star.planets {
         let Some(survey) = g.planet_survey(viewer, *pid) else {
@@ -385,35 +407,39 @@ pub fn orbital_view(
         };
         let planet = &survey.planet;
         let slot = usize::from(planet.orbit);
-        if planet.body == Body::AsteroidBelt
-            && let Some(belt) = a.belts.get(slot)
-        {
-            picture(ui, belt, ring);
+        if planet.body == Body::AsteroidBelt {
+            crate::orbital_belts::paint(ui, a, planet, center, scale);
             continue;
         }
         let phase = (u64::from(g.turn()) + 34999 + u64::from(id.0) * 7) * 5311;
         let angle = ((phase / (150 + 100 * slot as u64 + u64::from(id.0))) % 360) as f32;
-        let point =
-            center + orbit_size(slot) * vec2(angle.to_radians().cos(), -angle.to_radians().sin());
-        let tex = match planet.body {
-            Body::Planet => &a.planets[planet.climate as usize * 5 + planet.size as usize],
-            Body::GasGiant => &a.gas_giant,
-            Body::AsteroidBelt => &a.colony_planets[51],
-        };
+        let point = center
+            + crate::orbital::radii(planet.orbit)
+                * scale
+                * vec2(angle.to_radians().cos(), -angle.to_radians().sin());
+        let climate =
+            surveyed_colony(g, c, &survey).map_or(planet.climate, |col| g.effective_climate(col));
         let logical_size = if planet.body == Body::GasGiant {
             a.gas_giant_size
         } else {
-            tex.size_vec2()
+            a.planets[climate as usize * 5 + planet.size as usize].size_vec2()
         };
         let area = Rect::from_center_size(point, logical_size * scale);
-        bodies.push((area, tex, survey));
+        bodies.push((area, climate, survey));
     }
     bodies.sort_by(|l, r| l.0.top().total_cmp(&r.0.top()));
-    bodies
+    let bodies: Vec<_> = bodies
         .into_iter()
-        .map(|(rect, tex, survey)| {
+        .map(|(rect, climate, survey)| {
             let area = &rect;
-            picture(ui, tex, *area);
+            a.globes.paint(
+                ui,
+                &survey.planet,
+                climate,
+                rect,
+                center,
+                a.orbital_clock.sample(ui),
+            );
             if let Some(owner) = survey.owner {
                 let flag = &a.system_flags
                     [Art::livery(g.empires()[&owner].color_rgb) + 8 * usize::from(survey.outpost)];
@@ -428,5 +454,13 @@ pub fn orbital_view(
             }
             (rect, survey)
         })
-        .collect()
+        .collect();
+    let focus = focused_world(ui, &bodies, selected).map(|survey| {
+        ui.painter().set(
+            guide,
+            crate::orbital::focus_guide(center, survey.planet.orbit, scale),
+        );
+        survey.planet.id
+    });
+    OrbitalView { bodies, focus }
 }

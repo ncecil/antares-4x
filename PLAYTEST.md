@@ -8,7 +8,7 @@ Run `cargo run -p antares-app` from the repository and load or start a campaign.
 
 Hold Game, drag off, then press it again and release inside to open the menu. Right-click a monitor for its help and left-click Treasury, Freighters or Research to open the corresponding view. Compare the displayed values before and after Turn. Check the date and readouts at the smallest window size.
 
-Click a charted star. Drag the orbital viewer by its title, hover a planet to read its survey card, then right-click it for details. Click an owned world to enter its colony or a fleet in the tray to inspect its ships. Hold Close and drag off to cancel, then release inside to dismiss. Try an uncharted system and resize the window while it is open.
+Click a charted star. Follow a coastline or cloud band for ten seconds to see a full rotation while the bright side faces the sun. In a system with an asteroid belt, watch a few flecks drift past a planet. Watch the light around the sun’s steady core. Blue has short wind filaments, while Yellow and Red have a quiet glow. Toggle **Game → Settings → Animations** to pause the sun, planets and belt together, then enable it to resume. Drag the orbital viewer by its title, hover or Tab to a planet to see its orbit and survey card, then right-click it for details. Click an owned world to enter its colony or a fleet in the tray to inspect its ships. Hold Close and drag off to cancel, then release inside to dismiss. Try an uncharted system and resize the window while it is open.
 
 Visit an owned colony and open its production queue. Add an offer, toggle Repeat Build and cancel. Reopen the queue and confirm the draft was discarded. Try again with Accept and verify the queue and latched option persist.
 

@@ -603,14 +603,7 @@ impl Personnel {
             star = Some(id);
             label = g.stars()[&id].name.clone();
             let r = p.area(310., 25., 308., 163.);
-            crate::inspector::orbital_view(
-                ui,
-                a,
-                g,
-                id,
-                r,
-                (r.height() / 154.).min(r.width() / 288.),
-            );
+            crate::inspector::orbital_view(ui, a, g, c, id, r, None);
             if plate(ui, r, ("officer system", id), "Assign to this system")
                 .on_hover_text(format!("Assign to {label}"))
                 .activated()

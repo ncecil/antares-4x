@@ -118,29 +118,30 @@ pub fn show(
                         }
                     }
                 });
-            let bodies = if g.is_antares(t) {
-                vec![]
+            let view = if g.is_antares(t) {
+                crate::inspector::OrbitalView::default()
             } else {
                 crate::inspector::orbital_view(
                     ui,
                     a,
                     g,
+                    c,
                     t.star,
                     p.area(29., 59., 288., 154.),
-                    scale,
+                    None,
                 )
             };
             let mut chosen = None;
             let mut hover = None;
-            for (area, survey) in &bodies {
+            for (area, survey) in &view.bodies {
                 if let Some(target) = targets.iter().find(|t| t.planet == Some(survey.planet.id)) {
                     let hit = plate(
                         ui,
                         *area,
-                        ("attack world", survey.planet.id),
+                        crate::inspector::world_key(survey.planet.id),
                         &g.planet_name(survey.planet.id, false),
                     );
-                    if hit.hovered() || hit.has_focus() {
+                    if view.focus == Some(survey.planet.id) {
                         crate::chrome::orbital::reticle(ui, *area, scale);
                         hover = Some((*area, crate::inspector::world_lines(g, c, survey)));
                     }
@@ -173,7 +174,7 @@ pub fn show(
                                 .unwrap_or_else(|| g.combatant_name(target.defender).to_owned());
                             if let Some(planet) = target.planet {
                                 // A colony occupies its orbit. Its dock must never impersonate a defending fleet.
-                                if !bodies.iter().any(|(_, s)| s.planet.id == planet)
+                                if !view.bodies.iter().any(|(_, s)| s.planet.id == planet)
                                     && action_key(ui, a, &label, true).clicked()
                                 {
                                     chosen = Some(*target);

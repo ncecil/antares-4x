@@ -101,7 +101,7 @@ impl Preferences {
             (
                 "Animations",
                 &mut self.animations,
-                "Animate illustrated report scenes.",
+                "Animate stars, planets, and asteroid belts in orbital views, plus illustrated reports.",
             ),
             (
                 "Auto select colony",

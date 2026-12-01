@@ -2,6 +2,7 @@ use super::art::*;
 use antares_sim::*;
 use eframe::egui::*;
 
+pub(crate) mod river;
 mod scene;
 pub use scene::Surface;
 
@@ -28,7 +29,11 @@ pub fn surface(
     let planet = &g.planets()[&colony.planet_id];
     let terrain = g.effective_climate(colony) as usize * 3 + usize::from(planet.variant) % 3;
     a.panel(ui, PanelArt::ColonySky, p.rect);
-    picture(ui, &a.landscapes[terrain], p.rect);
+    if river::RiverBasin::applies(terrain) {
+        a.river.paint(ui.painter(), ui.max_rect(), p, colony);
+    } else {
+        picture(ui, &a.landscapes[terrain], p.rect);
+    }
     match surface.draw(ui, a, c, colony, terrain) {
         Ok(Some(action)) => return Some(action),
         Ok(None) => {}
@@ -196,16 +201,20 @@ pub fn surface(
                             vec2(strip.width() - 3., strip.height() / 5.),
                             Sense::click(),
                         );
-                        let image = match world.body {
-                            Body::Planet => &a.planets[climate as usize * 5 + world.size as usize],
-                            Body::GasGiant => &a.gas_giant,
-                            Body::AsteroidBelt => &a.belts[0],
-                        };
-                        fitted(
-                            ui,
-                            image,
-                            Rect::from_min_size(rect.min, Vec2::splat(rect.height())),
-                        );
+                        let icon = Rect::from_min_size(rect.min, Vec2::splat(rect.height()));
+                        match world.body {
+                            Body::Planet => fitted(
+                                ui,
+                                &a.planets[climate as usize * 5 + world.size as usize],
+                                icon,
+                            ),
+                            Body::GasGiant => fitted(ui, &a.gas_giant, icon),
+                            Body::AsteroidBelt => {
+                                let scale = icon.width()
+                                    / (2. * (crate::orbital::radii(world.orbit).x + 5.));
+                                crate::orbital_belts::paint(ui, a, world, icon.center(), scale);
+                            }
+                        }
                         let label =
                             Rect::from_min_max(rect.min + vec2(rect.height() + 2., 0.), rect.max);
                         let mut top = label;
