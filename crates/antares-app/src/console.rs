@@ -1,4 +1,5 @@
 use super::{art::*, audio::Audio, campaign::MenuAction};
+use crate::hints::HoverHint;
 use antares_sim::*;
 use eframe::egui::*;
 
@@ -79,18 +80,28 @@ pub fn face(
     frames: &[TextureHandle; 2],
     label: &str,
 ) -> Response {
+    face_response(ui, hit, painted, frames, label).on_hover_text(label)
+}
+
+pub fn face_response(
+    ui: &mut Ui,
+    hit: Rect,
+    painted: Rect,
+    frames: &[TextureHandle; 2],
+    label: &str,
+) -> Response {
     let response = ui.interact(hit, ui.id().with(label), Sense::click());
     crate::feedback::hover(&response, label);
     crate::chrome::keys::framed(ui.painter(), painted, &response, frames, label, false);
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), label));
-    response.on_hover_text(label)
+    response
 }
 
 pub fn status_rail(
     ctx: &Context,
     g: &GameState,
     c: &ContentRegistry,
-    chrome: &crate::chrome::Chrome,
+    a: &Art,
     active: bool,
     animate: bool,
 ) -> Option<(Control, Response)> {
@@ -99,7 +110,7 @@ pub fn status_rail(
         .resizable(false)
         .frame(Frame::NONE)
         .show(ctx, |ui| {
-            ui.add_enabled_ui(active, |ui| rail(ui, g, c, chrome, animate))
+            ui.add_enabled_ui(active, |ui| rail(ui, g, c, a, animate))
                 .inner
         })
         .inner
@@ -136,7 +147,7 @@ fn rail(
     ui: &mut Ui,
     g: &GameState,
     c: &ContentRegistry,
-    chrome: &crate::chrome::Chrome,
+    a: &Art,
     animate: bool,
 ) -> Option<(Control, Response)> {
     use Control::*;
@@ -145,9 +156,18 @@ fn rail(
         pos2(bounds.left(), bounds.bottom() - bounds.width() * 60. / 103.),
         bounds.max,
     );
-    let tower = chrome.instrument_tower(ui, Rect::from_min_max(bounds.min, foot.right_top()));
+    let tower = a
+        .chrome
+        .instrument_tower(ui, Rect::from_min_max(bounds.min, foot.right_top()));
     let mut result = None;
     crate::chrome::readout(ui, tower.date(), &format!("{:.1}", g.stardate()), "", false);
+    ui.interact(tower.date(), ui.id().with("stardate"), Sense::hover())
+        .hint(|| {
+            format!(
+                "Stardate {:.1}. Each turn advances the date by 0.1.",
+                g.stardate()
+            )
+        });
     // Keep the readouts inside the glass. Rows are numbered upward from the bottom.
     let line = |monitor, row: usize, value: String, suffix: String, warning| {
         let bay = tower.monitor(monitor);
@@ -197,13 +217,16 @@ fn rail(
             format!(" ({})", e.freight),
             free < 0,
         );
-        if let Some(tech) = e.active_research.as_ref().and_then(|id| c.techs().get(id)) {
-            let turns = s.active_research_turns;
-            let chance = breakthrough_chance(
+        let research = e.active_research.as_ref().and_then(|id| c.techs().get(id));
+        let chance = research.map_or(0, |tech| {
+            breakthrough_chance(
                 e.research_cost(c, tech),
                 e.research_progress,
                 s.research_per_turn,
-            );
+            )
+        });
+        if research.is_some() {
+            let turns = s.active_research_turns;
             if chance > 0 {
                 line(
                     4,
@@ -234,15 +257,26 @@ fn rail(
             .enumerate()
         {
             let hit = tower.monitor(i);
-            let help = if key == Research {
-                e.active_research
-                    .as_ref()
-                    .and_then(|id| c.techs().get(id))
-                    .map_or_else(|| key.help().into(), |t| format!("Research: {}", t.name))
-            } else {
-                key.help().into()
-            };
-            let resp = plate(ui, hit, i, &help).on_hover_text(help);
+            let resp = plate(ui, hit, i, key.help()).on_hover_ui(|ui| {
+                if key == Research && let Some(tech) = research {
+                    let earliest = match s.active_research_turns {
+                        Some(1) => "A breakthrough is possible next turn.".into(),
+                        Some(n) => format!("First chance in {n} turns."),
+                        None => "Assign scientists to make progress.".into(),
+                    };
+                    crate::research::help::card(ui, &tech.name, &crate::research::help::description(c, &a.help_topics, tech),
+                        &format!("{} RP per turn. {earliest} Chance next turn {chance}%. Click to review (R).", s.research_per_turn));
+                    return;
+                }
+                let text = match key {
+                    Treasury => format!("Treasury {} BC. Net income {:+} BC per turn. Click to adjust the industry tax.", s.treasury, s.net_income),
+                    Command => format!("Ships use {} of {} command points. Excess command costs {} BC per turn. Click for the breakdown.", s.command_used, s.command_capacity, s.command_cost),
+                    Food => format!("Empire food balance {:+} per turn. Click to inspect production and deliveries.", s.food_net),
+                    Freighters => format!("{free} available of {} freighters. {} assigned to deliveries and {} reserved. Click to scrap freighters.", e.freight, s.freight_used, s.freight_reserved),
+                    _ => key.help().into(),
+                };
+                crate::hints::show(ui, text);
+            });
             if resp.clicked() || resp.secondary_clicked() {
                 result = Some((key, resp));
             }
@@ -251,7 +285,7 @@ fn rail(
     ui.painter()
         .rect_filled(foot, 0., Color32::from_rgb(20, 20, 24));
     let action = TurnAction::next(g, c);
-    let resp = chrome.turn_key(ui, foot, action, animate);
+    let resp = a.chrome.turn_key(ui, foot, action, animate);
     let clicked_action = if ui.input(|i| i.modifiers.shift) && !resp.secondary_clicked() {
         TurnAction::End
     } else {

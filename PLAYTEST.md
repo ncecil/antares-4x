@@ -2,6 +2,16 @@
 
 This file tracks what is currently playable in Antares and how to launch and test the latest milestone.
 
+## First-time player tooltip playtest (main)
+
+Run `cargo run -p antares-app` and start a fresh Average-tech campaign. Give a first-time player these three goals without demonstrating the controls. Ask them to use hover help and describe what they expect before clicking.
+
+- Send a scout to an unexplored star. Can they identify the fleet, select the scout, find a reachable destination and predict when it will arrive?
+- Choose a research project. Can they distinguish browsing a discipline from committing to an application, explain what it will do, and find its cost?
+- Queue a ship the treasury cannot afford to finish. Can they explain what Buy would purchase and how many more BC they need? Ask what turning on Auto Build would do to that queue.
+
+Try at 820×560 and 1600×900. Pause over adjacent research rows and the bottom-right construction switches. Check that each hint stays inside the window and that moving onto the next control lets the player use it immediately.
+
 ## Remastered command deck and production switches (main)
 
 Run `cargo run -p antares-app` from the repository and load or start a campaign. Hold **Fleets** until the cap is down and its lettering lights. Drag off before releasing, then click it normally. Try right-click help, Tab and Enter, and Space to advance a turn from the galaxy. Resize between compact, widescreen and ultrawide windows. The gaps between the six keys should stay even, and stars beside the lowered sill should respond to the wheel and selection.

@@ -1,5 +1,8 @@
+pub(crate) mod help;
+
 use super::art::*;
 use super::management::{PointerEnter, field, label, metal_action, page_modal};
+use crate::hints::HoverHint;
 use antares_sim::*;
 use eframe::egui::*;
 use std::collections::BTreeMap;
@@ -164,8 +167,9 @@ impl Selector {
                 let y = [30., 135., 240., 347.][i / 2] + f32::from(i == 1);
                 let discipline = cell.as_ref().map_or(DISCIPLINES[i], |c| c.0);
                 let stock = DISCIPLINES.iter().position(|&d| d == discipline);
+                let browse = format!("Browse the {discipline} research tree.");
                 let hit = if let Some(n) = stock {
-                    field(
+                    super::management::field_response(
                         parent,
                         p,
                         [x + 6., y],
@@ -177,7 +181,7 @@ impl Selector {
                 } else {
                     metal_action(parent, a, p.area(x + 6., y, 118., 15.), discipline, true)
                 };
-                if hit.activated() {
+                if hit.on_hover_text(browse).activated() {
                     if cell.is_some() {
                         audio.cue(40);
                     }
@@ -191,6 +195,8 @@ impl Selector {
                 let ink = &a.text.research[usize::from(self.mandatory)];
                 let group_ink = &ink[if current { 2 } else { 0 }];
                 let cost_rect = p.area(x + 122., y - 1., 94., 17.);
+                parent.interact(cost_rect, parent.id().with(("research cost", &techs[0].id)), Sense::hover())
+                    .hint(|| format!("Project cost {cost} research points. {} points already accumulated. A breakthrough becomes possible after research exceeds the cost.", e.research_progress));
                 group_ink.body.paint_ink(
                     ui.painter(),
                     cost_rect,
@@ -219,7 +225,23 @@ impl Selector {
                 for (n, t) in techs.iter().enumerate() {
                     let r = p.area(x, y + 37. + 15. * n as f32, 218., 15.);
                     let name = app_name(c, e, t);
-                    let hit = plate(parent, r, ("application", &t.id), &name);
+                    let hit = plate(parent, r, ("application", &t.id), &name).on_hover_ui(|ui| {
+                        let action = if e.active_research.as_ref() == Some(&t.id) {
+                            "Current project."
+                        } else if e.active_research.is_some() {
+                            "Click to switch and keep accumulated RP."
+                        } else {
+                            "Click to research."
+                        };
+                        let choice = if together && f.is_some() && techs.len() > 1 {
+                            " Grants all eligible applications in this field."
+                        } else if techs.len() > 1 {
+                            " Choose one application in this field."
+                        } else { "" };
+                        help::card(ui, &format!("{name} · {} RP", e.research_cost(c, t)),
+                            &help::description(c, &a.help_topics, t),
+                            &format!("{action}{choice} Right-click for details."));
+                    });
                     if hit.hovered() || hit.has_focus() {
                         ui.painter().rect_stroke(
                             r,
@@ -280,7 +302,7 @@ impl Selector {
                 self.page = (self.page + 1) % pages;
             }
             if !self.mandatory
-                && field(
+                && super::management::field_response(
                     parent,
                     p,
                     [269., 452.],
@@ -289,6 +311,7 @@ impl Selector {
                     false,
                     true,
                 )
+                .on_hover_text("Close the selector and keep the current research project.")
                 .activated()
             {
                 audio.cue(40);
@@ -335,15 +358,7 @@ impl Selector {
             }
         });
         if let Some(t) = self.help.as_ref().and_then(|id| c.techs().get(id)) {
-            let fallback = t.effects.unlocks.join(", ");
-            let body = t
-                .description
-                .as_deref()
-                .or_else(|| {
-                    t.application
-                        .and_then(|n| a.help_topics.get(usize::from(n)).map(String::as_str))
-                })
-                .unwrap_or(&fallback);
+            let body = help::description(c, &a.help_topics, t);
             let text = format!("{body}\n\nResearch Cost: {} RP", e.research_cost(c, t));
             if crate::management::notice(ctx, a, "research help", &app_name(c, e, t), &text) {
                 self.help = None;
@@ -420,7 +435,30 @@ fn category(
         let y = 68. + i as f32 * 17.;
         if let Some(t) = t {
             let rect = p.area(x + 21., y, 225., 16.);
-            let hit = plate(ui, rect, ("browse", i), text);
+            let hit = plate(ui, rect, ("browse", i), text).on_hover_ui(|ui| {
+                let status = if e.known_techs.contains(&t.id) {
+                    "Already researched".to_owned()
+                } else if e.can_research(c, t) {
+                    "Available in the project selector".into()
+                } else if let Some(required) =
+                    t.requires.iter().find(|id| !e.known_techs.contains(*id))
+                {
+                    format!(
+                        "Requires {}",
+                        c.techs()
+                            .get(required)
+                            .map_or(required.as_str(), |t| &t.name)
+                    )
+                } else {
+                    "Currently unavailable for research".into()
+                };
+                help::card(
+                    ui,
+                    text,
+                    &help::description(c, &a.help_topics, t),
+                    &format!("{status}. Click for details."),
+                );
+            });
             line(
                 ui,
                 a,
@@ -450,6 +488,7 @@ fn category(
         false,
         *page > 0,
     )
+    .on_disabled_hover_text("This is the first page.")
     .activated()
     {
         *page -= 1;
@@ -463,6 +502,7 @@ fn category(
         false,
         *page + 1 < pages,
     )
+    .on_disabled_hover_text("This is the last page.")
     .activated()
     {
         *page += 1;
@@ -575,6 +615,12 @@ fn evolution_editor(
         false,
         draft.picks >= 0,
     )
+    .disabled_hint(|| {
+        format!(
+            "Free up {} trait picks to accept these choices.",
+            -draft.picks
+        )
+    })
     .activated()
     {
         *cmd = Some(PlayerCommand::Evolve {

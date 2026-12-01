@@ -91,6 +91,18 @@ impl Setup {
                         }
                         let hit = plate(&mut row, area, name, name);
                         crate::chrome::keys::response(ui.painter(), area, &hit, name, false);
+                        let hit = match i {
+                            0 => hit.on_disabled_hover_text(
+                                "Start a campaign to create a game to continue.",
+                            ),
+                            1 => hit.on_disabled_hover_text(
+                                "No saved campaigns are available to load.",
+                            ),
+                            3 => hit.on_disabled_hover_text(
+                                "Multiplayer is unavailable in this version.",
+                            ),
+                            _ => hit,
+                        };
                         if enabled
                             && (hit.activated()
                                 || title_shortcut == Some(key)

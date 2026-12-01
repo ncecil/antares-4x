@@ -560,6 +560,19 @@ impl Battlefield {
                 let r = ui
                     .add_enabled_ui(enabled, |ui| face(ui, rect, rect, pair, label))
                     .inner;
+                let r = if enabled {
+                    r
+                } else {
+                    r.on_disabled_hover_text(match i {
+                        _ if !friendly => "Wait for one of your ships to become active.",
+                        4 if active.crew == 0 => "Boarding requires surviving crew.",
+                        4 => "This ship has already boarded this activation.",
+                        5 if active.ship.ship_id().is_none() => "This unit cannot retreat.",
+                        5 if active.engines <= 0 => "Retreat requires working engines.",
+                        5 if active.systems.tractored => "A tractor beam is holding this ship.",
+                        _ => "An enemy warp dissipater prevents retreat.",
+                    })
+                };
                 if latched {
                     crate::chrome::keys::framed(ui.painter(), rect, &r, pair, label, true);
                 }

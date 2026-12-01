@@ -17,7 +17,7 @@ pub struct Library {
     review_rows: [usize; 4],
 }
 
-fn row(ui: &mut Ui, a: &Art, rect: Rect, name: &str, selected: bool) -> Response {
+fn row_response(ui: &mut Ui, a: &Art, rect: Rect, name: &str, selected: bool) -> Response {
     let hit = plate(ui, rect, ("library", name, rect.top().to_bits()), name);
     let color = if selected || hit.has_focus() || hit.hovered() {
         AMBER
@@ -32,7 +32,11 @@ fn row(ui: &mut Ui, a: &Art, rect: Rect, name: &str, selected: bool) -> Response
         color,
         Align::LEFT,
     );
-    hit.on_hover_text(name)
+    hit
+}
+
+fn row(ui: &mut Ui, a: &Art, rect: Rect, name: &str, selected: bool) -> Response {
+    row_response(ui, a, rect, name, selected).on_hover_text(name)
 }
 
 pub fn paragraph(ui: &mut Ui, a: &Art, rect: Rect, id: impl std::hash::Hash, body: &str) {
@@ -249,7 +253,15 @@ impl Library {
         for (i, (head, tech)) in rows.iter().enumerate() {
             let y = 65. + 17. * i as f32;
             if let Some(t) = tech {
-                let hit = row(ui, a, p.area(229., y, 177., 17.), &t.name, i == *pick);
+                let hit = row_response(ui, a, p.area(229., y, 177., 17.), &t.name, i == *pick)
+                    .on_hover_ui(|ui| {
+                        crate::research::help::card(
+                            ui,
+                            &t.name,
+                            &crate::research::help::description(c, &a.help_topics, t),
+                            "Researched",
+                        );
+                    });
                 if hit.hovered() || hit.has_focus() || hit.activated() {
                     *pick = i;
                 }
@@ -277,23 +289,13 @@ impl Library {
             if let Some(image) = app.and_then(|n| a.review_pictures.get(n)) {
                 fitted(ui, image, p.area(433., 112., 179., 142.));
             }
-            let fallback = format!(
-                "{} · {} RP\n{}",
-                t.field,
-                t.cost,
-                t.effects.unlocks.join(", ")
-            );
-            let body = t
-                .description
-                .as_deref()
-                .or_else(|| app.and_then(|n| a.help_topics.get(n).map(String::as_str)))
-                .unwrap_or(&fallback);
+            let body = crate::research::help::description(c, &a.help_topics, t);
             paragraph(
                 ui,
                 a,
                 p.area(433., 262., 178., 155.),
                 ("technology", &t.id),
-                body,
+                &body,
             );
         }
     }

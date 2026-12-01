@@ -1,4 +1,5 @@
 use super::art::*;
+use crate::hints::HoverHint;
 use antares_sim::*;
 use eframe::egui::*;
 
@@ -289,7 +290,8 @@ impl Colonies {
                 scanned = Some(id);
             }
             let name = p.area(10., top, 89., 29.);
-            let hit = plate(ui, name, ("name", id), &col.name).on_hover_text(&col.name);
+            let hit = plate(ui, name, ("name", id), &col.name)
+                .hint(|| format!("Click to visit {} and manage its workforce.", col.name));
             text(
                 12.,
                 top + 1.,
@@ -452,7 +454,10 @@ impl Colonies {
                 pale,
             );
             if plate(ui, p.area(511., top, 87., 29.), ("queue", id), item)
-                .on_hover_text(format!("{} · {item}", col.name))
+                .on_hover_text(format!(
+                    "Open the construction queue for {}. Current project: {item}.",
+                    col.name
+                ))
                 .clicked()
             {
                 self.selected = Some(id);
@@ -478,9 +483,8 @@ impl Colonies {
                 );
             }
             if hit
-                .on_hover_text(match quote {
-                    Ok((_, price)) => format!("Buy {item} · {price} BC"),
-                    Err(e) => e.to_string(),
+                .hint(|| {
+                    super::accounts::purchase_hint(c, col, g.empires()[&owner].treasury, &quote)
                 })
                 .clicked()
             {

@@ -61,6 +61,18 @@ pub fn field(
     selected: bool,
     enabled: bool,
 ) -> Response {
+    field_response(ui, p, xy, faces, label, selected, enabled).on_hover_text(label)
+}
+
+pub fn field_response(
+    ui: &mut Ui,
+    p: Panel,
+    xy: [f32; 2],
+    faces: &[TextureHandle; 2],
+    label: &str,
+    selected: bool,
+    enabled: bool,
+) -> Response {
     let size = faces[0].size_vec2();
     let rect = p.area(xy[0], xy[1], size.x, size.y);
     let mut child = ui.new_child(UiBuilder::new().id_salt(label).max_rect(rect));
@@ -69,7 +81,7 @@ pub fn field(
     }
     let hit = plate(&mut child, rect, label, label);
     crate::chrome::keys::framed(ui.painter(), rect, &hit, faces, label, selected);
-    hit.on_hover_text(label)
+    hit
 }
 pub fn label(ui: &Ui, a: &Art, r: Rect, text: impl AsRef<str>, height: f32, color: Color32) {
     a.text.body.paint(

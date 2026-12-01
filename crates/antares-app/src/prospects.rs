@@ -1,4 +1,5 @@
 use super::{art::*, designer::tech_name, management::*};
+use crate::hints::HoverHint;
 use antares_sim::*;
 use eframe::egui::*;
 use std::collections::BTreeSet;
@@ -396,7 +397,19 @@ impl Prospects {
                             }
                         }
                     }
-                    let hit = hit.on_hover_text(&hint);
+                    let hit = hit.hint(|| {
+                        let action = if let Some(ship) = nearest {
+                            format!("Click to review sending {} here.", ship.name)
+                        } else if let Some(outpost) = self.kind {
+                            format!(
+                                "No available {} ship can take this order.",
+                                if outpost { "outpost" } else { "colony" }
+                            )
+                        } else {
+                            "Click for survey details.".into()
+                        };
+                        format!("{hint}. {action}")
+                    });
                     if hit.hovered() || hit.has_focus() {
                         self.target = Some(body.id);
                     }

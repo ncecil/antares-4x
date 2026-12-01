@@ -241,7 +241,14 @@ pub fn system(
             if view.focus == Some(planet.id) {
                 crate::chrome::orbital::reticle(ui, *area, scale);
                 if hovering || resp.has_focus() {
-                    hover = Some((*area, world_lines(g, c, survey)));
+                    let mut lines = world_lines(g, c, survey);
+                    if map.world_order.is_some() {
+                        lines.push("Click to order unloading here".into());
+                    } else if survey.owner == Some(viewer) && !survey.outpost {
+                        lines.push("Click to manage colony".into());
+                    }
+                    lines.push("Right-click for details".into());
+                    hover = Some((*area, lines));
                 }
             }
             if (hovering || resp.has_focus() && resp.interact_pointer_pos().is_none())

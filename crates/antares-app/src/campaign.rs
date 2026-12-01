@@ -84,14 +84,7 @@ pub struct Campaign {
 }
 impl Campaign {
     pub fn slot_backdrop(&mut self, ctx: &Context, c: &ContentRegistry, a: &Art) {
-        console::status_rail(
-            ctx,
-            &self.game,
-            c,
-            &a.chrome,
-            false,
-            self.map.prefs.animations,
-        );
+        console::status_rail(ctx, &self.game, c, a, false, self.map.prefs.animations);
         CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
             ui.disable();
             console::galaxy(ui, &mut self.map, &self.game, c, a, &mut None);
@@ -550,14 +543,7 @@ impl Campaign {
                     || super::news::installed_story(a, &self.game, first).is_none()))
                 || first.scene == Some(NewsScene::RaidMovie);
             if on_map {
-                console::status_rail(
-                    ctx,
-                    &self.game,
-                    c,
-                    &a.chrome,
-                    false,
-                    self.map.prefs.animations,
-                );
+                console::status_rail(ctx, &self.game, c, a, false, self.map.prefs.animations);
                 CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
                     ui.add_enabled_ui(false, |ui| {
                         console::galaxy(ui, &mut self.map, &self.game, c, a, &mut None);
@@ -803,14 +789,7 @@ impl Campaign {
             if let Some(founding) = &mut self.founding {
                 self.quiet_since = None;
                 if !founding.has_landing() {
-                    console::status_rail(
-                        ctx,
-                        &self.game,
-                        c,
-                        &a.chrome,
-                        false,
-                        self.map.prefs.animations,
-                    );
+                    console::status_rail(ctx, &self.game, c, a, false, self.map.prefs.animations);
                     CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
                         ui.add_enabled_ui(false, |ui| {
                             console::galaxy(ui, &mut self.map, &self.game, c, a, &mut None);
@@ -1133,7 +1112,7 @@ impl Campaign {
                     }
                 }
                 let mut control =
-                    console::status_rail(ctx, &self.game, c, &a.chrome, active, prefs.animations);
+                    console::status_rail(ctx, &self.game, c, a, active, prefs.animations);
                 CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
                     ui.add_enabled_ui(active, |ui| {
                         let (cue, deck_action) =

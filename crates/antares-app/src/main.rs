@@ -23,6 +23,7 @@ mod fleet;
 mod fleet_ops;
 mod founding;
 mod hall;
+mod hints;
 mod info;
 mod info_library;
 mod inspector;
@@ -185,6 +186,7 @@ impl Client {
         ctx.style_mut(|style| {
             style.spacing.item_spacing = vec2(8., 7.);
             style.spacing.button_padding = vec2(10., 5.);
+            hints::configure(style);
         });
         names.apply(&mut catalog.rules);
         let setup = Setup::new(&catalog.rules);

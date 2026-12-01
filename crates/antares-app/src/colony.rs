@@ -1,4 +1,5 @@
 use super::art::*;
+use crate::hints::HoverHint;
 use antares_sim::*;
 use eframe::egui::*;
 
@@ -94,6 +95,19 @@ pub fn surface(
         MUTED,
         Align::Max,
     );
+    ui.interact(
+        population,
+        ui.id().with("population forecast"),
+        Sense::hover(),
+    )
+    .hint(|| {
+        format!(
+            "{} residents out of {} capacity. Population change {:+} thousand per turn.",
+            colony.population(),
+            y.max_population,
+            y.growth.values().sum::<i32>()
+        )
+    });
     let conquered = colony.residents.iter().filter(|r| r.conquered).count();
     if conquered > 0
         || colony.occupation.eradicate
@@ -305,7 +319,7 @@ pub fn surface(
         let rect = p.area(128., top, 174., 26.);
         resource_icons(ui, a, rect, icon, &y);
         if plate(ui, rect, label, label)
-            .on_hover_text(format!("{label} breakdown"))
+            .hint(|| format!("{label}\n{detail}"))
             .clicked()
             && selected.is_empty()
         {
@@ -334,7 +348,15 @@ pub fn surface(
             );
         }
     }
-    if plate(ui, mood, "morale", "Colony morale").clicked() {
+    if plate(ui, mood, "morale", "Colony morale")
+        .hint(|| {
+            format!(
+                "{:?} government. Colony morale {:+}%. Click for population growth.",
+                race.government, y.morale
+            )
+        })
+        .clicked()
+    {
         return Some(ColonyAction::Help(format!(
             "{} · {:?}\nMorale {:+}% · growth {:+}k per turn",
             colony.name,
@@ -372,6 +394,18 @@ pub fn surface(
             ui.id().with(("job", i)),
             Sense::click(),
         );
+        if picked.is_none() {
+            target.clone().hint(|| {
+                let role = match job {
+                    Job::Farmer => "Farmers produce food.",
+                    Job::Worker => "Workers produce industry for construction.",
+                    Job::Scientist => {
+                        "Scientists contribute research points to the empire’s project."
+                    }
+                };
+                format!("{role} Pick up residents and click this row to assign them.")
+            });
+        }
         if let Some(r) = picked {
             let hot = pointer.is_some_and(|pos| label.union(portraits).contains(pos));
             let reason = order.as_ref().and_then(|o| o.as_ref().err());
@@ -485,7 +519,7 @@ pub fn surface(
         AMBER,
     );
     if plate(ui, policy, "surface policy", "Toggle automatic production")
-        .on_hover_text("Toggle Auto Build")
+        .on_hover_text(crate::construction::auto_build_hint(colony.auto_build))
         .clicked()
     {
         *command = Some(PlayerCommand::Policy {
@@ -662,7 +696,23 @@ pub fn surface(
             continue;
         }
         let rect = p.area(x, y, w, h);
-        if super::console::face(ui, rect, rect, &a.surface_keys[i], label).clicked() {
+        let hit =
+            super::console::face_response(ui, rect, rect, &a.surface_keys[i], label).hint(|| {
+                match action {
+                    ColonyAction::Change => {
+                        "Choose projects and arrange this colony’s construction queue.".into()
+                    }
+                    ColonyAction::Accounts => super::accounts::purchase_hint(
+                        c,
+                        colony,
+                        owner.treasury,
+                        &g.buy_quote(c, colony.id),
+                    ),
+                    ColonyAction::Leaders(_) => "Hire or assign a leader to this system.".into(),
+                    _ => "Leave the colony surface.".into(),
+                }
+            });
+        if hit.clicked() {
             return Some(action);
         }
     }
@@ -826,11 +876,9 @@ fn resident_portraits(
                                 .collect()
                         };
                     }
-                    hit.on_hover_text(format!(
-                        "{} #{} · {job:?} · Shift for one",
-                        species_label(g, c, colony.owner, r),
-                        r.id.0
-                    ));
+                    if selected.is_empty() {
+                        hit.hint(|| format!("{} {job:?}. Click to pick up this group, then click a job row to assign it. Shift-click picks up one resident.", species_label(g, c, colony.owner, r)));
+                    }
                 }
             });
     });

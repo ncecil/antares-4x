@@ -554,6 +554,7 @@ impl StarMap {
                 hit_fleets.push(f.id);
             }
         }
+        let mut monster_hint = None;
         for force in g
             .monsters()
             .forces
@@ -598,7 +599,7 @@ impl StarMap {
                 draw_eta(at, to, force.eta, AMBER);
             }
             if cursor.is_some_and(|pos| marker.contains(pos)) {
-                r.clone().on_hover_text(&force.name);
+                monster_hint = Some(&force.name);
             }
         }
         for (&star, ids) in &stacks {
@@ -663,7 +664,11 @@ impl StarMap {
         if let Some(id) = self.star {
             self.star_screen = project(g.stars()[&id].position);
         }
-        if let (Some(f), Some(star)) = (friendly, hit_star) {
+        let fleet_target = cycle_id(&hit_fleets, self.fleet, true);
+        let mut course = None;
+        if let (Some(f), Some(star)) = (friendly, hit_star)
+            && fleet_target.is_none()
+        {
             let result = g.selected_course(c, human.id, f.id, &self.selected_ships, star);
             self.route_hint = result.as_ref().err().map(ToString::to_string);
             if let Ok(eta) = result.as_ref()
@@ -689,9 +694,70 @@ impl StarMap {
                 6.,
                 4.,
             ));
+            course = Some(result);
+        }
+        // The canvas owns map clicks. Reuse its hit result so a tooltip cannot
+        // intercept a course order or describe the star underneath a fleet.
+        let hint = if let Some(id) = fleet_target {
+            let fleet = &g.fleets()[&id];
+            let action = if fleet.owner == human.id && g.fleet_ready_for_course(c, fleet) {
+                "The light marks ships ready for orders. Click to choose ships, then click a destination star."
+            } else {
+                "Click to inspect the visible ships."
+            };
+            Some((
+                Id::new(("fleet", id)),
+                format!("{} fleet. {action}", g.combatant_name(fleet.owner)),
+            ))
+        } else if let (Some(star), Some(result)) = (hit_star, course) {
+            let name = g
+                .star_name(c, human.id, star)
+                .unwrap_or("Unexplored system");
+            let action = match (result, selected_range) {
+                (Ok(0), _) => "Click to keep the selected ships in orbit here.".into(),
+                (Ok(eta), _) => format!(
+                    "Click to set course for the selected ships. Arrival in {eta} {}.",
+                    if eta == 1 { "turn" } else { "turns" }
+                ),
+                (Err(CommandError::OutOfRange), Some(range)) if range.is_finite() => {
+                    format!(
+                        "Beyond supply range. Selected ships have a fuel range of {range} parsecs."
+                    )
+                }
+                (Err(e), _) => e.to_string(),
+            };
+            Some((Id::new(("course", star)), format!("{name}. {action}")))
+        } else if let Some(star) = hit_stack {
+            Some((
+                Id::new(("stack", star)),
+                "Click to list fleets in this system.".into(),
+            ))
+        } else if let Some(name) = monster_hint {
+            Some((Id::new(("monster", name)), name.clone()))
+        } else {
+            hit_star.map(|star| {
+                let name = g
+                    .star_name(c, human.id, star)
+                    .unwrap_or("Unexplored system");
+                let action = if g.stars()[&star].class == StarClass::BlackHole {
+                    "Black hole. Ships cannot enter this system."
+                } else if g.charted(human.id, star) {
+                    "Click to inspect the system and its worlds."
+                } else {
+                    "Select a scout in your fleet and click this star to explore it."
+                };
+                (Id::new(("system", star)), format!("{name}. {action}"))
+            })
+        };
+        if let Some((id, text)) = hint
+            && r.hovered()
+        {
+            let mut target = r.clone();
+            target.id = r.id.with(id);
+            target.on_hover_ui_at_pointer(|ui| crate::hints::show(ui, text));
         }
         if r.clicked() && pointer_on_map {
-            if let Some(id) = cycle_id(&hit_fleets, self.fleet, true) {
+            if let Some(id) = fleet_target {
                 self.open_fleet(id, None);
             } else if let (Some(f), Some(star)) = (friendly, hit_star) {
                 *cmd = Some(PlayerCommand::MoveShips {

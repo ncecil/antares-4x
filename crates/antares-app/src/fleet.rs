@@ -3,6 +3,7 @@ use super::{
     console::face,
     map::{StarMap, WorldOrder},
 };
+use crate::hints::HoverHint;
 use antares_sim::*;
 use eframe::egui::*;
 
@@ -225,7 +226,21 @@ pub fn show(
             });
         fitted(ui, portrait, cell.shrink(3. * unit));
         let label = if own { &ship.name } else { &hull.hull_class };
-        let hit = plate(ui, cell, ("fleet hull", id), label);
+        let hit = plate(ui, cell, ("fleet hull", id), label).hint(|| {
+            if !own {
+                return format!("Detected {label}");
+            }
+            let action = if let Err(reason) = g.fleet_order_permission(f) {
+                reason.to_string()
+            } else if !available.contains(id) {
+                "Committed to a settlement order.".into()
+            } else if map.selected_ships.contains(id) {
+                "Selected. Click a destination star to set course, or click this ship to deselect it.".into()
+            } else {
+                "Click to select this ship, then click a destination star to set course.".into()
+            };
+            format!("{label}. {action} Right-click for ship details.")
+        });
         if own && let Some(fit) = &ship.fitted {
             for (offset, damage, total, color) in [
                 (0., ship.structure_damage, fit.quote.structure, AMBER),

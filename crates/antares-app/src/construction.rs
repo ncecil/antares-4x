@@ -2,6 +2,7 @@ use super::{
     art::*,
     management::{PointerEnter, frame_dialog, label, metal_action},
 };
+use crate::hints::HoverHint;
 use antares_sim::*;
 use eframe::egui::*;
 
@@ -202,20 +203,7 @@ impl Construction {
     fn offer(&mut self, item: BuildItem, c: &ContentRegistry, paid: bool) {
         self.warning = None;
         self.selected = Some(item.clone());
-        let toggle = match &item {
-            BuildItem::Building(_) | BuildItem::Site(..) => true,
-            BuildItem::Project(id) => matches!(
-                c.projects()[id].kind,
-                ProjectKind::Housing | ProjectKind::TradeGoods
-            ),
-            _ => false,
-        };
-        if let Some(i) = self
-            .queue
-            .iter()
-            .position(|v| v == &item)
-            .filter(|_| toggle)
-        {
+        if let Some(i) = self.toggle_row(&item, c) {
             self.remove(i, paid);
         } else {
             let at = self.row.unwrap_or(self.queue.len());
@@ -226,6 +214,18 @@ impl Construction {
             self.queue.insert(at, item);
             self.row = None;
         }
+    }
+
+    fn toggle_row(&self, item: &BuildItem, c: &ContentRegistry) -> Option<usize> {
+        let toggle = match item {
+            BuildItem::Building(_) | BuildItem::Site(..) => true,
+            BuildItem::Project(id) => matches!(
+                c.projects()[id].kind,
+                ProjectKind::Housing | ProjectKind::TradeGoods
+            ),
+            _ => false,
+        };
+        self.queue.iter().position(|v| v == item).filter(|_| toggle)
     }
     fn slot(&mut self, index: usize, paid: bool) {
         self.warning = None;
@@ -356,6 +356,32 @@ impl Construction {
                                 },
                                 Align::Min,
                             );
+                            let resp = resp.hint(|| {
+                                let toggle = self.toggle_row(&item, c);
+                                let action = if paid && (toggle == Some(0) || self.row == Some(0)) {
+                                    "The purchased project must stay first.".into()
+                                } else if toggle.is_some() {
+                                    "Click to remove it from the queue.".into()
+                                } else if let Some(row) = self.row {
+                                    format!("Click to insert at position {}.", row + 1)
+                                } else {
+                                    "Click to add it to the end of the queue.".into()
+                                };
+                                let cost = if ongoing(c, &item) {
+                                    "Ongoing project".into()
+                                } else {
+                                    g.project_cost(c, colony, &item).map_or_else(
+                                        |e| e.to_string(),
+                                        |pp| format!("{pp} production points"),
+                                    )
+                                };
+                                let design = if matches!(item, BuildItem::Design(_)) {
+                                    " Right-click to edit its design."
+                                } else {
+                                    ""
+                                };
+                                format!("{name} · {cost}. {action}{design}")
+                            });
                             if resp.secondary_clicked()
                                 && let BuildItem::Design(o) = &item
                             {
@@ -585,7 +611,13 @@ impl Construction {
                                 rect.height() * 0.76,
                                 AMBER,
                             );
-                            if resp.clicked() {
+                            let help = match self.row {
+                                _ if paid && i == 0 => "Purchased project. It must stay first.",
+                                Some(from) if from == i => "Click again to remove this project.",
+                                Some(_) => "Move the selected project to this position.",
+                                None => "Click to select. Click again to remove, or click another slot to move it.",
+                            };
+                            if resp.on_hover_text(help).clicked() {
                                 chosen = Some(i);
                             }
                         }
@@ -619,7 +651,17 @@ impl Construction {
                 continue;
             }
             let active = (i == 1 && self.auto_build) || (i == 5 && self.repeat);
-            let resp = a.chrome.workstation_key(ui, rect, label, active);
+            let help = match i {
+                0 if self.row.is_some() => "Clear the selected queue slot.",
+                0 => "Leave construction and discard these queue edits.",
+                1 => auto_build_hint(self.auto_build),
+                2 => "Apply this queue and its production settings to the colony.",
+                3 => "Open the shipyard to review refits.",
+                4 => "Review or create a ship design.",
+                _ if self.repeat => "Stop adding completed projects back to the queue.",
+                _ => "Add each completed project to the end of the queue if it can be built again.",
+            };
+            let resp = a.chrome.blank_key(ui, rect, help, label, active);
             if crate::chrome::released(&resp) {
                 match i {
                     0 => return self.cancel(),
@@ -686,7 +728,15 @@ impl Construction {
     }
 }
 
-fn ongoing(c: &ContentRegistry, item: &BuildItem) -> bool {
+pub fn auto_build_hint(enabled: bool) -> &'static str {
+    if enabled {
+        "Turn off Auto Build. Queued projects stay in order. Choose the next project yourself when the queue is empty."
+    } else {
+        "Turn on Auto Build. The colony finishes queued projects, then chooses new work when the queue is empty."
+    }
+}
+
+pub(crate) fn ongoing(c: &ContentRegistry, item: &BuildItem) -> bool {
     matches!(item,BuildItem::Project(id) if matches!(c.projects()[id].kind,ProjectKind::Housing|ProjectKind::TradeGoods))
 }
 

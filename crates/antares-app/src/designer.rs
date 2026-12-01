@@ -1,5 +1,6 @@
 use super::art::*;
 use super::management::{PointerEnter, field, label, metal_action};
+use crate::hints::HoverHint;
 use antares_sim::*;
 use eframe::egui::*;
 
@@ -288,7 +289,9 @@ impl Designer {
             if !manual {
                 child.disable();
             }
-            let hit = plate(&mut child, card, caption, caption);
+            let hit = plate(&mut child, card, caption, caption)
+                .hint(|| format!("Choose the ship’s {caption}. Current equipment: {name}."))
+                .on_disabled_hover_text("Strategic combat selects this equipment automatically.");
             text(
                 ui,
                 a,
@@ -394,6 +397,14 @@ impl Designer {
                 false,
                 valid,
             )
+            .disabled_hint(|| match &quote {
+                Err(reason) => reason.to_string(),
+                Ok(q) if q.free_space() < 0 => format!(
+                    "Remove {} space worth of equipment to fit the hull.",
+                    -q.free_space()
+                ),
+                _ => "Give the design a name first.".into(),
+            })
             .activated()
                 && let Ok(q) = quote
             {

@@ -160,7 +160,9 @@ impl Preferences {
                     if i == 12 && !tactical {
                         row.disable();
                     }
-                    let hit = plate(&mut row, area, label, label).on_hover_text(help);
+                    let hit = plate(&mut row, area, label, label)
+                        .on_hover_text(help)
+                        .on_disabled_hover_text("Ship initiative requires tactical combat.");
                     crate::chrome::keys::pictogram(
                         ui.painter(),
                         p.area(26., y, 22., 12.),

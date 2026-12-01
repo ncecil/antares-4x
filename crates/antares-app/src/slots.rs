@@ -215,6 +215,15 @@ impl Slots {
                             ("slot", i),
                             &format!("Slot {} {}", i + 1, row.label),
                         );
+                        let hit = if !enabled {
+                            hit.on_disabled_hover_text(if self.save {
+                                "Continue holds the automatic campaign save."
+                            } else {
+                                "This slot contains no saved campaign."
+                            })
+                        } else {
+                            hit
+                        };
                         let color = if !enabled {
                             art::MUTED
                         } else if chosen {

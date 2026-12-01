@@ -1,6 +1,30 @@
 use super::art::*;
+use crate::hints::HoverHint;
 use antares_sim::*;
 use eframe::egui::*;
+
+pub fn purchase_hint(
+    c: &ContentRegistry,
+    colony: &Colony,
+    funds: i32,
+    quote: &Result<(BuildItem, i32), CommandError>,
+) -> String {
+    match quote {
+        Ok((head, price)) => {
+            let name = head.label(c);
+            if funds < *price {
+                format!("{name} costs {price} BC to finish. Treasury {funds} BC. Need {} more BC.", i64::from(*price) - i64::from(funds))
+            } else {
+                format!("Buy the remaining work on {name} for {price} BC. Click to review the purchase.")
+            }
+        }
+        Err(CommandError::Blockaded) => "The blockade prevents buying production here.".into(),
+        Err(_) if colony.paid_work > 0 => "The remaining work is already paid for.".into(),
+        Err(_) if colony.build_queue.is_empty() => "Queue a project in Change Production before buying its remaining work.".into(),
+        Err(_) if colony.build_queue.first().is_some_and(|item| crate::construction::ongoing(c, item)) => "This project runs continuously. Choose a project with a completion cost to buy production.".into(),
+        Err(e) => e.to_string(),
+    }
+}
 
 pub enum Account {
     Buy(ColonyId),
@@ -510,6 +534,11 @@ pub fn quote(ctx: &Context, art: &Art, lines: &[String], allowed: bool) -> (Opti
                     super::console::face(ui, rect, rect, &art.answer_keys[i], label)
                 })
                 .inner;
+            let response = if i == 0 && !allowed {
+                response.disabled_hint(|| lines.last().cloned().unwrap_or_default())
+            } else {
+                response
+            };
             if response.clicked() && (i == 1 || allowed) {
                 answer = Some(i == 0);
             }
@@ -526,4 +555,59 @@ pub fn quote(ctx: &Context, art: &Art, lines: &[String], allowed: bool) -> (Opti
         answer
     });
     (modal.inner, modal.should_close())
+}
+
+#[cfg(test)]
+mod purchase_hint_tests {
+    use super::*;
+    #[test]
+    fn purchase_help_tracks_the_queue_and_the_affordability_boundary() {
+        let c = ContentRegistry::load(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/vanilla"))
+            .unwrap();
+        let mut g = GameState::new_game(
+            &c,
+            GalaxyConfig {
+                seed: 4,
+                size_id: "small".into(),
+                empire_count: 4,
+                player_race_id: "human".into(),
+            },
+        )
+        .unwrap();
+        let owner = g.player_empire();
+        let id = g
+            .colonies()
+            .values()
+            .find(|col| col.owner == owner)
+            .unwrap()
+            .id;
+        let help = |g: &GameState, funds| {
+            purchase_hint(&c, &g.colonies()[&id], funds, &g.buy_quote(&c, id))
+        };
+        assert!(help(&g, 0).contains("Queue a project"));
+        g.apply_command(
+            &c,
+            owner,
+            PlayerCommand::SetBuildQueue {
+                colony_id: id,
+                queue: vec![BuildItem::Project("housing".into())],
+            },
+        )
+        .unwrap();
+        assert!(help(&g, 0).contains("runs continuously"));
+        g.apply_command(
+            &c,
+            owner,
+            PlayerCommand::SetBuildQueue {
+                colony_id: id,
+                queue: vec![BuildItem::Ship("colony_ship".into())],
+            },
+        )
+        .unwrap();
+        let (_, price) = g.buy_quote(&c, id).unwrap();
+        let short = help(&g, price - 1);
+        assert!(short.contains(&format!("{price} BC")));
+        assert!(short.contains("Need 1 more BC"));
+        assert!(help(&g, price).contains("review the purchase"));
+    }
 }

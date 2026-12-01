@@ -7,6 +7,7 @@ mod roller;
 pub use console_frame::readout;
 
 use crate::art::AMBER;
+use crate::hints::HoverHint;
 use eframe::egui::*;
 
 const DECK_HEIGHT: f32 = 60.;
@@ -109,11 +110,7 @@ impl Chrome {
         }
     }
 
-    pub fn workstation_key(&self, ui: &mut Ui, hit: Rect, label: &str, latched: bool) -> Response {
-        self.blank_key(ui, hit, label, label, latched)
-    }
-
-    fn blank_key(
+    pub(super) fn blank_key(
         &self,
         ui: &mut Ui,
         hit: Rect,
@@ -123,7 +120,7 @@ impl Chrome {
     ) -> Response {
         pressure_key(
             ui,
-            ui.id().with(("pressure switch", help)),
+            ui.id().with(("pressure switch", caption)),
             hit,
             help,
             latched,
@@ -199,7 +196,7 @@ fn pressure_key(
         ui.painter()
             .rect_stroke(hit, 2., Stroke::new(1.5_f32, AMBER), StrokeKind::Inside);
     }
-    response.on_hover_text(label)
+    response.hint(|| label.to_owned())
 }
 
 fn patch(index: usize, phase: usize, low: bool) -> Rect {

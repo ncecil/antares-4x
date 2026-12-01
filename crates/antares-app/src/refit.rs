@@ -1,3 +1,4 @@
+use crate::hints::HoverHint;
 use crate::{
     art::*,
     designer::{Designer, bank_summary, tech_name},
@@ -172,9 +173,9 @@ impl Bay {
                             ],
                         );
                     }
-                    let quote = g.buy_quote(c, yard).ok();
+                    let quote = g.buy_quote(c, yard);
                     let name = quote.as_ref().map_or_else(
-                        || {
+                        |_| {
                             if y.paid_work > 0 {
                                 "Purchase funded".into()
                             } else {
@@ -188,12 +189,11 @@ impl Bay {
                         a,
                         p.area(197., 151., 223., 27.),
                         &name,
-                        quote
-                            .as_ref()
-                            .is_some_and(|(_, price)| e.treasury >= *price),
+                        quote.as_ref().is_ok_and(|(_, price)| e.treasury >= *price),
                     )
+                    .disabled_hint(|| crate::accounts::purchase_hint(c, y, e.treasury, &quote))
                     .activated()
-                        && let Some((head, price)) = quote
+                        && let Ok((head, price)) = quote
                     {
                         self.question = Some((
                             format!("Buy {}?", r.name),
@@ -262,6 +262,15 @@ impl Bay {
                                     color,
                                     Align::Min,
                                 );
+                                let hit = match &q {
+                                    Err(reason) => hit.disabled_hint(|| reason.to_string()),
+                                    Ok(offer) => hit.hint(|| {
+                                        format!(
+                                            "Refit {} for {} production points. Click to review.",
+                                            s.name, offer.price
+                                        )
+                                    }),
+                                };
                                 if hit.activated()
                                     && let Ok(q) = q
                                 {

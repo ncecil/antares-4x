@@ -426,6 +426,11 @@ impl Personnel {
                     false,
                     enabled[i],
                 )
+                .on_disabled_hover_text(match i {
+                    0 => "Select an applicant to review hiring terms.",
+                    1 => "Select a posted officer to recall them to the pool.",
+                    _ => "Select a hired or waiting officer to dismiss.",
+                })
                 .activated()
                 {
                     continue;
