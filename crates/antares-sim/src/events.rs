@@ -235,7 +235,8 @@ impl GameState {
     ) {
         for (&id, empire) in &self.empires {
             if owner != Some(id)
-                && (owner.is_some_and(|a| !empire.visible_empires.contains(&a))
+                && (matches!(scene, Some(NewsScene::Cache(_)))
+                    || owner.is_some_and(|a| !empire.visible_empires.contains(&a))
                     || star.is_some_and(|s| !empire.explored_stars.contains(&s)))
             {
                 continue;
@@ -1415,6 +1416,57 @@ mod tests {
             options,
         )
         .unwrap()
+    }
+    #[test]
+    fn only_the_fleet_that_finds_a_cache_reports_it_to_its_empire() {
+        let c = ContentRegistry::vanilla().unwrap();
+        let mut g = GameState::new_game(
+            &c,
+            GalaxyConfig {
+                seed: 2,
+                size_id: "small".into(),
+                empire_count: 2,
+                player_race_id: "human".into(),
+            },
+        )
+        .unwrap();
+        let player = g.player_empire;
+        let rival = *g.empires.keys().find(|&&id| id != player).unwrap();
+        let star = g
+            .colonies
+            .values()
+            .find(|col| col.owner == player)
+            .unwrap()
+            .star_id;
+        for (finder, observer, bc) in [(rival, player, 50), (player, rival, 100)] {
+            let spectator = g.empires.get_mut(&observer).unwrap();
+            spectator.visible_empires.insert(finder);
+            spectator.explored_stars.insert(star);
+            g.galaxy_events
+                .discoveries
+                .insert(star, Discovery::Cache(bc));
+            let fleet = g.fleets.values().find(|f| f.owner == finder).unwrap().id;
+            let treasury = g.empires[&finder].treasury;
+            let mut events = vec![];
+            g.arrive(&c, fleet, star, &mut events).unwrap();
+            assert_eq!(g.empires[&finder].treasury, treasury + bc);
+            let recipients: Vec<_> = events
+                .iter()
+                .filter_map(|event| match event {
+                    TurnEvent::News { observer, report }
+                        if report.scene == Some(NewsScene::Cache(bc)) =>
+                    {
+                        Some(*observer)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(recipients, [finder]);
+            assert_eq!(
+                g.pending_news().and_then(|r| r.scene.as_ref()),
+                (finder == player).then_some(&NewsScene::Cache(bc))
+            );
+        }
     }
     #[test]
     fn disabled_events_and_lucky_have_independent_gates() {
